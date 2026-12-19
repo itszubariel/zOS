@@ -2,11 +2,22 @@ global start
 extern kernel_main
 
 section .multiboot_header
+align 8
 header_start:
     dd 0xe85250d6
     dd 0
     dd header_end - header_start
     dd 0x100000000 - (0xe85250d6 + 0 + (header_end - header_start))
+
+    align 8
+    dw 5
+    dw 0
+    dd 20
+    dd 1920
+    dd 1080
+    dd 32
+
+    align 8
     dw 0
     dw 0
     dd 8
@@ -14,20 +25,19 @@ header_end:
 
 section .bss
 align 4096
-pml4:
-    resb 4096
-pdpt:
-    resb 4096
-pd:
-    resb 4096
+pml4:   resb 4096
+pdpt:   resb 4096
+pd:     resb 4096 * 4
+align 16
 stack_bottom:
-    resb 16384
+    resb 65536
 stack_top:
 
 section .text
 bits 32
 start:
     mov esp, stack_top
+    mov edi, ebx
     call check_multiboot
     call check_cpuid
     call check_long_mode
@@ -38,9 +48,9 @@ start:
 
 check_multiboot:
     cmp eax, 0x36d76289
-    jne .no_multiboot
+    jne .no
     ret
-.no_multiboot:
+.no:
     mov al, "0"
     jmp error
 
@@ -56,9 +66,9 @@ check_cpuid:
     push ecx
     popfd
     cmp eax, ecx
-    je .no_cpuid
+    je .no
     ret
-.no_cpuid:
+.no:
     mov al, "1"
     jmp error
 
@@ -66,13 +76,13 @@ check_long_mode:
     mov eax, 0x80000000
     cpuid
     cmp eax, 0x80000001
-    jb .no_long_mode
+    jb .no
     mov eax, 0x80000001
     cpuid
     test edx, 1 << 29
-    jz .no_long_mode
+    jz .no
     ret
-.no_long_mode:
+.no:
     mov al, "2"
     jmp error
 
@@ -80,9 +90,17 @@ setup_page_tables:
     mov eax, pdpt
     or eax, 0b11
     mov [pml4], eax
-    mov eax, pd
+    mov ecx, 0
+.link_pd:
+    mov eax, ecx
+    shl eax, 12
+    add eax, pd
     or eax, 0b11
-    mov [pdpt], eax
+    mov [pdpt + ecx * 8], eax
+    inc ecx
+    cmp ecx, 4
+    jne .link_pd
+
     mov ecx, 0
 .map_pd:
     mov eax, 0x200000
@@ -90,7 +108,7 @@ setup_page_tables:
     or eax, 0b10000011
     mov [pd + ecx * 8], eax
     inc ecx
-    cmp ecx, 512
+    cmp ecx, 2048
     jne .map_pd
     ret
 
@@ -117,6 +135,7 @@ error:
     hlt
 
 section .rodata
+align 8
 gdt64:
     dq 0
 .code: equ $ - gdt64
@@ -128,65 +147,15 @@ gdt64:
 section .text
 bits 64
 long_mode_start:
-    mov ax, 0
+    xor eax, eax
     mov ss, ax
     mov ds, ax
     mov es, ax
     mov fs, ax
     mov gs, ax
-
-    ; write 'O' 'K' to VGA directly from asm
-    mov rax, 0x0f4b0f4f
-    mov rbx, 0xb8000
-    mov [rbx], rax
-
+    mov edi, edi
     call kernel_main
+.hang:
+    cli
     hlt
-
-    global keyboard_interrupt_handler
-    keyboard_interrupt_handler:
-    push rax
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push r8
-    push r9
-    push r10
-    push r11
-    extern keyboard_handler_inner
-    call keyboard_handler_inner
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rax
-    iretq
-
-    global timer_interrupt_handler
-    timer_interrupt_handler:
-    push rax
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push r8
-    push r9
-    push r10
-    push r11
-    extern timer_handler_inner
-    call timer_handler_inner
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rax
-    iretq
+    jmp .hang

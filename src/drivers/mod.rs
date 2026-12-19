@@ -1,3 +1,5 @@
-pub mod vga;
+pub mod ata;
 pub mod keyboard;
+pub mod mouse;
 pub mod pit;
+pub mod rtc;

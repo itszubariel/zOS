@@ -1,0 +1,107 @@
+pub mod gdt;
+pub mod idt;
+pub mod pic;
+
+use core::arch::asm;
+
+#[inline]
+pub fn outb(port: u16, v: u8) {
+    unsafe { asm!("out dx, al", in("dx") port, in("al") v, options(nomem, nostack, preserves_flags)) }
+}
+#[inline]
+pub fn inb(port: u16) -> u8 {
+    let v: u8;
+    unsafe { asm!("in al, dx", out("al") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+#[inline]
+pub fn outw(port: u16, v: u16) {
+    unsafe { asm!("out dx, ax", in("dx") port, in("ax") v, options(nomem, nostack, preserves_flags)) }
+}
+#[inline]
+pub fn inw(port: u16) -> u16 {
+    let v: u16;
+    unsafe { asm!("in ax, dx", out("ax") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
+#[inline]
+pub fn rdtsc() -> u64 {
+    unsafe { core::arch::x86_64::_rdtsc() }
+}
+
+#[inline]
+pub fn wait_for_interrupt() {
+    unsafe { asm!("sti", "hlt", options(nomem, nostack)) }
+}
+#[inline]
+pub fn cli() {
+    unsafe { asm!("cli", options(nomem, nostack)) }
+}
+
+pub fn reboot() -> ! {
+    cli();
+    for _ in 0..100000 {
+        if inb(0x64) & 2 == 0 {
+            break;
+        }
+    }
+    outb(0x64, 0xFE);
+    loop {
+        unsafe { asm!("hlt") }
+    }
+}
+
+pub fn shutdown() -> ! {
+    cli();
+    outw(0x604, 0x2000);
+    outw(0xB004, 0x2000);
+    outw(0x4004, 0x3400);
+    loop {
+        unsafe { asm!("hlt") }
+    }
+}
+
+pub struct CpuInfo {
+    pub vendor: [u8; 12],
+    pub brand: [u8; 48],
+}
+
+pub fn cpu_info() -> CpuInfo {
+    use core::arch::x86_64::__cpuid;
+    let mut vendor = [0u8; 12];
+    let mut brand = [0u8; 48];
+    unsafe {
+        let r = __cpuid(0);
+        vendor[0..4].copy_from_slice(&r.ebx.to_le_bytes());
+        vendor[4..8].copy_from_slice(&r.edx.to_le_bytes());
+        vendor[8..12].copy_from_slice(&r.ecx.to_le_bytes());
+        if __cpuid(0x8000_0000).eax >= 0x8000_0004 {
+            for i in 0..3u32 {
+                let r = __cpuid(0x8000_0002 + i);
+                let o = (i * 16) as usize;
+                brand[o..o + 4].copy_from_slice(&r.eax.to_le_bytes());
+                brand[o + 4..o + 8].copy_from_slice(&r.ebx.to_le_bytes());
+                brand[o + 8..o + 12].copy_from_slice(&r.ecx.to_le_bytes());
+                brand[o + 12..o + 16].copy_from_slice(&r.edx.to_le_bytes());
+            }
+        }
+    }
+    CpuInfo { vendor, brand }
+}
+
+impl CpuInfo {
+    pub fn brand_str(&self) -> &str {
+        let end = self.brand.iter().position(|&b| b == 0).unwrap_or(48);
+        core::str::from_utf8(&self.brand[..end]).unwrap_or("?").trim()
+    }
+    pub fn vendor_str(&self) -> &str {
+        core::str::from_utf8(&self.vendor).unwrap_or("?")
+    }
+}
+
+pub fn dbg(s: &str) {
+    for b in s.bytes() {
+        outb(0xE9, b);
+    }
+}

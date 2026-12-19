@@ -1,7 +1,9 @@
 .vscode/
 target/
-.cargo/
+
 *.o
 *.iso
 *.bin
 *.t
+!src/gfx/font.bin
+zos.img

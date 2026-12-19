@@ -1,171 +1,131 @@
-use crate::drivers::vga;
-use crate::kernel::commands;
+use crate::arch::inb;
+use crate::util::Ring;
 
-static mut INPUT_BUFFER: [u8; 80] = [0; 80];
-static mut BUFFER_LEN: usize = 0;
-static mut SHIFT_PRESSED: bool = false;
-static mut CAPS_LOCK: bool = false;
-pub static mut CURRENT_ROW: usize = 0;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Key {
+    Char(char),
+    Enter,
+    Backspace,
+    Tab,
+    Esc,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Delete,
+    F(u8),
+    Super,
+}
 
-pub fn render_line() {
+#[derive(Clone, Copy)]
+pub struct KeyEvent {
+    pub key: Key,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub meta: bool,
+}
+
+static QUEUE: Ring<KeyEvent, 128> = Ring::new();
+
+static LOWER: &[u8; 58] = b"\0\x1b1234567890-=\x08\tqwertyuiop[]\n\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
+static UPPER: &[u8; 58] = b"\0\x1b!@#$%^&*()_+\x08\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
+
+static mut SHIFT: bool = false;
+static mut CTRL: bool = false;
+static mut ALT: bool = false;
+static mut CAPS: bool = false;
+static mut EXT: bool = false;
+static mut META: bool = false;
+static mut META_USED: bool = false;
+
+pub fn on_irq() {
+    while inb(0x64) & 0x21 == 0x01 {
+        feed(inb(0x60));
+    }
+}
+
+fn feed(sc: u8) {
     unsafe {
-        let term = (&raw mut crate::TERMINAL).as_mut().unwrap();
-        CURRENT_ROW = term.get_cursor_row();
+        if sc == 0xE0 {
+            EXT = true;
+            return;
+        }
+        let ext = EXT;
+        EXT = false;
+        let release = sc & 0x80 != 0;
+        let code = sc & 0x7f;
 
-        let current_row_in_history = term.write_pos / crate::kernel::terminal::WIDTH;
-        if
-            current_row_in_history < term.scroll_offset ||
-            current_row_in_history >= term.scroll_offset + crate::kernel::terminal::HEIGHT
-        {
+        match (code, ext) {
+            (0x2a, false) | (0x36, false) => { SHIFT = !release; return; }
+            (0x1d, _) => { CTRL = !release; return; }
+            (0x38, _) => { ALT = !release; return; }
+            (0x5b, true) | (0x5c, true) => {
+                if !release {
+                    META = true;
+                    META_USED = false;
+                } else {
+                    META = false;
+                    if !META_USED {
+                        QUEUE.push(KeyEvent { key: Key::Super, ctrl: CTRL, alt: ALT, shift: SHIFT, meta: false });
+                    }
+                }
+                return;
+            }
+            (0x3a, false) => { if !release { CAPS = !CAPS; } return; }
+            _ => {}
+        }
+        if release {
             return;
         }
 
-        let mut col = 1; // Start at 1 for border
-
-        // Render prompt: [root@zos]$
-        vga::print_at(b"[", CURRENT_ROW, col, 0x07);
-        col += 1;
-        vga::print_at(b"root", CURRENT_ROW, col, 0x0a);
-        col += 4;
-        vga::print_at(b"@", CURRENT_ROW, col, 0x07);
-        col += 1;
-        vga::print_at(b"zos", CURRENT_ROW, col, 0x09);
-        col += 3;
-        vga::print_at(b"]$ ", CURRENT_ROW, col, 0x07);
-        col += 3;
-
-        let prompt_len = col;
-
-        // Print input buffer
-        vga::print_at(&INPUT_BUFFER[..BUFFER_LEN], CURRENT_ROW, prompt_len, 0x0f);
-
-        // Print Cursor (Software Cursor)
-        vga::print_at(b"_", CURRENT_ROW, prompt_len + BUFFER_LEN, 0x0f);
-
-        // Update hardware cursor position
-        vga::update_cursor(CURRENT_ROW, prompt_len + BUFFER_LEN);
-
-        // Clear remaining
-        for i in prompt_len + BUFFER_LEN + 1..crate::kernel::terminal::WIDTH + 1 {
-            vga::write_char_at(b' ', CURRENT_ROW, i, 0x0f);
+        let key = if ext {
+            match code {
+                0x48 => Key::Up,
+                0x50 => Key::Down,
+                0x4b => Key::Left,
+                0x4d => Key::Right,
+                0x47 => Key::Home,
+                0x4f => Key::End,
+                0x49 => Key::PageUp,
+                0x51 => Key::PageDown,
+                0x53 => Key::Delete,
+                0x1c => Key::Enter,
+                _ => return,
+            }
+        } else if (0x3b..=0x44).contains(&code) {
+            Key::F(code - 0x3b + 1)
+        } else if code == 0x57 {
+            Key::F(11)
+        } else if code == 0x58 {
+            Key::F(12)
+        } else if (code as usize) < LOWER.len() {
+            let mut c = if SHIFT { UPPER[code as usize] } else { LOWER[code as usize] };
+            if CAPS && c.is_ascii_alphabetic() {
+                c = if SHIFT { c.to_ascii_lowercase() } else { c.to_ascii_uppercase() };
+            }
+            match c {
+                0 => return,
+                b'\n' => Key::Enter,
+                0x08 => Key::Backspace,
+                b'\t' => Key::Tab,
+                0x1b => Key::Esc,
+                c => Key::Char(c as char),
+            }
+        } else {
+            return;
+        };
+        if META {
+            META_USED = true;
         }
+        QUEUE.push(KeyEvent { key, ctrl: CTRL, alt: ALT, shift: SHIFT, meta: META });
     }
 }
 
-pub fn handle_scancode(scancode: u8) {
-    match scancode {
-        0x0e => {
-            // Backspace
-            unsafe {
-                if BUFFER_LEN > 0 {
-                    BUFFER_LEN -= 1;
-                    INPUT_BUFFER[BUFFER_LEN] = 0;
-                }
-            }
-        }
-        0x1c => {
-            // Enter
-            unsafe {
-                let term = (&raw mut crate::TERMINAL).as_mut().unwrap();
-
-                // Print command to terminal history with full color support
-                term.write_str_with_color(b"[", 0x07);
-                term.write_str_with_color(b"root", 0x0a);
-                term.write_str_with_color(b"@", 0x07);
-                term.write_str_with_color(b"zos", 0x09);
-                term.write_str_with_color(b"]$ ", 0x07);
-
-                term.write_str(&INPUT_BUFFER[..BUFFER_LEN]);
-                term.write_str(b"\n");
-
-                commands::run(&raw const INPUT_BUFFER as *const u8, BUFFER_LEN, term);
-
-                // After command, we might have multiple lines of output.
-                // Update CURRENT_ROW to the next available row in terminal.
-                CURRENT_ROW = term.get_cursor_row();
-
-                BUFFER_LEN = 0;
-                INPUT_BUFFER = [0; 80];
-
-                term.render();
-            }
-        }
-        0x49 => {
-            // Page Up
-            unsafe {
-                let term = (&raw mut crate::TERMINAL).as_mut().unwrap();
-                term.page_up();
-                term.render();
-            }
-        }
-        0x51 => {
-            // Page Down
-            unsafe {
-                let term = (&raw mut crate::TERMINAL).as_mut().unwrap();
-                term.page_down();
-                term.render();
-            }
-        }
-        0x2a | 0x36 => unsafe {
-            SHIFT_PRESSED = true;
-        }
-        0xaa | 0xb6 => unsafe {
-            SHIFT_PRESSED = false;
-        }
-        0x3a => unsafe {
-            CAPS_LOCK = !CAPS_LOCK;
-        }
-        _ => {
-            let character = scancode_to_char(scancode);
-            if character != 0 {
-                unsafe {
-                    if BUFFER_LEN < 80 - 12 - 1 {
-                        INPUT_BUFFER[BUFFER_LEN] = character;
-                        BUFFER_LEN += 1;
-                    }
-                }
-            }
-        }
-    }
-    render_line();
-}
-
-fn scancode_to_char(scancode: u8) -> u8 {
-    let map = if (unsafe { SHIFT_PRESSED ^ CAPS_LOCK }) {
-        b")!@#$%^&*("
-    } else {
-        b"0123456789"
-    };
-
-    match scancode {
-        0x02..=0x0b => map[(scancode - 0x02) as usize],
-        0x1e => b'a',
-        0x30 => b'b',
-        0x2e => b'c',
-        0x20 => b'd',
-        0x12 => b'e',
-        0x21 => b'f',
-        0x22 => b'g',
-        0x23 => b'h',
-        0x17 => b'i',
-        0x24 => b'j',
-        0x25 => b'k',
-        0x26 => b'l',
-        0x32 => b'm',
-        0x31 => b'n',
-        0x18 => b'o',
-        0x19 => b'p',
-        0x10 => b'q',
-        0x13 => b'r',
-        0x1f => b's',
-        0x14 => b't',
-        0x16 => b'u',
-        0x2f => b'v',
-        0x11 => b'w',
-        0x2d => b'x',
-        0x15 => b'y',
-        0x2c => b'z',
-        0x39 => b' ',
-        _ => 0,
-    }
+pub fn pop() -> Option<KeyEvent> {
+    QUEUE.pop()
 }

@@ -73,6 +73,27 @@ impl Io for Tcp {
     }
 }
 
+type TlsConn<'a> = embedded_tls::TlsConnection<'a, super::tls::TcpIo, embedded_tls::Aes128GcmSha256>;
+struct TlsIo<'a>(TlsConn<'a>);
+impl Io for TlsIo<'_> {
+    async fn read(&mut self, b: &mut [u8]) -> Result<usize, String> {
+        use embedded_tls::TlsError;
+        match self.0.read(b).await {
+            Ok(n) => Ok(n),
+            Err(TlsError::ConnectionClosed) | Err(TlsError::Io(_)) | Err(TlsError::IoError) => Ok(0),
+            Err(e) => Err(format!("tls read: {:?}", e)),
+        }
+    }
+    async fn write_all(&mut self, b: &[u8]) -> Result<(), String> {
+        let mut data = b;
+        while !data.is_empty() {
+            let n = self.0.write(data).await.map_err(|e| format!("tls write: {:?}", e))?;
+            data = &data[n..];
+        }
+        self.0.flush().await.map_err(|e| format!("tls flush: {:?}", e))
+    }
+}
+
 async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
     if !super::present() {
         return Err("no network adapter found".into());
@@ -82,7 +103,19 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
     set(prog, format!("Connecting to {}", ip));
     let tcp = Tcp::connect(ip, u.port).await?;
     if u.https {
-        return Err("HTTPS is not available yet".into());
+        set(prog, "Securing connection (TLS)".to_string());
+        let mut rb = alloc::vec![0u8; 16640];
+        let mut wb = alloc::vec![0u8; 16640];
+        let mut conn = embedded_tls::TlsConnection::new(super::tls::TcpIo(tcp), &mut rb, &mut wb);
+        let cfg = embedded_tls::TlsConfig::new().with_server_name(&u.host);
+        let provider = embedded_tls::UnsecureProvider::new::<embedded_tls::Aes128GcmSha256>(super::tls::ZRng::new());
+        conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await.map_err(|e| format!("TLS handshake failed: {:?}", e))?;
+        let mut io = TlsIo(conn);
+        let r = exchange(&mut io, u, prog).await;
+        if let Ok(r) = &r {
+            let _ = r;
+        }
+        return r;
     }
     let mut tcp = tcp;
     exchange(&mut tcp, u, prog).await

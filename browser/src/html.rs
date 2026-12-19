@@ -331,7 +331,7 @@ impl B {
                 if let Some(h) = attr(attrs, "href") {
                     let h = h.trim();
                     if !h.is_empty() && !h.starts_with("javascript:") && !h.starts_with("mailto:") && !h.starts_with('#') {
-                        let full = crate::net::url::join(&self.base, h);
+                        let full = net::url::join(&self.base, h);
                         self.doc.links.push(full);
                         self.link = Some((self.doc.links.len() - 1) as u16);
                     }
@@ -352,7 +352,7 @@ impl B {
                 let num = |n: &str| attr(attrs, n).and_then(|v| v.trim().trim_end_matches("px").parse::<u16>().ok()).unwrap_or(0);
                 if usable {
                     self.flush();
-                    let url = crate::net::url::join(&self.base, src);
+                    let url = net::url::join(&self.base, src);
                     let id = self.doc.images.len() as u16;
                     self.doc.images.push(ImgRef { url, w: num("width"), h: num("height") });
                     self.doc.blocks.push(Block {

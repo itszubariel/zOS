@@ -1,10 +1,16 @@
-pub mod cmds;
+#![no_std]
+#![allow(static_mut_refs, clippy::missing_safety_doc)]
+
+extern crate alloc;
+
+pub mod e1000;
 pub mod http;
 pub mod tls;
 pub mod url;
 
-use crate::drivers::{e1000::E1000, pit};
-use crate::util::Global;
+use crate::e1000::E1000;
+use kernel::drivers::pit;
+use kernel::util::Global;
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
@@ -54,7 +60,7 @@ pub fn init() -> bool {
     let Some(mut dev) = E1000::probe() else { return false };
     let mac = dev.mac;
     let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
-    cfg.random_seed = crate::arch::rdtsc() ^ 0x9E37_79B9_7F4A_7C15;
+    cfg.random_seed = kernel::arch::rdtsc() ^ 0x9E37_79B9_7F4A_7C15;
     let iface = Interface::new(cfg, &mut dev, now());
     let mut sockets = SocketSet::new(Vec::new());
     let dhcp = sockets.add(dhcpv4::Socket::new());
@@ -115,7 +121,7 @@ pub fn poll() {
                 servers.push(IpAddress::Ipv4(Ipv4Address::new(1, 1, 1, 1)));
             }
             n.sockets.get_mut::<dns::Socket>(n.dns).update_servers(&servers);
-            crate::arch::dbg(&format!("dhcp: {}/{}\n", c.ip, c.prefix));
+            kernel::arch::dbg(&format!("dhcp: {}/{}\n", c.ip, c.prefix));
             n.cfg = Some(c);
         }
         Some(None) => {

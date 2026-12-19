@@ -30,7 +30,7 @@ pdpt:   resb 4096
 pd:     resb 4096 * 4
 align 16
 stack_bottom:
-    resb 65536
+    resb 1048576
 stack_top:
 
 section .text

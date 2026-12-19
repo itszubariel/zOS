@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0] - 2026-12-20
+HTTPS.
+
+### Added
+- TLS 1.3 client (`embedded-tls`, AES-128-GCM, software crypto) so `curl https://...` works.
+- RNG seeded from RDRAND, the TSC, the RTC and the MAC address.
+
+### Changed
+- Boot stack grows from 64 KiB to 1 MiB for the TLS handshake.
+- The crypto crates are built with their portable (no SSE) code paths via `.cargo/config.toml`.
+
+### Known issues
+- Server certificates are **not verified**: traffic is encrypted but a man-in-the-middle could impersonate a server.
+- Only TLS 1.3 with AES-128-GCM and P-256 is offered; servers that need anything else fail the handshake.
+
 ## [0.3.0] - 2026-12-20
 Networking.
 

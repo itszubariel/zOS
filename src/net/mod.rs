@@ -1,5 +1,6 @@
 pub mod cmds;
 pub mod http;
+pub mod tls;
 pub mod url;
 
 use crate::drivers::{e1000::E1000, pit};

@@ -1,7 +1,7 @@
 use super::app::AppKind;
 use super::{col, PANEL_H};
-use crate::drivers::keyboard::{Key, KeyEvent};
-use crate::gfx::{self, icons, Canvas, Rect};
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use gfx::{self, icons, Canvas, Rect};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -34,7 +34,7 @@ impl Launcher {
             return self.close();
         }
         self.open = true;
-        self.t_open = crate::drivers::pit::ms();
+        self.t_open = kernel::drivers::pit::ms();
         self.query.clear();
         self.sel = 0;
     }
@@ -53,7 +53,7 @@ impl Launcher {
     }
     pub fn close(&mut self) {
         if self.open {
-            self.t_close = crate::drivers::pit::ms();
+            self.t_close = kernel::drivers::pit::ms();
         }
         self.open = false;
         self.query.clear();
@@ -163,7 +163,7 @@ impl Launcher {
         }
 
         c.hspan(r.x + 1, r.y + r.h - 58, r.w - 2, col::fg(), 24);
-        let labels = [(if crate::gui::dark() { "Light" } else { "Dark" }, if crate::gui::dark() { icons::Icon::Sun } else { icons::Icon::Moon }), ("Restart", icons::Icon::Restart), ("Shut down", icons::Icon::Power)];
+        let labels = [(if crate::dark() { "Light" } else { "Dark" }, if crate::dark() { icons::Icon::Sun } else { icons::Icon::Moon }), ("Restart", icons::Icon::Restart), ("Shut down", icons::Icon::Power)];
         for (i, (l, ic)) in labels.iter().enumerate() {
             let b = Self::footer_btn(r, i as i32);
             let hov = b.contains(mx, my);

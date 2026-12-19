@@ -1,0 +1,517 @@
+use crate::apps::terminal::{Terminal, R_ACC, R_BAD, R_DIM, R_FG, R_GOOD};
+use crate::drivers::{pit, rtc};
+use crate::fs::{self, fs as FS};
+use crate::gfx;
+use crate::gui::app::{Action, AppKind};
+use crate::gui;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+pub const COMMANDS: &[&str] = &[
+    "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
+    "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
+    "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
+    "hexdump", "fortune", "files",
+];
+
+fn parse(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut has = false;
+    for ch in line.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '"') | (None, '\'') => {
+                quote = Some(ch);
+                has = true;
+            }
+            (None, ' ') | (None, '\t') => {
+                if has || !cur.is_empty() {
+                    out.push(core::mem::take(&mut cur));
+                    has = false;
+                }
+            }
+            (None, '>') => {
+                if has || !cur.is_empty() {
+                    out.push(core::mem::take(&mut cur));
+                    has = false;
+                }
+                if out.last().map(|s| s == ">").unwrap_or(false) {
+                    *out.last_mut().unwrap() = ">>".to_string();
+                } else {
+                    out.push(">".to_string());
+                }
+            }
+            (None, c) => cur.push(c),
+        }
+    }
+    if has || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+pub fn exec(t: &mut Terminal, line: &str) {
+    let mut args = parse(line);
+    if args.is_empty() {
+        return;
+    }
+    let mut redirect: Option<(String, bool)> = None;
+    if let Some(pos) = args.iter().position(|a| a == ">" || a == ">>") {
+        let append = args[pos] == ">>";
+        if let Some(target) = args.get(pos + 1) {
+            redirect = Some((fs::resolve(&t.cwd, target), append));
+        }
+        args.truncate(pos);
+        if args.is_empty() {
+            return;
+        }
+        t.capture = Some(String::new());
+    }
+    run(t, &args);
+    if let Some((path, append)) = redirect {
+        let out = t.capture.take().unwrap_or_default();
+        let r = if append { FS().append(&path, out.as_bytes()) } else { FS().write(&path, out.as_bytes()) };
+        if let Err(e) = r {
+            err(t, &alloc::format!("{}: {}", path, e));
+        }
+    }
+}
+
+fn err(t: &mut Terminal, msg: &str) {
+    t.print_c(msg, R_FG);
+    t.print("\n");
+}
+
+fn row(t: &mut Terminal, cmd: &str, desc: &str) {
+    t.print_c(&alloc::format!("  {:<16}", cmd), R_FG);
+    t.print_c(desc, R_DIM);
+    t.print("\n");
+}
+
+fn run(t: &mut Terminal, a: &[String]) {
+    let cmd = a[0].as_str();
+    let rest = &a[1..];
+    match cmd {
+        "help" | "zhelp" | "?" => {
+            t.print_c("zOS shell - built-in commands\n", R_FG);
+            row(t, "ls [dir]", "list files          cd / pwd / tree");
+            row(t, "cat <file>", "print a file         head / wc / hexdump");
+            row(t, "mkdir touch rm", "create and delete   mv / cp");
+            row(t, "echo <text> > f", "write text to a file (>> appends)");
+            row(t, "edit <file>", "open a file in Notes");
+            row(t, "open <app>", "terminal files notes monitor snake paint about");
+            row(t, "sync", "save the filesystem to disk");
+            row(t, "zfetch", "system information");
+            row(t, "free df cpu", "memory, disk and CPU info");
+            row(t, "uptime date", "time keeping");
+            row(t, "theme [mode]", "dark | light | toggle");
+            row(t, "calc <expr>", "integer calculator   cowsay / colors");
+            row(t, "reboot", "restart               shutdown / exit");
+            t.print_c("Tab completes, Up/Down browse history, Ctrl+L clears.\n", R_DIM);
+        }
+        "clear" => t.clear(),
+        "exit" => t.close = true,
+        "echo" => {
+            let s = rest.join(" ");
+            t.println(&s);
+        }
+        "pwd" => {
+            let c = t.cwd.clone();
+            t.println(&c);
+        }
+        "whoami" => t.println("guest"),
+        "hostname" => t.println("zos"),
+        "uname" => t.println(&alloc::format!("zOS {} x86_64 zkernel (Rust)", crate::VERSION)),
+        "cd" => {
+            let target = rest.first().map(|s| s.as_str()).unwrap_or("/home/guest");
+            let p = fs::resolve(&t.cwd, if target == "~" { "/home/guest" } else { target });
+            if FS().is_dir(&p) {
+                t.cwd = p;
+            } else {
+                err(t, &alloc::format!("cd: {}: not a directory", target));
+            }
+        }
+        "ls" => {
+            let long = rest.iter().any(|s| s == "-l" || s == "-la");
+            let target = rest.iter().find(|s| !s.starts_with('-')).map(|s| s.as_str()).unwrap_or(".");
+            let p = fs::resolve(&t.cwd, target);
+            if !FS().exists(&p) {
+                return err(t, &alloc::format!("ls: {}: no such file or directory", target));
+            }
+            if !FS().is_dir(&p) {
+                let n = fs::basename(&p).to_string();
+                return t.println(&n);
+            }
+            for (name, is_dir, size) in FS().list(&p) {
+                if long {
+                    t.print_c(&alloc::format!("{} {:>7}  ", if is_dir { "d" } else { "-" }, size), R_DIM);
+                }
+                if is_dir {
+                    t.print_c(&alloc::format!("{}/", name), R_FG);
+                } else {
+                    t.print(&name);
+                }
+                t.print(if long { "\n" } else { "   " });
+            }
+            if !long {
+                t.print("\n");
+            }
+        }
+        "tree" => {
+            let p = fs::resolve(&t.cwd, rest.first().map(|s| s.as_str()).unwrap_or("."));
+            t.print_c(&alloc::format!("{}\n", p), R_FG);
+            tree(t, &p, 0);
+        }
+        "cat" => {
+            for f in rest {
+                let p = fs::resolve(&t.cwd, f);
+                match FS().read(&p).cloned() {
+                    Some(d) => {
+                        let s = String::from_utf8_lossy(&d).to_string();
+                        t.print(&s);
+                        if !s.ends_with('\n') {
+                            t.print("\n");
+                        }
+                    }
+                    None => err(t, &alloc::format!("cat: {}: no such file", f)),
+                }
+            }
+            if rest.is_empty() {
+                err(t, "usage: cat <file>");
+            }
+        }
+        "head" => {
+            if let Some(f) = rest.first() {
+                let p = fs::resolve(&t.cwd, f);
+                match FS().read(&p).cloned() {
+                    Some(d) => {
+                        for l in String::from_utf8_lossy(&d).lines().take(10) {
+                            t.println(l);
+                        }
+                    }
+                    None => err(t, "head: no such file"),
+                }
+            }
+        }
+        "wc" => {
+            if let Some(f) = rest.first() {
+                let p = fs::resolve(&t.cwd, f);
+                match FS().read(&p).cloned() {
+                    Some(d) => {
+                        let s = String::from_utf8_lossy(&d).to_string();
+                        t.println(&alloc::format!("{} lines  {} words  {} bytes", s.lines().count(), s.split_whitespace().count(), d.len()));
+                    }
+                    None => err(t, "wc: no such file"),
+                }
+            }
+        }
+        "hexdump" => {
+            if let Some(f) = rest.first() {
+                let p = fs::resolve(&t.cwd, f);
+                match FS().read(&p).cloned() {
+                    Some(d) => {
+                        for (i, chunk) in d.chunks(16).enumerate().take(32) {
+                            let mut hex = String::new();
+                            let mut asc = String::new();
+                            for b in chunk {
+                                hex.push_str(&alloc::format!("{:02x} ", b));
+                                asc.push(if (32..127).contains(b) { *b as char } else { '.' });
+                            }
+                            t.print_c(&alloc::format!("{:06x}  ", i * 16), R_DIM);
+                            t.print_c(&alloc::format!("{:<48}", hex), R_FG);
+                            t.println(&asc);
+                        }
+                    }
+                    None => err(t, "hexdump: no such file"),
+                }
+            }
+        }
+        "mkdir" => {
+            for d in rest {
+                if let Err(e) = FS().mkdir(&fs::resolve(&t.cwd, d)) {
+                    err(t, &alloc::format!("mkdir: {}: {}", d, e));
+                }
+            }
+        }
+        "touch" => {
+            for f in rest {
+                let p = fs::resolve(&t.cwd, f);
+                if !FS().exists(&p) {
+                    if let Err(e) = FS().write(&p, b"") {
+                        err(t, &alloc::format!("touch: {}: {}", f, e));
+                    }
+                }
+            }
+        }
+        "rm" => {
+            for f in rest.iter().filter(|s| !s.starts_with('-')) {
+                let p = fs::resolve(&t.cwd, f);
+                if FS().is_dir(&p) && !rest.iter().any(|s| s.starts_with('-') && s.contains('r')) {
+                    err(t, &alloc::format!("rm: {}: is a directory (use -r)", f));
+                } else if let Err(e) = FS().remove(&p) {
+                    err(t, &alloc::format!("rm: {}: {}", f, e));
+                }
+            }
+        }
+        "mv" | "cp" => {
+            if rest.len() != 2 {
+                return err(t, &alloc::format!("usage: {} <from> <to>", cmd));
+            }
+            let from = fs::resolve(&t.cwd, &rest[0]);
+            let mut to = fs::resolve(&t.cwd, &rest[1]);
+            if FS().is_dir(&to) {
+                to = fs::resolve(&to, fs::basename(&from));
+            }
+            let r = if cmd == "mv" {
+                FS().rename(&from, &to)
+            } else {
+                match FS().read(&from).cloned() {
+                    Some(d) => FS().write(&to, &d),
+                    None => Err("no such file"),
+                }
+            };
+            if let Err(e) = r {
+                err(t, &alloc::format!("{}: {}", cmd, e));
+            }
+        }
+        "edit" | "files" => {
+            let k = if cmd == "edit" { AppKind::Notes } else { AppKind::Files };
+            let arg = rest.first().map(|f| fs::resolve(&t.cwd, f)).or_else(|| if k == AppKind::Files { Some(t.cwd.clone()) } else { None });
+            gui::request(Action::Open(k, arg));
+        }
+        "open" => match rest.first().map(|s| s.as_str()) {
+            Some("terminal") => gui::request(Action::Open(AppKind::Terminal, None)),
+            Some("files") => gui::request(Action::Open(AppKind::Files, Some(t.cwd.clone()))),
+            Some("notes") => gui::request(Action::Open(AppKind::Notes, None)),
+            Some("monitor") => gui::request(Action::Open(AppKind::Monitor, None)),
+            Some("snake") => gui::request(Action::Open(AppKind::Snake, None)),
+            Some("paint") => gui::request(Action::Open(AppKind::Paint, None)),
+            Some("about") => gui::request(Action::Open(AppKind::About, None)),
+            _ => err(t, "usage: open <terminal|files|notes|monitor|snake|paint|about>"),
+        },
+        "uptime" => {
+            let s = pit::ms() / 1000;
+            t.println(&alloc::format!("up {}h {}m {}s", s / 3600, (s / 60) % 60, s % 60));
+        }
+        "date" => {
+            let d = rtc::now();
+            t.println(&alloc::format!(
+                "{} {} {} {:02}:{:02}:{:02} {}",
+                rtc::DAYS[rtc::weekday(d.year, d.month, d.day)],
+                d.day,
+                rtc::MONTHS[(d.month as usize).clamp(1, 12) - 1],
+                d.hour,
+                d.min,
+                d.sec,
+                d.year
+            ));
+        }
+        "free" => {
+            let used = crate::mem::heap::ALLOCATOR.used();
+            let total = crate::mem::heap::HEAP_SIZE;
+            t.println(&alloc::format!("kernel heap: {} KiB used / {} KiB total", used / 1024, total / 1024));
+            t.println(&alloc::format!("physical RAM: {} MiB", crate::ram_bytes() / (1024 * 1024)));
+            bar(t, used * 100 / total);
+        }
+        "df" => {
+            let f = FS();
+            t.println(&alloc::format!("{} entries, {} bytes in files", f.count(), f.total_bytes()));
+            let sectors = crate::drivers::ata::sectors();
+            if sectors > 0 {
+                t.println(&alloc::format!("disk: {} MiB ATA, {}", sectors / 2048, if f.dirty { "unsaved changes (run sync)" } else { "in sync" }));
+            } else {
+                t.println("disk: none (RAM only - changes are lost on reboot)");
+            }
+        }
+        "sync" => match FS().sync() {
+            Ok(n) => t.println(&alloc::format!("saved {} bytes to disk", n)),
+            Err(e) => err(t, &alloc::format!("sync: {}", e)),
+        },
+        "cpu" => {
+            let c = crate::arch::cpu_info();
+            t.println(&alloc::format!("{}\nvendor: {}", c.brand_str(), c.vendor_str()));
+        }
+        "zfetch" | "neofetch" => zfetch(t),
+        "theme" => match rest.first().map(|s| s.as_str()) {
+            None => t.println(&alloc::format!("current: {}   usage: theme dark|light|toggle", gui::mode_name())),
+            Some("dark") => gui::request(Action::SetDark(true)),
+            Some("light") => gui::request(Action::SetDark(false)),
+            Some("toggle") => gui::request(Action::SetDark(!gui::dark())),
+            _ => err(t, "usage: theme dark|light|toggle"),
+        },
+        "reboot" => gui::request(Action::Reboot),
+        "shutdown" | "poweroff" => gui::request(Action::Shutdown),
+        "panic" => panic!("user requested panic from the terminal"),
+        "crash" => unsafe {
+            core::ptr::write_volatile(0xdead_0000_0000u64 as *mut u8, 1);
+        },
+        "calc" => {
+            let expr = rest.join(" ");
+            match calc(&expr) {
+                Some(v) => t.println(&alloc::format!("= {}", v)),
+                None => err(t, "calc: syntax error (try: calc (2+3)*7)"),
+            }
+        }
+        "history" => {}
+        "fortune" => {
+            let quotes = [
+                "There is no place like 127.0.0.1.",
+                "It works on my machine.",
+                "Unsafe is just Rust with commitment issues.",
+                "A kernel panic a day keeps the boredom away.",
+                "Real programmers read the datasheet.",
+            ];
+            t.println(quotes[(pit::ms() as usize / 7) % quotes.len()]);
+        }
+        "cowsay" => {
+            let msg = if rest.is_empty() { "moo".to_string() } else { rest.join(" ") };
+            let bar = "-".repeat(msg.len() + 2);
+            t.println(&alloc::format!(" {}\n< {} >\n {}", bar.replace('-', "_"), msg, bar));
+            t.println("        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||");
+        }
+        "colors" => {
+            for r in [R_FG, R_DIM, crate::apps::terminal::R_FAINT] {
+                t.print_c("########  ", r);
+            }
+            t.print("\n");
+        }
+        other => {
+            err(t, &alloc::format!("zsh: command not found: {}", other));
+        }
+    }
+}
+
+fn bar(t: &mut Terminal, pct: usize) {
+    let filled = (pct.min(100) * 30 / 100).max(if pct > 0 { 1 } else { 0 });
+    t.print_c("[", R_DIM);
+    t.print_c(&"#".repeat(filled), R_FG);
+    t.print_c(&"-".repeat(30 - filled), crate::apps::terminal::R_FAINT);
+    t.print_c(&alloc::format!("] {}%\n", pct), R_DIM);
+}
+
+fn tree(t: &mut Terminal, dir: &str, depth: usize) {
+    let items = FS().list(dir);
+    let n = items.len();
+    for (i, (name, is_dir, _)) in items.into_iter().enumerate() {
+        let prefix: String = "|   ".repeat(depth);
+        let branch = if i + 1 == n { "`-- " } else { "|-- " };
+        t.print_c(&alloc::format!("{}{}", prefix, branch), R_DIM);
+        if is_dir {
+            t.print_c(&alloc::format!("{}/\n", name), R_FG);
+            let child = if dir == "/" { alloc::format!("/{}", name) } else { alloc::format!("{}/{}", dir, name) };
+            tree(t, &child, depth + 1);
+        } else {
+            t.println(&name);
+        }
+    }
+}
+
+fn zfetch(t: &mut Terminal) {
+    let art = [
+        "  _____  ____  _____ ",
+        " |__  / / __ \\/ ___/ ",
+        "   / / / / / /\\__ \\  ",
+        "  / /_/ /_/ /___/ /  ",
+        " /____/\\____//____/  ",
+    ];
+    let cpu = crate::arch::cpu_info();
+    let (w, h) = gfx::size();
+    let (pw, ph) = (crate::gfx::screen().fb.width, crate::gfx::screen().fb.height);
+    let _ = (w, h);
+    let (w, h) = (pw, ph);
+    let s = pit::ms() / 1000;
+    let used = crate::mem::heap::ALLOCATOR.used() / 1024;
+    let info: [(&str, String); 8] = [
+        ("OS", alloc::format!("zOS {}", crate::VERSION)),
+        ("Kernel", "zkernel x86_64 (Rust, no_std)".to_string()),
+        ("Uptime", alloc::format!("{}m {}s", s / 60, s % 60)),
+        ("Display", alloc::format!("{}x{} framebuffer", w, h)),
+        ("CPU", cpu.brand_str().replace("(R)", "").replace("(TM)", "").replace(" CPU", "").replace("11th Gen ", "")),
+        ("Memory", alloc::format!("{} KiB heap / {} MiB RAM", used, crate::ram_bytes() / (1024 * 1024))),
+        ("Theme", gui::mode_name().to_string()),
+        ("Shell", "zsh (zOS shell)".to_string()),
+    ];
+    t.print("\n");
+    let compact = t.cols < 58;
+    for i in 0..info.len() {
+        if !compact {
+            let a = art.get(i).copied().unwrap_or("");
+            t.print_c(&alloc::format!("{:<22}", a), R_ACC);
+        }
+        t.print_c(&alloc::format!(" {:<8}", info[i].0), R_ACC);
+        t.print_c(&info[i].1, R_FG);
+        t.print("\n");
+    }
+    t.print(if compact { " " } else { "                       " });
+    for r in [R_ACC, R_GOOD, R_BAD, R_DIM, crate::apps::terminal::R_FAINT] {
+        t.print_c("#####", r);
+    }
+    t.print("\n\n");
+}
+
+fn calc(s: &str) -> Option<i64> {
+    struct P<'a> {
+        b: &'a [u8],
+        i: usize,
+    }
+    impl P<'_> {
+        fn ws(&mut self) {
+            while self.i < self.b.len() && self.b[self.i] == b' ' {
+                self.i += 1;
+            }
+        }
+        fn expr(&mut self) -> Option<i64> {
+            let mut v = self.term()?;
+            loop {
+                self.ws();
+                match self.b.get(self.i) {
+                    Some(b'+') => { self.i += 1; v = v.checked_add(self.term()?)?; }
+                    Some(b'-') => { self.i += 1; v = v.checked_sub(self.term()?)?; }
+                    _ => return Some(v),
+                }
+            }
+        }
+        fn term(&mut self) -> Option<i64> {
+            let mut v = self.atom()?;
+            loop {
+                self.ws();
+                match self.b.get(self.i) {
+                    Some(b'*') => { self.i += 1; v = v.checked_mul(self.atom()?)?; }
+                    Some(b'/') => { self.i += 1; v = v.checked_div(self.atom()?)?; }
+                    Some(b'%') => { self.i += 1; v = v.checked_rem(self.atom()?)?; }
+                    _ => return Some(v),
+                }
+            }
+        }
+        fn atom(&mut self) -> Option<i64> {
+            self.ws();
+            match self.b.get(self.i)? {
+                b'-' => { self.i += 1; Some(-self.atom()?) }
+                b'(' => {
+                    self.i += 1;
+                    let v = self.expr()?;
+                    self.ws();
+                    if self.b.get(self.i) != Some(&b')') { return None; }
+                    self.i += 1;
+                    Some(v)
+                }
+                b'0'..=b'9' => {
+                    let mut v: i64 = 0;
+                    while let Some(d @ b'0'..=b'9') = self.b.get(self.i) {
+                        v = v.checked_mul(10)?.checked_add((d - b'0') as i64)?;
+                        self.i += 1;
+                    }
+                    Some(v)
+                }
+                _ => None,
+            }
+        }
+    }
+    let mut p = P { b: s.as_bytes(), i: 0 };
+    let v = p.expr()?;
+    p.ws();
+    if p.i == p.b.len() { Some(v) } else { None }
+}

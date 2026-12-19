@@ -11,7 +11,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -105,6 +105,8 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "open <app>", "terminal files notes monitor snake paint about");
             row(t, "sync", "save the filesystem to disk");
             row(t, "zfetch", "system information");
+            row(t, "curl <url>", "fetch a page (-I headers, -o file)");
+            row(t, "ping nslookup ifconfig", "network tools");
             row(t, "free df cpu", "memory, disk and CPU info");
             row(t, "uptime date", "time keeping");
             row(t, "theme [mode]", "dark | light | toggle");
@@ -335,6 +337,10 @@ fn run(t: &mut Terminal, a: &[String]) {
             t.println(&alloc::format!("{}\nvendor: {}", c.brand_str(), c.vendor_str()));
         }
         "zfetch" | "neofetch" => zfetch(t),
+        "ifconfig" | "ip" | "net" => crate::net::cmds::ifconfig(t),
+        "ping" => crate::net::cmds::ping(t, &rest),
+        "nslookup" | "dig" | "host" => crate::net::cmds::nslookup(t, &rest),
+        "curl" | "wget" => crate::net::cmds::curl(t, &rest),
         "theme" => match rest.first().map(|s| s.as_str()) {
             None => t.println(&alloc::format!("current: {}   usage: theme dark|light|toggle", gui::mode_name())),
             Some("dark") => gui::request(Action::SetDark(true)),

@@ -1,8 +1,8 @@
-use crate::drivers::keyboard::{Key, KeyEvent};
-use crate::gfx::{self, Canvas};
-use crate::gui::app::App;
-use crate::gui::col;
-use crate::util::XorShift;
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use gfx::{self, Canvas};
+use wm::app::App;
+use wm::col;
+use kernel::util::XorShift;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -42,7 +42,7 @@ impl Snake {
             best: 0,
             last_step: 0,
             now: 0,
-            rng: XorShift(crate::drivers::pit::ms() as u32 | 0x9E3779B1),
+            rng: XorShift(kernel::drivers::pit::ms() as u32 | 0x9E3779B1),
         };
         s.reset();
         s

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0] - 2026-12-20
+Repository reorganisation. No user-visible changes: the single crate became a Cargo workspace.
+
+### Changed
+- One crate split into six library crates plus the root `zos` crate: `kernel`, `net`, `gfx`, `wm`, `apps`, `browser`.
+  Dependencies only point one way (see `docs/ARCHITECTURE.md`), so the compiler now enforces the layering.
+- Three small hooks replace the circular calls: the window manager gets an app factory and a per-frame poll
+  callback, and the CPU exception handler calls a registered panic screen.
+- The e1000 driver moved into `net`; the shell and network commands moved into `apps`; the version number comes
+  from one place (`[workspace.package]`).
+
+### Added
+- `docs/ARCHITECTURE.md`: crate map, boot flow, and how to add an app or a driver.
+
 ## [0.5.0] - 2026-12-20
 **Experimental.** A first web browser. Many sites still fail (see Known issues).
 

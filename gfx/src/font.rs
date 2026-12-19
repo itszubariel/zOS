@@ -1,5 +1,5 @@
 use super::Canvas;
-use crate::util::Global;
+use kernel::util::Global;
 use alloc::vec::Vec;
 use fontdue::{Font, FontSettings};
 

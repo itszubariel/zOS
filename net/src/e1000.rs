@@ -1,4 +1,4 @@
-use super::pci;
+use kernel::drivers::pci;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{fence, Ordering};
@@ -97,7 +97,7 @@ impl E1000 {
         if base == 0 {
             return None;
         }
-        crate::arch::set_uncached(base);
+        kernel::arch::set_uncached(base);
         let mut n = E1000 { base, mac: [0; 6], rx_cur: 0, tx_cur: 0 };
         n.init();
         Some(n)

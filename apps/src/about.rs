@@ -1,6 +1,6 @@
-use crate::gfx::{self, icons, Canvas};
-use crate::gui::app::App;
-use crate::gui::col;
+use gfx::{self, icons, Canvas};
+use wm::app::App;
+use wm::col;
 use alloc::string::String;
 
 pub struct About;
@@ -25,13 +25,13 @@ impl App for About {
         let name = "zOS";
         let w = gfx::text_width_sz(name, 34, true);
         c.text_sz(cx - w / 2, 134, name, col::fg(), 34, true);
-        let v = alloc::format!("Version {}", crate::VERSION);
+        let v = alloc::format!("Version {}", kernel::VERSION);
         c.text(cx - gfx::text_width(&v) / 2, 182, &v, col::dim());
         c.hspan(cx - 60, 214, 120, col::fg(), 36);
         let fb = &gfx::screen().fb;
         let lines = [
             String::from("A hobby operating system written in Rust."),
-            alloc::format!("{}x{} display, {} MiB RAM", fb.width, fb.height, crate::ram_bytes() / (1024 * 1024)),
+            alloc::format!("{}x{} display, {} MiB RAM", fb.width, fb.height, kernel::mem::ram_bytes() / (1024 * 1024)),
             String::from("Fonts: Liberation (SIL OFL)"),
         ];
         for (i, l) in lines.iter().enumerate() {

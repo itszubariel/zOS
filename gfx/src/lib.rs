@@ -1,8 +1,13 @@
+#![no_std]
+#![allow(static_mut_refs, clippy::missing_safety_doc)]
+
+extern crate alloc;
+
 pub mod font;
 pub mod icons;
 
-use crate::mem::multiboot::Framebuffer;
-use crate::util::Global;
+use kernel::mem::multiboot::Framebuffer;
+use kernel::util::Global;
 use alloc::vec;
 use alloc::vec::Vec;
 

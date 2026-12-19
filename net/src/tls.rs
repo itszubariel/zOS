@@ -1,5 +1,5 @@
 use super::Tcp;
-use crate::drivers::pit;
+use kernel::drivers::pit;
 use embedded_io::{Error, ErrorKind, ErrorType};
 use rand_core::{CryptoRng, RngCore};
 use sha2::{Digest, Sha256};
@@ -64,19 +64,19 @@ impl ZRng {
             if let Some(v) = rdrand() {
                 h.update(v.to_le_bytes());
             }
-            h.update(crate::arch::rdtsc().to_le_bytes());
+            h.update(kernel::arch::rdtsc().to_le_bytes());
             h.update(pit::ms().to_le_bytes());
         }
-        let d = crate::drivers::rtc::now();
+        let d = kernel::drivers::rtc::now();
         h.update([d.sec, d.min, d.hour, d.day, d.month]);
-        h.update(crate::net::net().mac);
+        h.update(crate::net().mac);
         ZRng { state: h.finalize().into(), ctr: 0 }
     }
     fn block(&mut self) -> [u8; 32] {
         let mut h = Sha256::new();
         h.update(self.state);
         h.update(self.ctr.to_le_bytes());
-        h.update(crate::arch::rdtsc().to_le_bytes());
+        h.update(kernel::arch::rdtsc().to_le_bytes());
         if let Some(v) = rdrand() {
             h.update(v.to_le_bytes());
         }

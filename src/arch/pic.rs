@@ -1,0 +1,26 @@
+use super::{inb, outb};
+
+pub fn init() {
+    outb(0x20, 0x11);
+    outb(0xA0, 0x11);
+    outb(0x21, 0x20);
+    outb(0xA1, 0x28);
+    outb(0x21, 0x04);
+    outb(0xA1, 0x02);
+    outb(0x21, 0x01);
+    outb(0xA1, 0x01);
+    outb(0x21, !0b0000_0111);
+    outb(0xA1, !0b0001_0000);
+}
+
+pub fn eoi(irq: u8) {
+    if irq >= 8 {
+        outb(0xA0, 0x20);
+    }
+    outb(0x20, 0x20);
+}
+
+#[allow(dead_code)]
+pub fn mask_state() -> (u8, u8) {
+    (inb(0x21), inb(0xA1))
+}

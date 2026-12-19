@@ -1,6 +1,6 @@
-use crate::drivers::keyboard::KeyEvent;
-use crate::gfx::{icons::Icon, Canvas};
-use crate::drivers::keyboard as _kb;
+use kernel::drivers::keyboard::KeyEvent;
+use gfx::{icons::Icon, Canvas};
+use kernel::drivers::keyboard as _kb;
 use alloc::string::String;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,7 +44,7 @@ impl AppKind {
         }
     }
     pub fn color(self) -> u32 {
-        use crate::gfx::rgb;
+        use gfx::rgb;
         let _ = rgb;
         return super::col::dim();
         #[allow(unreachable_code)]

@@ -1,0 +1,761 @@
+use super::html::{self, Doc, Kind};
+use super::imgdec::{self, Bitmap};
+use crate::drivers::keyboard::{Key, KeyEvent};
+use crate::gfx::{self, font, Canvas};
+use crate::gui::app::{App, MouseEv, MouseKind};
+use crate::gui::col;
+use crate::net::http::{self, Progress};
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+const TOOL_H: i32 = 48;
+const STATUS_H: i32 = 24;
+const SEARCH: &str = "https://search.marginalia.nu/search?query=";
+
+enum Img {
+    Queued,
+    Loading(Progress),
+    Ready(Bitmap),
+    Failed,
+}
+
+struct Entry {
+    url: String,
+    doc: Rc<Doc>,
+    scroll: i32,
+    imgs: Vec<Img>,
+}
+
+struct Run {
+    x: i32,
+    w: i32,
+    text: String,
+    bold: bool,
+    mono: bool,
+    size: u16,
+    link: Option<u16>,
+    dim: bool,
+}
+#[derive(Default)]
+struct Line {
+    y: i32,
+    h: i32,
+    runs: Vec<Run>,
+    rule: Option<(i32, i32)>,
+    pre_bg: Option<(i32, i32)>,
+    bar: Option<i32>,
+    bullet: Option<(i32, String)>,
+    image: Option<(Vec<u32>, i32, i32, i32)>,
+}
+struct Layout {
+    width: i32,
+    lines: Vec<Line>,
+    height: i32,
+}
+
+struct Load {
+    prog: Progress,
+    url: String,
+}
+
+pub struct Browser {
+    entries: Vec<Entry>,
+    idx: usize,
+    input: String,
+    cursor: usize,
+    editing: bool,
+    sel_all: bool,
+    loading: Option<Load>,
+    status: String,
+    scroll: i32,
+    layout: Option<Layout>,
+    mx: i32,
+    my: i32,
+    hover: Option<u16>,
+    view_h: i32,
+    now: u64,
+}
+
+const HOME: &str = "<h1>zOS Browser</h1>\
+<p>Type a web address or a search in the bar above, then press Enter. Press Ctrl+L to jump to the bar.</p>\
+<h3>Try these</h3><ul>\
+<li><a href=\"https://news.ycombinator.com\">Hacker News</a> - tech news</li>\
+<li><a href=\"https://text.npr.org\">text.npr.org</a> - news, text only</li>\
+<li><a href=\"https://lite.cnn.com\">lite.cnn.com</a> - lightweight CNN</li>\
+<li><a href=\"https://en.wikipedia.org/wiki/Special:Random\">Wikipedia</a> - a random article</li>\
+<li><a href=\"https://search.marginalia.nu\">Marginalia</a> - search the small web</li>\
+<li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
+<li><a href=\"http://example.com\">example.com</a> - the classic example page</li></ul>\
+<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. There is no JavaScript and no images yet. HTTPS is encrypted (TLS 1.3), but server certificates are not verified yet, and a few sites with unusual certificates will not connect.</p>";
+
+fn encode(q: &str) -> String {
+    let mut o = String::new();
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+            b' ' => o.push('+'),
+            _ => o.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    o
+}
+
+impl Browser {
+    pub fn new(arg: Option<String>) -> Browser {
+        let mut b = Browser {
+            entries: Vec::new(),
+            idx: 0,
+            input: String::new(),
+            cursor: 0,
+            editing: false,
+            sel_all: false,
+            loading: None,
+            status: String::new(),
+            scroll: 0,
+            layout: None,
+            mx: -1,
+            my: -1,
+            hover: None,
+            view_h: 400,
+            now: 0,
+        };
+        match arg {
+            Some(a) if !a.trim().is_empty() => b.go(&a),
+            _ => b.home(),
+        }
+        b
+    }
+
+    fn home(&mut self) {
+        let doc = Rc::new(html::parse(HOME, "about:home"));
+        self.push_entry("about:home".to_string(), doc);
+        self.input.clear();
+        self.cursor = 0;
+        self.editing = false;
+    }
+
+    fn push_entry(&mut self, url: String, doc: Rc<Doc>) {
+        if !self.entries.is_empty() {
+            self.entries[self.idx].scroll = self.scroll;
+            self.entries.truncate(self.idx + 1);
+        }
+        let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
+        self.entries.push(Entry { url, doc, scroll: 0, imgs });
+        self.idx = self.entries.len() - 1;
+        self.scroll = 0;
+        self.layout = None;
+    }
+
+    fn go(&mut self, target: &str) {
+        let t = target.trim();
+        if t.is_empty() {
+            return;
+        }
+        if t == "about:home" {
+            return self.home();
+        }
+        let url = if t.contains("://") {
+            t.to_string()
+        } else if !t.contains(' ') && (t.contains('.') || t.starts_with("localhost")) {
+            format!("https://{}", t)
+        } else {
+            format!("{}{}", SEARCH, encode(t))
+        };
+        self.input = url.clone();
+        self.cursor = self.input.len();
+        self.editing = false;
+        self.status = "Loading".to_string();
+        self.loading = Some(Load { prog: http::fetch(&url), url });
+    }
+
+    fn reload(&mut self) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let u = self.entries[self.idx].url.clone();
+        if u == "about:home" {
+            return;
+        }
+        if self.idx > 0 || true {
+            self.entries.remove(self.idx);
+            if self.idx > 0 {
+                self.idx -= 1;
+            }
+        }
+        self.go(&u);
+    }
+
+    fn back(&mut self) {
+        if self.idx > 0 {
+            self.entries[self.idx].scroll = self.scroll;
+            self.idx -= 1;
+            self.show_current();
+        }
+    }
+    fn forward(&mut self) {
+        if self.idx + 1 < self.entries.len() {
+            self.entries[self.idx].scroll = self.scroll;
+            self.idx += 1;
+            self.show_current();
+        }
+    }
+    fn show_current(&mut self) {
+        self.loading = None;
+        self.scroll = self.entries[self.idx].scroll;
+        self.layout = None;
+        let u = &self.entries[self.idx].url;
+        self.input = if u == "about:home" { String::new() } else { u.clone() };
+        self.cursor = self.input.len();
+        self.status.clear();
+    }
+
+    fn finish(&mut self, url: String, res: Result<http::Response, String>) {
+        let doc = match res {
+            Err(e) => Doc::simple(
+                "Can't load page",
+                &[(Kind::Heading(2), "This page can't be loaded"), (Kind::Para, &e), (Kind::Para, &url)],
+            ),
+            Ok(r) => {
+                let ct = r.header("content-type").unwrap_or("").to_lowercase();
+                let status_note = if r.status >= 400 { Some(format!("The server answered {} {}", r.status, r.reason)) } else { None };
+                let is_html = ct.contains("html") || (ct.is_empty() && r.body.starts_with(b"<"));
+                let direct = if ct.starts_with("image/") { imgdec::decode(&r.body, col::win()) } else { None };
+                if let Some(bm) = direct {
+                    let mut d = Doc::default();
+                    d.title = r.url.rsplit('/').next().unwrap_or("image").to_string();
+                    d.images.push(html::ImgRef { url: r.url.clone(), w: 0, h: 0 });
+                    d.blocks.push(html::Block { kind: Kind::Image(0), spans: alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None }], indent: 0, bullet: String::new() });
+                    self.push_entry(r.url.clone(), Rc::new(d));
+                    self.entries[self.idx].imgs[0] = Img::Ready(bm);
+                    self.status.clear();
+                    return;
+                }
+                if is_html {
+                    let text = String::from_utf8_lossy(&r.body).to_string();
+                    let mut d = html::parse(&text, &r.url);
+                    if d.blocks.is_empty() {
+                        d = Doc::simple("Empty page", &[(Kind::Para, "This page has no readable text.")]);
+                    }
+                    if let Some(n) = status_note {
+                        d.blocks.insert(0, html::Block { kind: Kind::Para, spans: alloc::vec![html::Span { text: n, bold: true, mono: false, link: None }], indent: 0, bullet: String::new() });
+                    }
+                    d
+                } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") {
+                    let text = html::ascii(&String::from_utf8_lossy(&r.body));
+                    Doc::simple(&r.url, &[(Kind::Pre, &text)])
+                } else {
+                    Doc::simple(
+                        "Download",
+                        &[
+                            (Kind::Heading(2), "This file type can't be displayed"),
+                            (Kind::Para, &format!("{}  ({} bytes)", if ct.is_empty() { "unknown type" } else { &ct }, r.body.len())),
+                            (Kind::Para, &r.url),
+                        ],
+                    )
+                }
+            }
+        };
+        let shown = if let Some(Load { .. }) = &self.loading { url.clone() } else { url.clone() };
+        self.push_entry(shown, Rc::new(doc));
+        self.status.clear();
+    }
+
+    fn do_layout(doc: &Doc, width: i32, imgs: &[Img]) -> Layout {
+        let cw = (width - 40).clamp(120, 840);
+        let left = (width - cw) / 2;
+        let xmax_all = left + cw;
+        let mut lines: Vec<Line> = Vec::new();
+        let mut y = 18;
+        for (bi, b) in doc.blocks.iter().enumerate() {
+            if let Kind::Image(id) = b.kind {
+                let alt = b.spans.first().map(|s| s.text.clone()).unwrap_or_default();
+                let link = b.spans.first().and_then(|s| s.link);
+                let x0 = left + b.indent as i32 * 22;
+                if let (Some(Img::Ready(bm)), Some(r)) = (imgs.get(id as usize), doc.images.get(id as usize)) {
+                    let mut dw = if r.w > 0 { r.w as i32 } else { bm.w };
+                    dw = dw.min(xmax_all - x0).max(1);
+                    let dh = (bm.h * dw / bm.w).max(1);
+                    let px: Vec<u32> = if dw == bm.w {
+                        bm.px.clone()
+                    } else {
+                        let mut v = Vec::with_capacity((dw * dh) as usize);
+                        for j in 0..dh {
+                            let sy = (j * bm.h / dh).min(bm.h - 1);
+                            for i in 0..dw {
+                                v.push(bm.px[(sy * bm.w + (i * bm.w / dw).min(bm.w - 1)) as usize]);
+                            }
+                        }
+                        v
+                    };
+                    let mut l = Line { y, h: dh, image: Some((px, dw, dh, x0)), ..Default::default() };
+                    if link.is_some() {
+                        l.runs.push(Run { x: x0, w: dw, text: String::new(), bold: false, mono: false, size: 16, link, dim: false });
+                    }
+                    lines.push(l);
+                    y += dh + 10;
+                } else if !alt.is_empty() || matches!(imgs.get(id as usize), Some(Img::Queued) | Some(Img::Loading(_))) {
+                    let label = if alt.is_empty() { "[image]".to_string() } else { format!("[{}]", alt) };
+                    let w = gfx::text_width_sz(&label, 14, false);
+                    let mut l = Line { y, h: 22, ..Default::default() };
+                    l.runs.push(Run { x: x0, w, text: label, bold: false, mono: false, size: 14, link, dim: true });
+                    lines.push(l);
+                    y += 26;
+                }
+                continue;
+            }
+            if b.kind == Kind::Rule {
+                lines.push(Line { y: y + 8, h: 1, rule: Some((left, xmax_all)), ..Default::default() });
+                y += 18;
+                continue;
+            }
+            if b.kind == Kind::Pre {
+                let cols = ((cw - 28) / font::CW).max(8) as usize;
+                y += 6;
+                lines.push(Line { y, h: 8, pre_bg: Some((left, xmax_all)), ..Default::default() });
+                y += 8;
+                let mut text = String::new();
+                for s in &b.spans {
+                    text.push_str(&s.text);
+                }
+                for raw in text.split('\n') {
+                    let raw = raw.replace('\t', "    ");
+                    let chars: Vec<char> = raw.chars().collect();
+                    let mut chunks: Vec<String> = chars.chunks(cols).map(|c| c.iter().collect()).collect();
+                    if chunks.is_empty() {
+                        chunks.push(String::new());
+                    }
+                    for ch in chunks {
+                        let w = font::CW * ch.len() as i32;
+                        let mut l = Line { y, h: font::CH, pre_bg: Some((left, xmax_all)), ..Default::default() };
+                        l.runs.push(Run { x: left + 14, w, text: ch, bold: false, mono: true, size: font::MONO, link: None, dim: false });
+                        lines.push(l);
+                        y += font::CH;
+                    }
+                }
+                lines.push(Line { y, h: 8, pre_bg: Some((left, xmax_all)), ..Default::default() });
+                y += 8 + 10;
+                continue;
+            }
+            let (size, top, bot): (u16, i32, i32) = match b.kind {
+                Kind::Heading(n) => ([30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1], if bi > 0 { 16 } else { 0 }, 8),
+                Kind::Item => (16, 0, 4),
+                _ => (16, 0, 10),
+            };
+            y += top;
+            let x0 = left + b.indent as i32 * 22 + match b.kind { Kind::Item => 20, Kind::Quote => 16, _ => 0 };
+            let quote = b.kind == Kind::Quote;
+            let lh = size as i32 * 14 / 10;
+            let mut x = x0;
+            let mut cur = Line { y, h: lh, ..Default::default() };
+            if b.kind == Kind::Item {
+                cur.bullet = Some((x0 - 16, b.bullet.clone()));
+            }
+            if quote {
+                cur.bar = Some(x0 - 10);
+            }
+            let mut pending = false;
+            let first_line = y;
+            let _ = first_line;
+            macro_rules! newline {
+                () => {{
+                    let done = core::mem::replace(&mut cur, Line { y: 0, h: lh, ..Default::default() });
+                    y += done.h;
+                    lines.push(done);
+                    cur.y = y;
+                    if quote {
+                        cur.bar = Some(x0 - 10);
+                    }
+                    x = x0;
+                }};
+            }
+            for sp in &b.spans {
+                let bold = sp.bold || matches!(b.kind, Kind::Heading(_));
+                let msize = if sp.mono { font::MONO } else { size };
+                for (si, seg) in sp.text.split('\n').enumerate() {
+                    if si > 0 {
+                        newline!();
+                        pending = false;
+                    }
+                    for (wi, word) in seg.split(' ').enumerate() {
+                        if wi > 0 {
+                            pending = true;
+                        }
+                        if word.is_empty() {
+                            continue;
+                        }
+                        let ww = if sp.mono { font::CW * word.len() as i32 } else { gfx::text_width_sz(word, size, bold) };
+                        let sw = if sp.mono { font::CW } else { gfx::text_width_sz(" ", size, bold) };
+                        let mut gap = if pending && x > x0 { sw } else { 0 };
+                        if x + gap + ww > xmax_all && x > x0 {
+                            newline!();
+                            gap = 0;
+                        }
+                        cur.runs.push(Run { x: x + gap, w: ww, text: word.to_string(), bold, mono: sp.mono, size: msize, link: sp.link, dim: quote });
+                        cur.h = cur.h.max(if sp.mono { font::CH } else { lh });
+                        x += gap + ww;
+                        pending = false;
+                    }
+                }
+            }
+            y += cur.h;
+            lines.push(cur);
+            y += bot;
+        }
+        Layout { width, lines, height: y + 24 }
+    }
+
+    fn max_scroll(&self) -> i32 {
+        self.layout.as_ref().map(|l| (l.height - self.view_h).max(0)).unwrap_or(0)
+    }
+    fn clamp_scroll(&mut self) {
+        self.scroll = self.scroll.clamp(0, self.max_scroll());
+    }
+
+    fn link_at(&self, x: i32, y: i32) -> Option<u16> {
+        let l = self.layout.as_ref()?;
+        let py = y - TOOL_H + self.scroll;
+        for line in &l.lines {
+            if py >= line.y && py < line.y + line.h {
+                for r in &line.runs {
+                    if r.link.is_some() && x >= r.x && x < r.x + r.w {
+                        return r.link;
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn addr_rect(w: i32) -> (i32, i32, i32, i32) {
+        (122, 9, w - 134, 30)
+    }
+}
+
+impl App for Browser {
+    fn title(&self) -> String {
+        let t = self.entries.get(self.idx).map(|e| e.doc.title.clone()).unwrap_or_default();
+        let t = if t.is_empty() { self.entries.get(self.idx).map(|e| e.url.clone()).unwrap_or_default() } else { t };
+        if self.loading.is_some() { format!("Loading... - Browser") } else { format!("{} - Browser", t) }
+    }
+    fn min_size(&self) -> (i32, i32) {
+        (480, 320)
+    }
+
+    fn tick(&mut self, now: u64) -> bool {
+        self.now = now;
+        let mut changed = false;
+        if let Some(l) = &self.loading {
+            let (msg, done) = {
+                let p = l.prog.borrow();
+                let m = if p.got > 0 { format!("{} - {} KB", p.msg, p.got / 1024) } else { p.msg.clone() };
+                (m, p.result.is_some())
+            };
+            self.status = msg;
+            changed = true;
+            if done {
+                let l = self.loading.take().unwrap();
+                let res = l.prog.borrow_mut().result.take().unwrap();
+                let url = match &res {
+                    Ok(r) => r.url.clone(),
+                    Err(_) => l.url.clone(),
+                };
+                self.input = url.clone();
+                self.cursor = self.input.len();
+                self.finish(url, res);
+            }
+        }
+        let page_busy = self.loading.is_some();
+        let mut relayout = false;
+        if let Some(e) = self.entries.get_mut(self.idx) {
+            let doc = e.doc.clone();
+            let mut active = e.imgs.iter().filter(|i| matches!(i, Img::Loading(_))).count();
+            for (i, st) in e.imgs.iter_mut().enumerate() {
+                match st {
+                    Img::Queued if !page_busy && active < 4 => {
+                        *st = Img::Loading(http::fetch(&doc.images[i].url));
+                        active += 1;
+                    }
+                    Img::Loading(p) => {
+                        let done = p.borrow().result.is_some();
+                        if done {
+                            let res = p.borrow_mut().result.take().unwrap();
+                            *st = match res {
+                                Ok(r) if r.status < 400 => imgdec::decode(&r.body, col::win()).map(Img::Ready).unwrap_or(Img::Failed),
+                                _ => Img::Failed,
+                            };
+                            relayout = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if active > 0 && !page_busy {
+                let total = e.imgs.len();
+                let left = e.imgs.iter().filter(|i| matches!(i, Img::Queued | Img::Loading(_))).count();
+                self.status = format!("Loading images ({}/{})", total - left, total);
+                changed = true;
+            } else if self.status.starts_with("Loading images") {
+                self.status.clear();
+                changed = true;
+            }
+        }
+        if relayout {
+            self.layout = None;
+            changed = true;
+        }
+        changed
+    }
+
+    fn mouse(&mut self, e: MouseEv) {
+        self.mx = e.x;
+        self.my = e.y;
+        self.hover = if e.y >= TOOL_H { self.link_at(e.x, e.y) } else { None };
+        match e.kind {
+            MouseKind::Wheel(d) => {
+                self.scroll -= d * 64;
+                self.clamp_scroll();
+            }
+            MouseKind::Down(1) => {
+                let w = self.layout.as_ref().map(|l| l.width).unwrap_or(600);
+                if e.y < TOOL_H {
+                    let (ax, ay, _aw, ah) = Self::addr_rect(w.max(e.x + 20));
+                    if crate::gui::widgets::hit(e.x, e.y, 10, 10, 32, 28) {
+                        self.back();
+                    } else if crate::gui::widgets::hit(e.x, e.y, 46, 10, 32, 28) {
+                        self.forward();
+                    } else if crate::gui::widgets::hit(e.x, e.y, 82, 10, 32, 28) {
+                        self.reload();
+                    } else if e.x >= ax && e.y >= ay && e.y < ay + ah {
+                        self.editing = true;
+                        self.sel_all = true;
+                        self.cursor = self.input.len();
+                    } else {
+                        self.editing = false;
+                    }
+                } else {
+                    self.editing = false;
+                    if let Some(i) = self.link_at(e.x, e.y) {
+                        let u = self.entries[self.idx].doc.links[i as usize].clone();
+                        self.go(&u);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn key(&mut self, e: KeyEvent) {
+        if self.editing {
+            match e.key {
+                Key::Enter => {
+                    let t = self.input.clone();
+                    self.go(&t);
+                }
+                Key::Esc => {
+                    self.editing = false;
+                    self.input = self.entries.get(self.idx).map(|x| if x.url == "about:home" { String::new() } else { x.url.clone() }).unwrap_or_default();
+                }
+                Key::Backspace => {
+                    if self.sel_all {
+                        self.input.clear();
+                        self.cursor = 0;
+                        self.sel_all = false;
+                    } else if self.cursor > 0 {
+                        self.cursor -= 1;
+                        self.input.remove(self.cursor);
+                    }
+                }
+                Key::Delete => {
+                    if self.cursor < self.input.len() {
+                        self.input.remove(self.cursor);
+                    }
+                }
+                Key::Left => {
+                    self.sel_all = false;
+                    self.cursor = self.cursor.saturating_sub(1);
+                }
+                Key::Right => {
+                    self.sel_all = false;
+                    self.cursor = (self.cursor + 1).min(self.input.len());
+                }
+                Key::Home => self.cursor = 0,
+                Key::End => self.cursor = self.input.len(),
+                Key::Char(c) if !e.ctrl && c.is_ascii() => {
+                    if self.sel_all {
+                        self.input.clear();
+                        self.cursor = 0;
+                        self.sel_all = false;
+                    }
+                    self.input.insert(self.cursor, c);
+                    self.cursor += 1;
+                }
+                Key::Char('a') if e.ctrl => {
+                    self.sel_all = true;
+                }
+                _ => {}
+            }
+            return;
+        }
+        match e.key {
+            Key::Char('l') if e.ctrl => {
+                self.editing = true;
+                self.sel_all = true;
+                self.cursor = self.input.len();
+            }
+            Key::Char('r') if e.ctrl => self.reload(),
+            Key::Char('h') if e.ctrl => self.home(),
+            Key::Backspace => self.back(),
+            Key::Up => self.scroll -= 48,
+            Key::Down => self.scroll += 48,
+            Key::PageUp => self.scroll -= self.view_h - 60,
+            Key::PageDown | Key::Char(' ') => self.scroll += self.view_h - 60,
+            Key::Home => self.scroll = 0,
+            Key::End => self.scroll = i32::MAX / 2,
+            Key::Char(c) if !e.ctrl && c.is_ascii_graphic() => {
+                self.editing = true;
+                self.input.clear();
+                self.input.push(c);
+                self.cursor = 1;
+                self.sel_all = false;
+            }
+            _ => {}
+        }
+        self.clamp_scroll();
+    }
+
+    fn draw(&mut self, c: &Canvas, focused: bool) {
+        self.view_h = c.h - TOOL_H - STATUS_H;
+        c.fill(col::win());
+        if self.layout.as_ref().map(|l| l.width != c.w).unwrap_or(true) {
+            if let Some(e) = self.entries.get(self.idx) {
+                let d = e.doc.clone();
+                let l = Self::do_layout(&d, c.w, &self.entries[self.idx].imgs);
+                self.layout = Some(l);
+                self.clamp_scroll();
+            }
+        }
+        let page = c.clipped(0, TOOL_H, c.w, self.view_h);
+        if let Some(l) = &self.layout {
+            let hover = self.hover;
+            for line in &l.lines {
+                let y = line.y - self.scroll;
+                if y + line.h < 0 || y > self.view_h {
+                    continue;
+                }
+                let sy = TOOL_H + y;
+                if let Some((x0, x1)) = line.pre_bg {
+                    page.fill_rect(x0, sy, x1 - x0, line.h, col::raised());
+                }
+                if let Some((x0, x1)) = line.rule {
+                    page.hspan(x0, sy, x1 - x0, col::fg(), 40);
+                }
+                if let Some(bx) = line.bar {
+                    page.fill_rect(bx, sy, 3, line.h, col::accent());
+                }
+                if let Some((bx, b)) = &line.bullet {
+                    page.text_center_y(*bx, sy, line.h, b, col::dim());
+                }
+                if let Some((px, w, h, x)) = &line.image {
+                    page.blit(*x, sy, px, *w, *h);
+                }
+                for (ri, r) in line.runs.iter().enumerate() {
+                    if r.text.is_empty() {
+                        continue;
+                    }
+                    let ry = sy + (line.h - if r.mono { font::CH } else { font::line_height(font::Face::Sans, r.size) }) / 2;
+                    let color = if r.link.is_some() {
+                        if r.link == hover { gfx::blend(col::accent(), col::fg(), 90) } else { col::accent() }
+                    } else if r.dim {
+                        col::dim()
+                    } else {
+                        col::fg()
+                    };
+                    if r.mono {
+                        page.text_mono(r.x, ry, &r.text, if r.link.is_some() { color } else if line.pre_bg.is_some() { col::fg() } else { col::accent() });
+                    } else {
+                        page.text_sz(r.x, ry, &r.text, color, r.size, r.bold);
+                    }
+                    if r.link.is_some() {
+                        let uw = match line.runs.get(ri + 1) {
+                            Some(n) if n.link == r.link => n.x - r.x,
+                            _ => r.w,
+                        };
+                        page.hspan(r.x, sy + line.h - 3, uw, color, if r.link == hover { 255 } else { 90 });
+                    }
+                }
+            }
+            crate::gui::widgets::scrollbar(&page, c.w - 9, TOOL_H + 6, self.view_h - 12, l.height, self.view_h, self.scroll);
+        }
+        c.fill_rect(0, 0, c.w, TOOL_H, col::panel());
+        c.hspan(0, TOOL_H - 1, c.w, col::fg(), 24);
+        let can = [self.idx > 0, self.idx + 1 < self.entries.len(), true];
+        for (i, x) in [10, 46, 82].iter().enumerate() {
+            let hov = crate::gui::widgets::hit(self.mx, self.my, *x, 10, 32, 28);
+            if hov && can[i] {
+                c.fill_round(*x, 10, 32, 28, 7, col::accent(), 40);
+            }
+            let ic = if can[i] { col::fg() } else { col::faint() };
+            let (cx, cy) = (*x + 16, 24);
+            match i {
+                0 => {
+                    c.thick_line(cx + 4, cy - 6, cx - 3, cy, 1, ic);
+                    c.thick_line(cx - 3, cy, cx + 4, cy + 6, 1, ic);
+                    c.thick_line(cx - 3, cy, cx + 6, cy, 1, ic);
+                }
+                1 => {
+                    c.thick_line(cx - 4, cy - 6, cx + 3, cy, 1, ic);
+                    c.thick_line(cx + 3, cy, cx - 4, cy + 6, 1, ic);
+                    c.thick_line(cx + 3, cy, cx - 6, cy, 1, ic);
+                }
+                _ => {
+                    c.ring_round(cx - 6, cy - 6, 12, 12, 6, ic, 255);
+                    c.triangle((cx + 2, cy - 8), (cx + 8, cy - 6), (cx + 4, cy - 1), ic);
+                }
+            }
+        }
+        let (ax, ay, aw, ah) = Self::addr_rect(c.w);
+        c.fill_round(ax, ay, aw, ah, 8, col::win(), 255);
+        c.ring_round(ax, ay, aw, ah, 8, if self.editing { col::accent() } else { col::fg() }, if self.editing { 220 } else { 34 });
+        let shown = if self.input.is_empty() && !self.editing { String::from("Search or enter address") } else { self.input.clone() };
+        let tc = if self.input.is_empty() && !self.editing { col::faint() } else { col::fg() };
+        let tw = gfx::text_width(&shown);
+        let tx = if tw > aw - 24 { ax + aw - 12 - tw } else { ax + 12 };
+        let ac = c.clipped(ax + 4, ay, aw - 8, ah);
+        if self.editing && self.sel_all && !self.input.is_empty() {
+            ac.fill_round(tx - 2, ay + 5, tw + 4, ah - 10, 4, col::accent(), 70);
+        }
+        ac.text_center_y(tx, ay, ah, &shown, tc);
+        if self.editing && focused && (self.now / 530) % 2 == 0 {
+            let cw = gfx::text_width(&self.input[..self.cursor.min(self.input.len())]);
+            c.fill_rect(tx + cw, ay + 7, 2, ah - 14, col::accent());
+        }
+        if self.loading.is_some() {
+            let t = (self.now % 1200) as i32;
+            let bw = c.w / 3;
+            let x = (c.w + bw) * t / 1200 - bw;
+            let l = c.clipped(0, TOOL_H - 2, c.w, 2);
+            l.fill_rect(x, TOOL_H - 2, bw, 2, col::accent());
+        }
+        let sy = c.h - STATUS_H;
+        c.fill_rect(0, sy, c.w, STATUS_H, col::panel());
+        c.hspan(0, sy, c.w, col::fg(), 24);
+        let st = if let Some(h) = self.hover {
+            self.entries[self.idx].doc.links[h as usize].clone()
+        } else {
+            self.status.clone()
+        };
+        let secure = self.entries.get(self.idx).map(|e| e.url.starts_with("https://")).unwrap_or(false);
+        let mut st = st;
+        while gfx::text_width_sz(&st, 12, false) > c.w - 24 && st.len() > 4 {
+            st.pop();
+        }
+        c.text_sz(12, sy + 5, &st, col::dim(), 12, false);
+        if secure {
+            let n = "encrypted - server identity not verified";
+            let nw = gfx::text_width_sz(n, 12, false);
+            c.text_sz(c.w - nw - 14, sy + 5, n, col::dim(), 12, false);
+        }
+    }
+}

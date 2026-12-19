@@ -1,9 +1,9 @@
-use crate::drivers::keyboard::{Key, KeyEvent};
-use crate::fs;
-use crate::gfx::{icons, Canvas};
-use crate::gui::app::{Action, App, AppKind, MouseEv, MouseKind};
-use crate::gui::widgets::{button, hit, selection};
-use crate::gui::{col, request};
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use kernel::fs;
+use gfx::{icons, Canvas};
+use wm::app::{Action, App, AppKind, MouseEv, MouseKind};
+use wm::widgets::{button, hit, selection};
+use wm::{col, request};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -188,7 +188,7 @@ impl App for Files {
             c.fill_round(SIDE_W + 48, 9, pw, 28, 6, col::win(), 255);
             c.ring_round(SIDE_W + 48, 9, pw, 28, 6, col::fg(), 30);
             let mut shown = self.path.clone();
-            while crate::gfx::text_width(&shown) > pw - 20 && shown.len() > 4 {
+            while gfx::text_width(&shown) > pw - 20 && shown.len() > 4 {
                 shown.remove(0);
             }
             c.text_center_y(SIDE_W + 58, 9, 28, &shown, col::fg());
@@ -239,24 +239,24 @@ impl App for Files {
             c.text_center_y(lx + 52, y, ROW_H - 2, name, col::fg());
             if !*is_dir {
                 let s = if *size < 1024 { alloc::format!("{} B", size) } else { alloc::format!("{} KB", size / 1024) };
-                c.text_center_y(c.w - 16 - crate::gfx::text_width(&s), y, ROW_H - 2, &s, col::dim());
+                c.text_center_y(c.w - 16 - gfx::text_width(&s), y, ROW_H - 2, &s, col::dim());
             }
         }
         if self.items.is_empty() {
             c.text(lx + 52, TOOL_H + 46, "This folder is empty", col::dim());
         }
-        crate::gui::widgets::scrollbar(c, c.w - 9, TOOL_H + 30, c.h - TOOL_H - STATUS_H - 36, self.items.len() as i32, rows as i32, self.scroll as i32);
+        wm::widgets::scrollbar(c, c.w - 9, TOOL_H + 30, c.h - TOOL_H - STATUS_H - 36, self.items.len() as i32, rows as i32, self.scroll as i32);
 
         let sy = c.h - STATUS_H;
         c.fill_rect(SIDE_W, sy, c.w - SIDE_W, STATUS_H, col::panel());
         c.hspan(SIDE_W, sy, c.w - SIDE_W, col::fg(), 24);
         let msg = if self.status.is_empty() { alloc::format!("{} items", self.items.len()) } else { self.status.clone() };
         c.text_center_y(SIDE_W + 14, sy, STATUS_H, &msg, col::dim());
-        let st = if crate::drivers::ata::sectors() > 0 { if fs::fs().dirty { "saving..." } else { "saved to disk" } } else { "RAM only" };
-        c.text_center_y(c.w - crate::gfx::text_width(st) - 14, sy, STATUS_H, st, col::dim());
+        let st = if kernel::drivers::ata::sectors() > 0 { if fs::fs().dirty { "saving..." } else { "saved to disk" } } else { "RAM only" };
+        c.text_center_y(c.w - gfx::text_width(st) - 14, sy, STATUS_H, st, col::dim());
     }
 }
 
 fn gui_folder() -> u32 {
-    crate::gui::app::AppKind::Files.color()
+    wm::app::AppKind::Files.color()
 }

@@ -1229,6 +1229,7 @@ impl Desktop {
         let mut last_stat = pit::ms();
         loop {
             let t0 = crate::arch::rdtsc();
+            crate::net::poll();
             while let Some(m) = mouse::pop() {
                 self.handle_mouse_event(m);
             }

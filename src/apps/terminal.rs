@@ -34,6 +34,7 @@ pub struct Terminal {
     pub role: u8,
     pub cols: usize,
     pending: Option<String>,
+    pub job: Option<crate::net::Job>,
 }
 
 pub const MAX_LINES: usize = 1500;
@@ -55,6 +56,7 @@ impl Terminal {
             role: R_FG,
             cols: 80,
             pending: None,
+            job: None,
         };
         t.print_c(&alloc::format!("zOS {}", crate::VERSION), R_FG);
         t.print_c("  -  type ", R_DIM);
@@ -207,6 +209,28 @@ impl App for Terminal {
         self.close
     }
     fn tick(&mut self, now: u64) -> bool {
+        if let Some(j) = self.job.clone() {
+            let mut lines = alloc::vec::Vec::new();
+            let done = {
+                let mut s = j.borrow_mut();
+                while let Some(l) = s.out.pop_front() {
+                    lines.push(l);
+                }
+                s.done
+            };
+            let any = !lines.is_empty() || done;
+            for (role, s) in lines {
+                self.print_c(&s, role);
+                self.print_c("\n", role);
+            }
+            if done {
+                self.job = None;
+            }
+            if any {
+                self.scroll = 0;
+                return true;
+            }
+        }
         if now - self.last_blink >= 530 {
             self.last_blink = now;
             self.blink_on = !self.blink_on;
@@ -227,6 +251,15 @@ impl App for Terminal {
 
     fn key(&mut self, e: KeyEvent) {
         self.blink_on = true;
+        if self.job.is_some() {
+            if e.ctrl && e.key == Key::Char('c') {
+                if let Some(j) = self.job.take() {
+                    j.borrow_mut().cancelled = true;
+                }
+                self.print_c("^C\n", R_DIM);
+            }
+            return;
+        }
         match e.key {
             Key::Char(c) if e.ctrl => match c {
                 'l' => self.clear(),
@@ -308,9 +341,11 @@ impl App for Terminal {
             crate::shell::exec(self, &cmd);
         }
 
-        let mut live = self.prompt();
+        let mut live = if self.job.is_some() { Vec::new() } else { self.prompt() };
         let prompt_len = live.len();
-        live.extend(self.input.bytes().map(|b| Cell { ch: b, role: R_FG }));
+        if self.job.is_none() {
+            live.extend(self.input.bytes().map(|b| Cell { ch: b, role: R_FG }));
+        }
         let live_idx = self.lines.len() - 1;
         let mut live_full: Vec<Cell> = self.lines[live_idx].clone();
         let pre = live_full.len();

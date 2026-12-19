@@ -26,6 +26,31 @@ pub fn inw(port: u16) -> u16 {
 }
 
 #[inline]
+pub fn outl(port: u16, v: u32) {
+    unsafe { asm!("out dx, eax", in("dx") port, in("eax") v, options(nomem, nostack, preserves_flags)) }
+}
+#[inline]
+pub fn inl(port: u16) -> u32 {
+    let v: u32;
+    unsafe { asm!("in eax, dx", out("eax") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
+pub fn set_uncached(addr: usize) {
+    unsafe {
+        let cr3: usize;
+        asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack));
+        let pml4 = cr3 as *const u64;
+        let pdpt = (*pml4 & !0xfff) as *const u64;
+        let pdpte = *pdpt.add((addr >> 30) & 0x1ff);
+        let pd = (pdpte & !0xfff) as *mut u64;
+        let e = pd.add((addr >> 21) & 0x1ff);
+        *e |= (1 << 3) | (1 << 4);
+        asm!("mov rax, cr3", "mov cr3, rax", out("rax") _, options(nostack));
+    }
+}
+
+#[inline]
 pub fn rdtsc() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }

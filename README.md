@@ -8,6 +8,7 @@ window manager and apps, all in a single freestanding kernel (`no_std`, no libc)
 - **Apps:** Terminal, Files, Notes, System Monitor, Snake, Paint, About.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel).
+- **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP; `curl`, `ping`, `nslookup`.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
 ## Prerequisites
@@ -43,15 +44,20 @@ macOS/Windows: use a Linux VM or WSL2.
 Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > file`, `edit file`,
 `calc (2+3)*7`, `zfetch`, `theme light`, `sync`, `panic` (see the panic screen).
 
+## Networking
+
+zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `nslookup`, `curl <url>`.
+
 ## Layout
 ```
 boot/boot.s        Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
 src/arch/          GDT/TSS, IDT + ISR stubs, PIC, port I/O, CPUID
-src/drivers/       PIT, keyboard, mouse, RTC, ATA PIO
+src/drivers/       PIT, keyboard, mouse, RTC, ATA PIO, PCI, Intel e1000
 src/mem/           heap allocator, Multiboot2 parsing
 src/gfx/           canvas, shapes, fonts (Liberation, SIL OFL), icons
 src/gui/           window manager (desktop.rs), app trait, widgets
 src/apps/          terminal, files, notes, monitor, snake, paint, about
+src/net/            smoltcp glue, DHCP/DNS/TCP, HTTP client, curl/ping commands
 src/fs/            in-memory filesystem + disk persistence
 src/shell.rs       shell commands
 ```

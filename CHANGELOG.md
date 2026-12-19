@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - 2026-12-20
+Networking.
+
+### Added
+- PCI bus scan and an Intel e1000 driver (QEMU's default NIC and many real Intel PCI cards).
+- TCP/IP via `smoltcp`: DHCP, DNS, TCP and ICMP, driven by a small async executor.
+- HTTP/1.1 client with redirects and chunked bodies (plain `http://` only for now).
+- Terminal commands: `ifconfig`, `ping`, `nslookup`, `curl` (`-I` headers, `-o file`); Ctrl+C cancels a running command.
+
 ## [0.2.0] - 2026-12-20
 A ground-up rewrite: zOS is now a graphical desktop OS instead of a VGA text terminal.
 

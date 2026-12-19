@@ -1,7 +1,22 @@
-# zOS
+<h1 align="center">zOS</h1>
 
-A hobby x86_64 operating system written in Rust: its own bootstrap, drivers, filesystem,
-window manager and apps, all in one freestanding kernel image (`no_std`, no libc).
+<p align="center"><b>A from-scratch x86_64 OS in Rust: kernel, network stack, window manager, apps and a browser.</b></p>
+
+```
+  _____  ____  _____
+ |__  / / __ \/ ___/
+   / / / / / /\__ \
+  / /_/ /_/ /___/ /
+ /____/\____//____/
+```
+
+No libc, no `std`, no borrowed kernel: it starts at the first instruction GRUB hands over, then brings up its own
+memory manager, drivers, filesystem, TCP/IP and TLS stack, a KDE-style desktop, a handful of apps and a tiny web browser,
+all in one freestanding kernel image.
+
+> zOS is a one-person project that grew up a bit. It runs happily in QEMU; real hardware is a work in progress.
+
+### What's inside
 
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
   window snapping, an Alt+Space launcher, and dark/light modes.
@@ -70,3 +85,5 @@ See `docs/ARCHITECTURE.md` for how the pieces fit together.
 
 ## License
 See `LICENSE`.
+
+<p align="center"><sub>made with Rust, QEMU and far too many late nights</sub></p>

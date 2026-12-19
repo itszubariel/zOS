@@ -1,9 +1,14 @@
+#![no_std]
+#![allow(static_mut_refs, clippy::missing_safety_doc)]
+
+extern crate alloc;
+
 pub mod app;
 pub mod desktop;
 pub mod launcher;
 pub mod widgets;
 
-use crate::util::Global;
+use kernel::util::Global;
 use alloc::vec::Vec;
 use app::Action;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -36,7 +41,7 @@ pub const TITLE_H: i32 = 32;
 
 pub mod col {
     use super::dark;
-    use crate::gfx::rgb;
+    use gfx::rgb;
     macro_rules! pick {
         ($d:expr, $l:expr) => {
             if dark() { $d } else { $l }
@@ -59,4 +64,29 @@ pub mod col {
     pub fn wall_a() -> u32 { pick!(rgb(0, 0, 0), rgb(240, 241, 245)) }
     pub fn wall_b() -> u32 { pick!(rgb(25, 22, 36), rgb(241, 235, 246)) }
     pub fn wall_glow() -> u32 { pick!(rgb(70, 90, 190), rgb(255, 255, 255)) }
+}
+
+use alloc::boxed::Box;
+use alloc::string::String;
+
+pub type AppFactory = fn(app::AppKind, Option<String>) -> Box<dyn app::App>;
+static mut FACTORY: Option<AppFactory> = None;
+static mut POLL: Option<fn()> = None;
+
+pub fn set_app_factory(f: AppFactory) {
+    unsafe { FACTORY = Some(f) };
+}
+pub fn set_poll_hook(f: fn()) {
+    unsafe { POLL = Some(f) };
+}
+pub(crate) fn make_app(kind: app::AppKind, arg: Option<String>) -> Box<dyn app::App> {
+    match unsafe { FACTORY } {
+        Some(f) => f(kind, arg),
+        None => panic!("no app factory registered"),
+    }
+}
+pub(crate) fn poll_hook() {
+    if let Some(f) = unsafe { POLL } {
+        f();
+    }
 }

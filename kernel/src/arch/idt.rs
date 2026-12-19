@@ -152,11 +152,22 @@ pub fn init() {
     }
 }
 
+static mut EXCEPTION_HOOK: Option<fn(&mut Frame) -> !> = None;
+pub fn set_exception_hook(h: fn(&mut Frame) -> !) {
+    unsafe { EXCEPTION_HOOK = Some(h) };
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn isr_dispatch(f: &mut Frame) {
     let v = f.vec as u8;
     if v < 32 {
-        crate::panic::exception(f);
+        match unsafe { EXCEPTION_HOOK } {
+            Some(h) => h(f),
+            None => loop {
+                super::cli();
+                unsafe { core::arch::asm!("hlt") };
+            },
+        }
     }
     let irq = v - 32;
     match irq {

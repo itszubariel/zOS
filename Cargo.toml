@@ -1,9 +1,10 @@
 [package]
 name = "zos"
-version = "0.1.1-alpha"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
+fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }
 
 [lib]
 name = "zos"

@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.2.0] - 2026-12-20
+A ground-up rewrite: zOS is now a graphical desktop OS instead of a VGA text terminal.
+
+### Added
+- Native-resolution framebuffer via Multiboot2 (GRUB picks the mode; BIOS + UEFI hybrid ISO), with a
+  double-buffered software compositor: anti-aliased rounded shapes, soft shadows, alpha blending,
+  24/32 bpp and RGB/BGR framebuffers, 2x scaling on 4K displays.
+- Anti-aliased Liberation fonts (via `fontdue`).
+- KDE-style window manager: bottom panel (launcher, 4 virtual desktops, task list, tray, clock, show-desktop),
+  Breeze-style title bars, draggable and resizable windows, edge snapping, Alt+Space launcher.
+- Soft cool-toned dark and light themes with one accent colour (`theme dark|light|toggle`, cross-fades).
+- Animations: window open/close, minimize/restore to and from the panel, animated maximize / snap / restore,
+  sliding virtual-desktop switch, launcher fade, snap preview fade.
+- Keyboard shortcuts: Super tap or Alt+Space = launcher, Alt+Tab, Alt+F4, Alt/Super + arrows to snap and maximize,
+  F11, Alt+M, Ctrl+Alt+T/E/N/D, Ctrl+Alt+arrows for desktops, Ctrl+Alt+Shift+arrows to move a window, F1 / Alt+H cheat sheet.
+- Plain black desktop with a ghosted zOS wordmark.
+- PS/2 mouse driver with scroll wheel; reworked keyboard (arrows, F-keys, Ctrl/Alt/Super).
+- Apps: Terminal (history, tab completion, redirects), Files, Notes, System Monitor, Snake, Paint, About.
+- Shell with ~40 commands (ls, cat, mkdir, rm, mv, cp, tree, calc, zfetch, theme, sync, `zhelp`, ...).
+- In-memory filesystem persisted to an ATA disk (auto-save, restored on boot).
+- Free-list heap allocator with coalescing (96 MiB), RTC clock, TSC-based CPU load.
+- GDT/TSS with a dedicated double-fault stack, full exception handlers and a kernel panic screen.
+- Boot splash with progress, and a cross-fade into the desktop.
+- `./build.sh run` uses QEMU's `grab-on-hover` so the mouse is captured when you point at the window.
+
+### Changed
+- Boot stub maps 4 GiB (the framebuffer lives above 1 GiB) and passes the Multiboot info pointer.
+- `build.sh` builds for `x86_64-unknown-none`, creates a persistent `zos.img` and runs QEMU with KVM when available.
+
+### Removed
+- The old VGA text-mode terminal and UI stubs.
+
 ## [0.1.2-alpha] - 2026-06-11
 ### Added
 - Implemented `zfetch` command to display system information.

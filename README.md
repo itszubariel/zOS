@@ -1,59 +1,61 @@
 # zOS
 
-A hobbyist x86_64 kernel built in Rust.
+A hobby x86_64 operating system written in Rust: its own bootstrap, drivers, filesystem,
+window manager and apps, all in a single freestanding kernel (`no_std`, no libc).
+
+- **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
+  window snapping, an Alt+Space launcher, and dark/light modes.
+- **Apps:** Terminal, Files, Notes, System Monitor, Snake, Paint, About.
+- **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
+- **Input:** PS/2 keyboard and mouse (with scroll wheel).
+- **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
 ## Prerequisites
-- Git
-- Rust (`rustup` recommended)
-- NASM
-- QEMU
-- Binutils (`ld`)
-- GRUB/Xorriso
+Rust (`rustup target add x86_64-unknown-none`), NASM, QEMU, binutils (`ld`), GRUB + xorriso.
 
-## Installation
-
-### Linux (Arch/Debian/Ubuntu)
 ```bash
 # Arch
 sudo pacman -S nasm qemu-full grub xorriso
-
 # Debian/Ubuntu
 sudo apt install nasm qemu-system-x86 grub-pc-bin xorriso
 ```
+macOS/Windows: use a Linux VM or WSL2.
 
-### MacOS
+## Build and run
 ```bash
-# Using Homebrew
-brew install nasm qemu xorriso
+./build.sh all     # build, make the ISO, boot in QEMU
+./build.sh build   # just build zos.iso (and create the zos.img disk on first run)
+./build.sh run     # boot the last build
 ```
+`zos.img` is the persistent disk. Delete it to reset the filesystem.
 
-### Windows
-Use WSL2 and follow the Linux instructions.
+## Using it
+| Action | How |
+| --- | --- |
+| Move / resize a window | Drag the title bar / bottom-right corner |
+| Maximize | Double-click the title bar or the green button |
+| Switch windows | Alt+Tab, or click the panel task list |
+| Close window | Red button or Alt+F4 |
+| New terminal | Ctrl+Alt+T or `open terminal` |
+| Change theme | Panel tray icon, the launcher, or `theme dark|light` |
+| Save in Notes | Ctrl+S |
 
-```bash
-# Setup
-rustup target add x86_64-unknown-none
+Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > file`, `edit file`,
+`calc (2+3)*7`, `zfetch`, `theme light`, `sync`, `panic` (see the panic screen).
+
+## Layout
 ```
-
-## Build and Run
-The `build.sh` script automates the compilation and ISO creation process:
-
-```bash
-# Build, create ISO, and run in QEMU
-./build.sh all
-
-# Just build
-./build.sh build
-
-# Run last built ISO
-./build.sh run
+boot/boot.s        Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
+src/arch/          GDT/TSS, IDT + ISR stubs, PIC, port I/O, CPUID
+src/drivers/       PIT, keyboard, mouse, RTC, ATA PIO
+src/mem/           heap allocator, Multiboot2 parsing
+src/gfx/           canvas, shapes, fonts (Liberation, SIL OFL), icons
+src/gui/           window manager (desktop.rs), app trait, widgets
+src/apps/          terminal, files, notes, monitor, snake, paint, about
+src/fs/            in-memory filesystem + disk persistence
+src/shell.rs       shell commands
 ```
+Fonts are Liberation Sans / Mono (SIL OFL), rasterised with `fontdue`.
 
-## Features
-- Full-screen scrollable terminal with 100-line history.
-- Color preservation for all terminal output.
-- Manual scrolling with Page Up/Down keys.
-- Dynamic theme switching (red/blue/pride).
-- Keyboard input with Shift/Caps Lock/Backspace.
-- Command processing (help, clear, echo, version, uptime, sysinfo, theme, zfetch).
-- Clean module-based architecture.
+## License
+See `LICENSE`.

@@ -1,5 +1,5 @@
-use crate::arch::idt::Frame;
-use crate::gfx::{self, rgb, Canvas};
+use kernel::arch::idt::Frame;
+use gfx::{self, rgb, Canvas};
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
@@ -27,7 +27,7 @@ impl Buf {
     }
 }
 
-static FONT: &[u8] = include_bytes!("gfx/font.bin");
+static FONT: &[u8] = include_bytes!("../gfx/src/font.bin");
 
 fn txt(c: &Canvas, x: i32, y: i32, s: &str, col: u32) {
     for (n, b) in s.bytes().enumerate() {
@@ -55,7 +55,7 @@ const EXC: [&str; 32] = [
 ];
 
 fn show(title: &str, detail: &str, regs: Option<&Frame>) -> ! {
-    crate::arch::cli();
+    kernel::arch::cli();
     if let Some(c) = gfx::raw_screen_canvas() {
         c.fill(rgb(0, 0, 0));
         let (cx, cy) = (c.w / 2, c.h / 2);
@@ -111,14 +111,14 @@ fn show(title: &str, detail: &str, regs: Option<&Frame>) -> ! {
         c.hspan(x + 36, y + h - 56, w - 72, 0xFFFFFF, 30);
         txt(&c, x + 36, y + h - 40, "Press any key to restart.", rgb(150, 150, 150));
     }
-    while crate::arch::inb(0x64) & 1 != 0 {
-        crate::arch::inb(0x60);
+    while kernel::arch::inb(0x64) & 1 != 0 {
+        kernel::arch::inb(0x60);
     }
     loop {
-        if crate::arch::inb(0x64) & 1 != 0 {
-            let sc = crate::arch::inb(0x60);
+        if kernel::arch::inb(0x64) & 1 != 0 {
+            let sc = kernel::arch::inb(0x60);
             if sc & 0x80 == 0 {
-                crate::arch::reboot();
+                kernel::arch::reboot();
             }
         }
         core::hint::spin_loop();

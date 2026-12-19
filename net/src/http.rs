@@ -126,7 +126,7 @@ async fn exchange<S: Io>(tcp: &mut S, u: &Url, prog: &Progress) -> Result<Respon
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Mozilla/5.0 (compatible; zOS/{}; hobby kernel)\r\nAccept: text/html,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
         u.path,
         u.host,
-        crate::VERSION
+        kernel::VERSION
     );
     set(prog, "Sending request".to_string());
     tcp.write_all(req.as_bytes()).await?;

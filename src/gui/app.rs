@@ -12,11 +12,12 @@ pub enum AppKind {
     Snake,
     Paint,
     About,
+    Browser,
 }
 
 impl AppKind {
-    pub fn all() -> [AppKind; 7] {
-        [AppKind::Terminal, AppKind::Files, AppKind::Notes, AppKind::Monitor, AppKind::Snake, AppKind::Paint, AppKind::About]
+    pub fn all() -> [AppKind; 8] {
+        [AppKind::Browser, AppKind::Terminal, AppKind::Files, AppKind::Notes, AppKind::Monitor, AppKind::Snake, AppKind::Paint, AppKind::About]
     }
     pub fn blurb(self) -> &'static str {
         match self {
@@ -27,6 +28,7 @@ impl AppKind {
             AppKind::Snake => "Classic game",
             AppKind::Paint => "Draw something",
             AppKind::About => "About this system",
+            AppKind::Browser => "Browse the web",
         }
     }
     pub fn icon(self) -> Icon {
@@ -38,6 +40,7 @@ impl AppKind {
             AppKind::Snake => Icon::Snake,
             AppKind::Paint => Icon::Paint,
             AppKind::About => Icon::About,
+            AppKind::Browser => Icon::Browser,
         }
     }
     pub fn color(self) -> u32 {
@@ -54,6 +57,7 @@ impl AppKind {
             AppKind::Snake => if d { rgb(130, 226, 100) } else { rgb(60, 164, 44) },
             AppKind::Paint => if d { rgb(210, 130, 255) } else { rgb(150, 64, 220) },
             AppKind::About => if d { rgb(255, 120, 150) } else { rgb(226, 50, 100) },
+            AppKind::Browser => if d { rgb(80, 160, 255) } else { rgb(10, 105, 230) },
         }
     }
     pub fn label(self) -> &'static str {
@@ -65,6 +69,7 @@ impl AppKind {
             AppKind::Snake => "Snake",
             AppKind::Paint => "Paint",
             AppKind::About => "About zOS",
+            AppKind::Browser => "Browser",
         }
     }
     pub fn default_size(self) -> (i32, i32) {
@@ -76,6 +81,7 @@ impl AppKind {
             AppKind::Snake => (540, 480),
             AppKind::Paint => (720, 500),
             AppKind::About => (440, 360),
+            AppKind::Browser => (960, 660),
         }
     }
 }

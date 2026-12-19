@@ -121,6 +121,7 @@ pub fn app_for(kind: AppKind, arg: Option<String>) -> Box<dyn App> {
         AppKind::Snake => Box::new(snake::Snake::new()),
         AppKind::Paint => Box::new(paint::Paint::new()),
         AppKind::About => Box::new(about::About::new()),
+        AppKind::Browser => Box::new(browser::Browser::new(arg)),
     }
 }
 

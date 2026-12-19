@@ -5,10 +5,11 @@ window manager and apps, all in a single freestanding kernel (`no_std`, no libc)
 
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
   window snapping, an Alt+Space launcher, and dark/light modes.
-- **Apps:** Terminal, Files, Notes, System Monitor, Snake, Paint, About.
+- **Apps:** Terminal, Files, Notes, System Monitor, Snake, Paint, About, Browser.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel).
 - **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates not verified yet); `curl`, `ping`, `nslookup`.
+- **Browser (experimental):** text-and-image reader with links and history; no JavaScript or CSS yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
 ## Prerequisites
@@ -49,6 +50,8 @@ Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > f
 zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `nslookup`, `curl <url>`.
 HTTPS uses TLS 1.3 but does **not** verify server certificates yet, and some servers fail the handshake.
 
+`browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images. There is no JavaScript or CSS, so most modern sites look wrong or empty.
+
 ## Layout
 ```
 boot/boot.s        Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
@@ -57,7 +60,7 @@ src/drivers/       PIT, keyboard, mouse, RTC, ATA PIO, PCI, Intel e1000
 src/mem/           heap allocator, Multiboot2 parsing
 src/gfx/           canvas, shapes, fonts (Liberation, SIL OFL), icons
 src/gui/           window manager (desktop.rs), app trait, widgets
-src/apps/          terminal, files, notes, monitor, snake, paint, about
+src/apps/          terminal, files, notes, monitor, snake, paint, about, browser (+ html, imgdec)
 src/net/            smoltcp glue, DHCP/DNS/TCP, HTTP client, TLS, curl/ping commands
 src/fs/            in-memory filesystem + disk persistence
 src/shell.rs       shell commands

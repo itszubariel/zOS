@@ -18,7 +18,7 @@ pub mod util;
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.5.0";
 static RAM: AtomicU64 = AtomicU64::new(0);
 pub fn ram_bytes() -> u64 {
     RAM.load(Ordering::Relaxed)

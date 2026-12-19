@@ -1,4 +1,7 @@
 pub mod about;
+pub mod browser;
+pub mod html;
+pub mod imgdec;
 pub mod files;
 pub mod monitor;
 pub mod notes;

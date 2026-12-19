@@ -1,8 +1,8 @@
 use super::app::*;
 use super::launcher::{self, Launcher};
 use super::{col, take_actions, PANEL_H, TITLE_H};
-use crate::drivers::{keyboard, mouse, pit, rtc};
-use crate::gfx::{self, icons, icons::Icon, Canvas, Rect};
+use kernel::drivers::{keyboard, mouse, pit, rtc};
+use gfx::{self, icons, icons::Icon, Canvas, Rect};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
@@ -112,17 +112,7 @@ pub struct Desktop {
 }
 
 pub fn app_for(kind: AppKind, arg: Option<String>) -> Box<dyn App> {
-    use crate::apps::*;
-    match kind {
-        AppKind::Terminal => Box::new(terminal::Terminal::with_startup(arg)),
-        AppKind::Files => Box::new(files::Files::new(arg)),
-        AppKind::Notes => Box::new(notes::Notes::new(arg)),
-        AppKind::Monitor => Box::new(monitor::Monitor::new()),
-        AppKind::Snake => Box::new(snake::Snake::new()),
-        AppKind::Paint => Box::new(paint::Paint::new()),
-        AppKind::About => Box::new(about::About::new()),
-        AppKind::Browser => Box::new(browser::Browser::new(arg)),
-    }
+    crate::make_app(kind, arg)
 }
 
 impl Desktop {
@@ -435,8 +425,8 @@ impl Desktop {
                     None => self.open(k, None),
                 }
             }
-            Act::Restart => crate::gui::request(Action::Reboot),
-            Act::Shutdown => crate::gui::request(Action::Shutdown),
+            Act::Restart => crate::request(Action::Reboot),
+            Act::Shutdown => crate::request(Action::Shutdown),
             Act::ToggleMode => {
                 let d = !super::dark();
                 self.set_mode(d);
@@ -702,13 +692,13 @@ impl Desktop {
                 Action::Open(k, arg) => self.open(k, arg),
                 Action::SetDark(d) => self.set_mode(d),
                 Action::Reboot => {
-                    let _ = crate::fs::fs().sync();
-                    crate::arch::reboot()
+                    let _ = kernel::fs::fs().sync();
+                    kernel::arch::reboot()
                 }
                 Action::Shutdown => {
-                    let _ = crate::fs::fs().sync();
+                    let _ = kernel::fs::fs().sync();
                     self.shutdown_screen();
-                    crate::arch::shutdown()
+                    kernel::arch::shutdown()
                 }
             }
         }
@@ -790,8 +780,8 @@ impl Desktop {
         }
         if now - self.last_sync >= 3000 {
             self.last_sync = now;
-            let f = crate::fs::fs();
-            if f.dirty && crate::drivers::ata::sectors() > 0 {
+            let f = kernel::fs::fs();
+            if f.dirty && kernel::drivers::ata::sectors() > 0 {
                 let _ = f.sync();
                 self.dirty = true;
             }
@@ -1216,7 +1206,7 @@ impl Desktop {
             gfx::present();
             let t = pit::ms() + 16;
             while pit::ms() < t {
-                crate::arch::wait_for_interrupt();
+                kernel::arch::wait_for_interrupt();
             }
         }
         self.dirty = true;
@@ -1225,12 +1215,12 @@ impl Desktop {
     pub fn run(&mut self) -> ! {
         let mut last_frame = 0u64;
         let mut busy = 0u64;
-        let mut win_start = crate::arch::rdtsc();
+        let mut win_start = kernel::arch::rdtsc();
         let mut frames = 0u32;
         let mut last_stat = pit::ms();
         loop {
-            let t0 = crate::arch::rdtsc();
-            crate::net::poll();
+            let t0 = kernel::arch::rdtsc();
+            crate::poll_hook();
             while let Some(m) = mouse::pop() {
                 self.handle_mouse_event(m);
             }
@@ -1249,17 +1239,17 @@ impl Desktop {
                     frames += 1;
                 }
             }
-            busy += crate::arch::rdtsc() - t0;
+            busy += kernel::arch::rdtsc() - t0;
             if now - last_stat >= 500 {
-                let total = crate::arch::rdtsc() - win_start;
+                let total = kernel::arch::rdtsc() - win_start;
                 CPU_PCT.store((busy * 100 / total.max(1)).min(100) as u32, Ordering::Relaxed);
                 FPS.store(frames * 1000 / (now - last_stat).max(1) as u32, Ordering::Relaxed);
                 frames = 0;
                 busy = 0;
-                win_start = crate::arch::rdtsc();
+                win_start = kernel::arch::rdtsc();
                 last_stat = now;
             }
-            crate::arch::wait_for_interrupt();
+            kernel::arch::wait_for_interrupt();
         }
     }
 }

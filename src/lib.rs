@@ -11,13 +11,14 @@ pub mod fs;
 pub mod gfx;
 pub mod gui;
 pub mod mem;
+pub mod net;
 pub mod panic;
 pub mod shell;
 pub mod util;
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 static RAM: AtomicU64 = AtomicU64::new(0);
 pub fn ram_bytes() -> u64 {
     RAM.load(Ordering::Relaxed)
@@ -63,6 +64,8 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     splash.step("Memory manager ready", 30, 120);
     splash.step("Display initialised", 46, 120);
     splash.step("Input devices online", 62, 120);
+    let net_ok = net::init();
+    splash.step(if net_ok { "Network adapter online" } else { "No network adapter" }, 72, 120);
     let fs_state = fs::init();
     splash.step(&alloc::format!("Filesystem: {}", fs_state), 80, 160);
 

@@ -1,9 +1,9 @@
-use crate::drivers::keyboard::{Key, KeyEvent};
-use crate::fs;
-use crate::gfx::{font, Canvas};
-use crate::gui::app::{App, MouseEv, MouseKind};
-use crate::gui::col;
-use crate::gui::widgets::{button, hit};
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use kernel::fs;
+use gfx::{font, Canvas};
+use wm::app::{App, MouseEv, MouseKind};
+use wm::col;
+use wm::widgets::{button, hit};
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -238,7 +238,7 @@ impl App for Notes {
         button(c, 12, 8, 68, 28, "Save", hit(self.mx, self.my, 12, 8, 68, 28), true);
         button(c, 88, 8, 68, 28, "New", hit(self.mx, self.my, 88, 8, 68, 28), false);
         let name = self.path.as_deref().unwrap_or("unsaved");
-        let nw = crate::gfx::text_width(name);
+        let nw = gfx::text_width(name);
         if c.w - nw - 16 > 180 {
             c.text_center_y(c.w - nw - 16, 0, TOOL_H, name, col::dim());
         }
@@ -273,12 +273,12 @@ impl App for Notes {
                 c.fill_rect(x, y + 1, 2, font::CH - 2, col::dim());
             }
         }
-        crate::gui::widgets::scrollbar(c, c.w - 9, TOOL_H + 6, body_h - 12, self.lines.len() as i32, self.rows as i32, self.top as i32);
+        wm::widgets::scrollbar(c, c.w - 9, TOOL_H + 6, body_h - 12, self.lines.len() as i32, self.rows as i32, self.top as i32);
         let sy = c.h - STATUS_H;
         c.fill_rect(0, sy, c.w, STATUS_H, col::panel());
         c.hspan(0, sy, c.w, col::fg(), 24);
         c.text_center_y(14, sy, STATUS_H, &self.status, col::dim());
         let pos = alloc::format!("Ln {}, Col {}", self.cy + 1, self.cx + 1);
-        c.text_center_y(c.w - crate::gfx::text_width(&pos) - 14, sy, STATUS_H, &pos, col::fg());
+        c.text_center_y(c.w - gfx::text_width(&pos) - 14, sy, STATUS_H, &pos, col::fg());
     }
 }

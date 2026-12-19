@@ -1,5 +1,5 @@
 use super::col;
-use crate::gfx::{self, Canvas};
+use gfx::{self, Canvas};
 
 pub fn button(c: &Canvas, x: i32, y: i32, w: i32, h: i32, label: &str, hover: bool, primary: bool) {
     if primary {

@@ -44,6 +44,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "apps"
+version = "0.6.0"
+dependencies = [
+ "gfx",
+ "kernel",
+ "net",
+ "wm",
+]
+
+[[package]]
 name = "base16ct"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -62,6 +72,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 dependencies = [
  "generic-array",
+]
+
+[[package]]
+name = "browser"
+version = "0.6.0"
+dependencies = [
+ "gfx",
+ "kernel",
+ "net",
+ "wm",
+ "zune-core",
+ "zune-jpeg",
+ "zune-png",
 ]
 
 [[package]]
@@ -317,6 +340,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gfx"
+version = "0.6.0"
+dependencies = [
+ "fontdue",
+ "kernel",
+]
+
+[[package]]
 name = "ghash"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -405,6 +436,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernel"
+version = "0.6.0"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -421,6 +456,19 @@ name = "managed"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ca88d725a0a943b096803bd34e73a4437208b6077654cc4ecb2947a5f91618d"
+
+[[package]]
+name = "net"
+version = "0.6.0"
+dependencies = [
+ "embedded-io",
+ "embedded-io-async",
+ "embedded-tls",
+ "kernel",
+ "rand_core",
+ "sha2",
+ "smoltcp",
+]
 
 [[package]]
 name = "opaque-debug"
@@ -636,6 +684,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "wm"
+version = "0.6.0"
+dependencies = [
+ "gfx",
+ "kernel",
+]
+
+[[package]]
 name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -643,18 +699,14 @@ checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zos"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
- "embedded-io",
- "embedded-io-async",
- "embedded-tls",
- "fontdue",
- "rand_core",
- "sha2",
- "smoltcp",
- "zune-core",
- "zune-jpeg",
- "zune-png",
+ "apps",
+ "browser",
+ "gfx",
+ "kernel",
+ "net",
+ "wm",
 ]
 
 [[package]]

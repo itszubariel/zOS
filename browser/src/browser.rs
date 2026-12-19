@@ -1,10 +1,10 @@
 use super::html::{self, Doc, Kind};
 use super::imgdec::{self, Bitmap};
-use crate::drivers::keyboard::{Key, KeyEvent};
-use crate::gfx::{self, font, Canvas};
-use crate::gui::app::{App, MouseEv, MouseKind};
-use crate::gui::col;
-use crate::net::http::{self, Progress};
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use gfx::{self, font, Canvas};
+use wm::app::{App, MouseEv, MouseKind};
+use wm::col;
+use net::http::{self, Progress};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -521,11 +521,11 @@ impl App for Browser {
                 let w = self.layout.as_ref().map(|l| l.width).unwrap_or(600);
                 if e.y < TOOL_H {
                     let (ax, ay, _aw, ah) = Self::addr_rect(w.max(e.x + 20));
-                    if crate::gui::widgets::hit(e.x, e.y, 10, 10, 32, 28) {
+                    if wm::widgets::hit(e.x, e.y, 10, 10, 32, 28) {
                         self.back();
-                    } else if crate::gui::widgets::hit(e.x, e.y, 46, 10, 32, 28) {
+                    } else if wm::widgets::hit(e.x, e.y, 46, 10, 32, 28) {
                         self.forward();
-                    } else if crate::gui::widgets::hit(e.x, e.y, 82, 10, 32, 28) {
+                    } else if wm::widgets::hit(e.x, e.y, 82, 10, 32, 28) {
                         self.reload();
                     } else if e.x >= ax && e.y >= ay && e.y < ay + ah {
                         self.editing = true;
@@ -686,13 +686,13 @@ impl App for Browser {
                     }
                 }
             }
-            crate::gui::widgets::scrollbar(&page, c.w - 9, TOOL_H + 6, self.view_h - 12, l.height, self.view_h, self.scroll);
+            wm::widgets::scrollbar(&page, c.w - 9, TOOL_H + 6, self.view_h - 12, l.height, self.view_h, self.scroll);
         }
         c.fill_rect(0, 0, c.w, TOOL_H, col::panel());
         c.hspan(0, TOOL_H - 1, c.w, col::fg(), 24);
         let can = [self.idx > 0, self.idx + 1 < self.entries.len(), true];
         for (i, x) in [10, 46, 82].iter().enumerate() {
-            let hov = crate::gui::widgets::hit(self.mx, self.my, *x, 10, 32, 28);
+            let hov = wm::widgets::hit(self.mx, self.my, *x, 10, 32, 28);
             if hov && can[i] {
                 c.fill_round(*x, 10, 32, 28, 7, col::accent(), 40);
             }

@@ -11,7 +11,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -102,9 +102,10 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "mkdir touch rm", "create and delete   mv / cp");
             row(t, "echo <text> > f", "write text to a file (>> appends)");
             row(t, "edit <file>", "open a file in Notes");
-            row(t, "open <app>", "terminal files notes monitor snake paint about");
+            row(t, "open <app>", "terminal files notes monitor snake paint about browser");
             row(t, "sync", "save the filesystem to disk");
             row(t, "zfetch", "system information");
+            row(t, "browse [url]", "open the web browser");
             row(t, "curl <url>", "fetch a page (-I headers, -o file)");
             row(t, "ping nslookup ifconfig", "network tools");
             row(t, "free df cpu", "memory, disk and CPU info");
@@ -292,7 +293,8 @@ fn run(t: &mut Terminal, a: &[String]) {
             Some("snake") => gui::request(Action::Open(AppKind::Snake, None)),
             Some("paint") => gui::request(Action::Open(AppKind::Paint, None)),
             Some("about") => gui::request(Action::Open(AppKind::About, None)),
-            _ => err(t, "usage: open <terminal|files|notes|monitor|snake|paint|about>"),
+            Some("browser") => gui::request(Action::Open(AppKind::Browser, if rest.len() > 1 { Some(rest[1..].join(" ")) } else { None })),
+            _ => err(t, "usage: open <terminal|files|notes|monitor|snake|paint|about|browser>"),
         },
         "uptime" => {
             let s = pit::ms() / 1000;
@@ -338,6 +340,7 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "zfetch" | "neofetch" => zfetch(t),
         "ifconfig" | "ip" | "net" => crate::net::cmds::ifconfig(t),
+        "browse" | "browser" | "www" => gui::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
         "ping" => crate::net::cmds::ping(t, &rest),
         "nslookup" | "dig" | "host" => crate::net::cmds::nslookup(t, &rest),
         "curl" | "wget" => crate::net::cmds::curl(t, &rest),

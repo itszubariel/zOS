@@ -1,7 +1,7 @@
-use crate::gfx::{rgb, Canvas};
-use crate::gui::app::{App, MouseEv, MouseKind};
-use crate::gui::col;
-use crate::gui::widgets::{button, hit};
+use gfx::{rgb, Canvas};
+use wm::app::{App, MouseEv, MouseKind};
+use wm::col;
+use wm::widgets::{button, hit};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;

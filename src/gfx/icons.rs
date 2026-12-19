@@ -9,6 +9,7 @@ pub enum Icon {
     Snake,
     Paint,
     About,
+    Browser,
     Moon,
     Sun,
     Power,
@@ -65,6 +66,11 @@ pub fn draw(c: &Canvas, icon: Icon, x: i32, y: i32, s: i32, fg: u32, bg: u32) {
             c.thick_line(x + f(30), y + f(31), x + f(70), y + f(31), th, bg);
             c.thick_line(x + f(70), y + f(31), x + f(30), y + f(69), th, bg);
             c.thick_line(x + f(30), y + f(69), x + f(70), y + f(69), th, bg);
+        }
+        Icon::Browser => {
+            outline(c, x + f(10), y + f(10), f(80), f(80), f(40), t, fg, bg);
+            outline(c, x + f(34), y + f(10), f(32), f(80), f(16), t, fg, bg);
+            c.thick_line(x + f(10), y + f(50), x + f(90), y + f(50), t.max(1), fg);
         }
         Icon::Moon => {
             c.circle(x + f(46), y + f(50), f(34), fg, 255);

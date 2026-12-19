@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 pub const W: i32 = 360;
-pub const H: i32 = 488;
+pub const H: i32 = 534;
 
 pub enum Act {
     Open(AppKind),

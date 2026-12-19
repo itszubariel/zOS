@@ -1,0 +1,9 @@
+[package]
+name = "gfx"
+description = "zOS 2D graphics: canvas, fonts, icons"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+kernel = { path = "../kernel" }
+fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }

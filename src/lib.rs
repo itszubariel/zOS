@@ -3,25 +3,21 @@
 
 extern crate alloc;
 
-pub mod apps;
-pub mod arch;
 pub mod boot;
-pub mod drivers;
-pub mod fs;
-pub mod gfx;
-pub mod gui;
-pub mod mem;
-pub mod net;
 pub mod panic;
-pub mod shell;
-pub mod util;
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use alloc::boxed::Box;
+use alloc::string::String;
+use kernel::{arch, drivers, fs, mem};
+use wm::app::{App, AppKind};
 
-pub const VERSION: &str = "0.5.0";
-static RAM: AtomicU64 = AtomicU64::new(0);
-pub fn ram_bytes() -> u64 {
-    RAM.load(Ordering::Relaxed)
+pub use kernel::VERSION;
+
+fn make_app(kind: AppKind, arg: Option<String>) -> Box<dyn App> {
+    match kind {
+        AppKind::Browser => Box::new(browser::Browser::new(arg)),
+        k => apps::create(k, arg).expect("unknown app"),
+    }
 }
 
 fn vga_fatal(msg: &str) -> ! {
@@ -40,19 +36,22 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     arch::dbg("kernel_main\n");
     mem::heap::ALLOCATOR.init();
     let info = mem::multiboot::parse(mbi);
-    RAM.store(info.ram_bytes, Ordering::Relaxed);
+    mem::set_ram_bytes(info.ram_bytes);
     arch::dbg("multiboot parsed\n");
     let fb = match info.fb {
         Some(fb) if fb.bpp == 32 || fb.bpp == 24 => fb,
         _ => vga_fatal("zOS needs a 24/32-bit linear framebuffer (GRUB gfxpayload)"),
     };
     arch::gdt::init();
+    arch::idt::set_exception_hook(panic::exception);
     arch::idt::init();
     arch::dbg("gdt+idt ok\n");
     gfx::init(fb);
     gfx::font::init();
     arch::dbg("gfx ok\n");
-    gui::init();
+    wm::init();
+    wm::set_app_factory(make_app);
+    wm::set_poll_hook(net::poll);
 
     arch::dbg("gui init\n");
     let mut splash = boot::Splash::new();
@@ -69,7 +68,7 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     let fs_state = fs::init();
     splash.step(&alloc::format!("Filesystem: {}", fs_state), 80, 160);
 
-    let mut desk = gui::desktop::Desktop::new();
+    let mut desk = wm::desktop::Desktop::new();
     splash.step("Starting desktop", 100, 200);
 
     arch::dbg("desktop created\n");
@@ -80,7 +79,7 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     let tw = (sw - 3 * m) * 11 / 20;
     let nw = sw - 3 * m - tw;
     let th = wh * 62 / 100;
-    desk.open_rect(gui::app::AppKind::Terminal, Some(alloc::string::String::from("zfetch")), gfx::Rect::new(m, m, tw, th));
-    desk.open_rect(gui::app::AppKind::Notes, Some(alloc::string::String::from("/home/guest/welcome.txt")), gfx::Rect::new(sw - m - nw, m + wh * 12 / 100, nw, wh * 62 / 100));
+    desk.open_rect(wm::app::AppKind::Terminal, Some(alloc::string::String::from("zfetch")), gfx::Rect::new(m, m, tw, th));
+    desk.open_rect(wm::app::AppKind::Notes, Some(alloc::string::String::from("/home/guest/welcome.txt")), gfx::Rect::new(sw - m - nw, m + wh * 12 / 100, nw, wh * 62 / 100));
     desk.run()
 }

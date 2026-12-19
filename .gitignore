@@ -5,5 +5,5 @@ target/
 *.iso
 *.bin
 *.t
-!src/gfx/font.bin
+!gfx/src/font.bin
 zos.img

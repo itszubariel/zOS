@@ -1,0 +1,11 @@
+[package]
+name = "apps"
+description = "zOS built-in apps and the shell"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+kernel = { path = "../kernel" }
+gfx = { path = "../gfx" }
+wm = { path = "../wm" }
+net = { path = "../net" }

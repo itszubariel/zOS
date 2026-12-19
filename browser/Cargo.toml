@@ -1,0 +1,14 @@
+[package]
+name = "browser"
+description = "zOS web browser (experimental)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+kernel = { path = "../kernel" }
+gfx = { path = "../gfx" }
+wm = { path = "../wm" }
+net = { path = "../net" }
+zune-png = { version = "0.5.3", default-features = false }
+zune-jpeg = { version = "0.5.17", default-features = false }
+zune-core = { version = "0.5.5", default-features = false }

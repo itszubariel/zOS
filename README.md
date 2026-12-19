@@ -1,7 +1,7 @@
 # zOS
 
 A hobby x86_64 operating system written in Rust: its own bootstrap, drivers, filesystem,
-window manager and apps, all in a single freestanding kernel (`no_std`, no libc).
+window manager and apps, all in one freestanding kernel image (`no_std`, no libc).
 
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
   window snapping, an Alt+Space launcher, and dark/light modes.
@@ -53,19 +53,20 @@ HTTPS uses TLS 1.3 but does **not** verify server certificates yet, and some ser
 `browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images. There is no JavaScript or CSS, so most modern sites look wrong or empty.
 
 ## Layout
+A Cargo workspace. Dependencies point downwards only (`zos` -> `browser`/`apps` -> `wm` -> `gfx` -> `kernel`, and `net` -> `kernel`).
 ```
-boot/boot.s        Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
-src/arch/          GDT/TSS, IDT + ISR stubs, PIC, port I/O, CPUID
-src/drivers/       PIT, keyboard, mouse, RTC, ATA PIO, PCI, Intel e1000
-src/mem/           heap allocator, Multiboot2 parsing
-src/gfx/           canvas, shapes, fonts (Liberation, SIL OFL), icons
-src/gui/           window manager (desktop.rs), app trait, widgets
-src/apps/          terminal, files, notes, monitor, snake, paint, about, browser (+ html, imgdec)
-src/net/            smoltcp glue, DHCP/DNS/TCP, HTTP client, TLS, curl/ping commands
-src/fs/            in-memory filesystem + disk persistence
-src/shell.rs       shell commands
+boot/boot.s   Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
+src/          the `zos` crate: kernel_main, boot splash, panic screen; ties everything together
+kernel/       arch (GDT/IDT/PIC/CPUID), drivers (PIT, keyboard, mouse, RTC, ATA, PCI), mem (heap, Multiboot2), fs
+net/          Intel e1000 driver, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3
+gfx/          canvas, shapes, fonts (Liberation, SIL OFL), icons
+wm/           window manager and desktop shell, the `App` trait, widgets, launcher
+apps/         terminal, files, notes, monitor, snake, paint, about, and the shell
+browser/      the experimental browser: HTML parser, PNG/JPEG decoding, page layout
+docs/         architecture notes
+tools/        gen_font.rs, regenerates the panic-screen font (rustc -O tools/gen_font.rs)
 ```
-Fonts are Liberation Sans / Mono (SIL OFL), rasterised with `fontdue`.
+See `docs/ARCHITECTURE.md` for how the pieces fit together.
 
 ## License
 See `LICENSE`.

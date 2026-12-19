@@ -1,0 +1,7 @@
+[package]
+name = "kernel"
+description = "zOS kernel core: CPU setup, interrupts, drivers, memory, filesystem"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

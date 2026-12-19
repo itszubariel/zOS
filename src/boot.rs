@@ -1,5 +1,5 @@
-use crate::drivers::pit;
-use crate::gfx::{self, icons, Canvas};
+use kernel::drivers::pit;
+use gfx::{self, icons, Canvas};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -51,7 +51,7 @@ impl Splash {
             }
             let next = t + 16;
             while pit::ms() < next {
-                crate::arch::wait_for_interrupt();
+                kernel::arch::wait_for_interrupt();
             }
         }
     }

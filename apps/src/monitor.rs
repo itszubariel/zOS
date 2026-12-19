@@ -1,8 +1,8 @@
-use crate::drivers::pit;
-use crate::gfx::{self, Canvas};
-use crate::gui::app::App;
-use crate::gui::col;
-use crate::gui::desktop::CPU_PCT;
+use kernel::drivers::pit;
+use gfx::{self, Canvas};
+use wm::app::App;
+use wm::col;
+use wm::desktop::CPU_PCT;
 use alloc::string::String;
 use core::sync::atomic::Ordering;
 
@@ -17,7 +17,7 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn new() -> Monitor {
-        let info = crate::arch::cpu_info();
+        let info = kernel::arch::cpu_info();
         Monitor { cpu: [0; N], mem: [0; N], last: 0, brand: String::from(info.brand_str()) }
     }
 }
@@ -56,7 +56,7 @@ impl App for Monitor {
             self.cpu.copy_within(1.., 0);
             self.mem.copy_within(1.., 0);
             self.cpu[N - 1] = CPU_PCT.load(Ordering::Relaxed).min(100) as u8;
-            let used = crate::mem::heap::ALLOCATOR.used() * 100 / crate::mem::heap::HEAP_SIZE;
+            let used = kernel::mem::heap::ALLOCATOR.used() * 100 / kernel::mem::heap::HEAP_SIZE;
             self.mem[N - 1] = used.clamp(1, 100) as u8;
             return true;
         }
@@ -69,18 +69,18 @@ impl App for Monitor {
         let gw = (c.w - pad * 3) / 2;
         let gh = (c.h - 170).clamp(120, 220);
         graph(c, pad, pad, gw, gh, &self.cpu, "CPU LOAD", &alloc::format!("{}%", self.cpu[N - 1]), col::accent());
-        let used = crate::mem::heap::ALLOCATOR.used();
-        graph(c, pad * 2 + gw, pad, gw, gh, &self.mem, "KERNEL HEAP", &alloc::format!("{} MB", used / (1024 * 1024)), crate::gui::app::AppKind::Paint.color());
+        let used = kernel::mem::heap::ALLOCATOR.used();
+        graph(c, pad * 2 + gw, pad, gw, gh, &self.mem, "KERNEL HEAP", &alloc::format!("{} MB", used / (1024 * 1024)), wm::app::AppKind::Paint.color());
 
         let y = pad * 2 + gh;
         let fb = &gfx::screen().fb;
         let s = pit::ms() / 1000;
         let rows = [
             ("Processor", self.brand.clone()),
-            ("Memory", alloc::format!("{} MiB RAM, {} MiB kernel heap", crate::ram_bytes() / (1024 * 1024), crate::mem::heap::HEAP_SIZE / (1024 * 1024))),
+            ("Memory", alloc::format!("{} MiB RAM, {} MiB kernel heap", kernel::mem::ram_bytes() / (1024 * 1024), kernel::mem::heap::HEAP_SIZE / (1024 * 1024))),
             ("Display", alloc::format!("{}x{}", fb.width, fb.height)),
             ("Uptime", alloc::format!("{}h {:02}m {:02}s", s / 3600, (s / 60) % 60, s % 60)),
-            ("Storage", if crate::drivers::ata::sectors() > 0 { alloc::format!("{} MiB ATA disk", crate::drivers::ata::sectors() / 2048) } else { String::from("none (RAM only)") }),
+            ("Storage", if kernel::drivers::ata::sectors() > 0 { alloc::format!("{} MiB ATA disk", kernel::drivers::ata::sectors() / 2048) } else { String::from("none (RAM only)") }),
         ];
         let bh = c.h - y - pad;
         c.fill_round(pad, y, c.w - pad * 2, bh, 10, col::win_alt(), 255);

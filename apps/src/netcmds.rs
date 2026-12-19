@@ -1,27 +1,27 @@
-use super::{http, new_job, say, spawn};
-use crate::apps::terminal::{Terminal, R_ACC, R_BAD, R_DIM, R_FG, R_GOOD};
+use net::{http, new_job, say, spawn};
+use crate::terminal::{Terminal, R_ACC, R_BAD, R_DIM, R_FG, R_GOOD};
 use alloc::format;
 use alloc::string::{String, ToString};
 
-fn start(t: &mut Terminal) -> super::Job {
+fn start(t: &mut Terminal) -> net::Job {
     let j = new_job();
     t.job = Some(j.clone());
     j
 }
-fn finish(j: &super::Job) {
+fn finish(j: &net::Job) {
     j.borrow_mut().done = true;
 }
 
 pub fn ifconfig(t: &mut Terminal) {
-    if !super::present() {
+    if !net::present() {
         t.print_c("no network adapter found\n", R_BAD);
         t.print_c("(zOS supports Intel e1000 cards; QEMU's default NIC works)\n", R_DIM);
         return;
     }
-    let n = super::net();
+    let n = net::net();
     let m = n.mac;
     t.print_c("eth0", R_ACC);
-    t.print(&format!("   {}\n", if super::link_up() { "link up" } else { "link down" }));
+    t.print(&format!("   {}\n", if net::link_up() { "link up" } else { "link down" }));
     t.print_c("  mac     ", R_DIM);
     t.print(&format!("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n", m[0], m[1], m[2], m[3], m[4], m[5]));
     match &n.cfg {
@@ -45,7 +45,7 @@ pub fn nslookup(t: &mut Terminal, args: &[String]) {
     let Some(host) = args.first().cloned() else { return t.print_c("usage: nslookup <host>\n", R_BAD) };
     let j = start(t);
     spawn(async move {
-        match super::resolve(&host).await {
+        match net::resolve(&host).await {
             Ok(ip) => say(&j, R_FG, format!("{}  ->  {}", host, ip)),
             Err(e) => say(&j, R_BAD, e),
         }
@@ -59,10 +59,10 @@ pub fn ping(t: &mut Terminal, args: &[String]) {
     };
     let j = start(t);
     spawn(async move {
-        match super::resolve(&host).await {
+        match net::resolve(&host).await {
             Ok(ip) => {
                 say(&j, R_DIM, format!("PING {} ({})", host, ip));
-                let r = super::ping(ip, 4, &j).await;
+                let r = net::ping(ip, 4, &j).await;
                 let ok = r.iter().filter(|x| x.is_some()).count();
                 say(&j, if ok > 0 { R_GOOD } else { R_BAD }, format!("{} sent, {} received", r.len(), ok));
             }
@@ -106,7 +106,7 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
                     break;
                 }
             }
-            super::yield_now().await;
+            net::yield_now().await;
         }
         let res = prog.borrow_mut().result.take().unwrap();
         match res {
@@ -120,8 +120,8 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
                         say(&j, R_DIM, format!("{}: {}", k, v));
                     }
                 } else if let Some(name) = out_file {
-                    let path = crate::fs::resolve(&cwd, &name);
-                    match crate::fs::fs().write(&path, &r.body) {
+                    let path = kernel::fs::resolve(&cwd, &name);
+                    match kernel::fs::fs().write(&path, &r.body) {
                         Ok(()) => say(&j, R_GOOD, format!("saved {} bytes to {}", r.body.len(), path)),
                         Err(e) => say(&j, R_BAD, format!("could not save: {}", e)),
                     }

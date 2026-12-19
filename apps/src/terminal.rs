@@ -1,8 +1,8 @@
-use crate::drivers::keyboard::{Key, KeyEvent};
-use crate::fs;
-use crate::gfx::{font, Canvas};
-use crate::gui::app::{App, MouseEv, MouseKind};
-use crate::gui::col;
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use kernel::fs;
+use gfx::{font, Canvas};
+use wm::app::{App, MouseEv, MouseKind};
+use wm::col;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -34,7 +34,7 @@ pub struct Terminal {
     pub role: u8,
     pub cols: usize,
     pending: Option<String>,
-    pub job: Option<crate::net::Job>,
+    pub job: Option<net::Job>,
 }
 
 pub const MAX_LINES: usize = 1500;
@@ -58,7 +58,7 @@ impl Terminal {
             pending: None,
             job: None,
         };
-        t.print_c(&alloc::format!("zOS {}", crate::VERSION), R_FG);
+        t.print_c(&alloc::format!("zOS {}", kernel::VERSION), R_FG);
         t.print_c("  -  type ", R_DIM);
         t.print_c("help", R_FG);
         t.print_c(" for commands\n\n", R_DIM);
@@ -403,7 +403,7 @@ impl App for Terminal {
         }
         if scroll > 0 {
             let msg = alloc::format!("scrolled +{}", scroll);
-            let w = crate::gfx::text_width(&msg) + 20;
+            let w = gfx::text_width(&msg) + 20;
             c.fill_round(c.w - w - 14, 10, w, 24, 12, col::raised(), 255);
             c.text_center_y(c.w - w - 4, 10, 24, &msg, col::dim());
         }

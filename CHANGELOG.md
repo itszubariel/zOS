@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0] - 2026-12-20
+**Experimental.** A first web browser. Many sites still fail (see Known issues).
+
+### Added
+- Browser app (`browse [url]`, `open browser`, launcher): address bar with search, back / forward / reload,
+  clickable links, scrolling, and an `about:home` start page.
+- Reader-style HTML rendering: headings, paragraphs, lists, quotes, code blocks, rules, tables as text.
+- Images: PNG and JPEG are decoded in the kernel (`zune-png`, `zune-jpeg`) and load in the background;
+  direct image URLs open as a picture.
+
+### Known issues
+- No JavaScript and no CSS, so most modern sites look like plain text or are empty.
+- No SVG, GIF or WebP images.
+- Some HTTPS servers fail the TLS handshake (e.g. kernel.org, DuckDuckGo Lite, Mojeek).
+- Search uses Marginalia, which can show a one second "wait a moment" page.
+
 ## [0.4.0] - 2026-12-20
 HTTPS.
 

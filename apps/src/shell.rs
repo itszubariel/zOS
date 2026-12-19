@@ -1,9 +1,7 @@
-use crate::apps::terminal::{Terminal, R_ACC, R_BAD, R_DIM, R_FG, R_GOOD};
-use crate::drivers::{pit, rtc};
-use crate::fs::{self, fs as FS};
-use crate::gfx;
-use crate::gui::app::{Action, AppKind};
-use crate::gui;
+use crate::terminal::{Terminal, R_ACC, R_BAD, R_DIM, R_FG, R_GOOD};
+use kernel::drivers::{pit, rtc};
+use kernel::fs::{self, fs as FS};
+use wm::app::{Action, AppKind};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -127,7 +125,7 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "whoami" => t.println("guest"),
         "hostname" => t.println("zos"),
-        "uname" => t.println(&alloc::format!("zOS {} x86_64 zkernel (Rust)", crate::VERSION)),
+        "uname" => t.println(&alloc::format!("zOS {} x86_64 zkernel (Rust)", kernel::VERSION)),
         "cd" => {
             let target = rest.first().map(|s| s.as_str()).unwrap_or("/home/guest");
             let p = fs::resolve(&t.cwd, if target == "~" { "/home/guest" } else { target });
@@ -283,17 +281,17 @@ fn run(t: &mut Terminal, a: &[String]) {
         "edit" | "files" => {
             let k = if cmd == "edit" { AppKind::Notes } else { AppKind::Files };
             let arg = rest.first().map(|f| fs::resolve(&t.cwd, f)).or_else(|| if k == AppKind::Files { Some(t.cwd.clone()) } else { None });
-            gui::request(Action::Open(k, arg));
+            wm::request(Action::Open(k, arg));
         }
         "open" => match rest.first().map(|s| s.as_str()) {
-            Some("terminal") => gui::request(Action::Open(AppKind::Terminal, None)),
-            Some("files") => gui::request(Action::Open(AppKind::Files, Some(t.cwd.clone()))),
-            Some("notes") => gui::request(Action::Open(AppKind::Notes, None)),
-            Some("monitor") => gui::request(Action::Open(AppKind::Monitor, None)),
-            Some("snake") => gui::request(Action::Open(AppKind::Snake, None)),
-            Some("paint") => gui::request(Action::Open(AppKind::Paint, None)),
-            Some("about") => gui::request(Action::Open(AppKind::About, None)),
-            Some("browser") => gui::request(Action::Open(AppKind::Browser, if rest.len() > 1 { Some(rest[1..].join(" ")) } else { None })),
+            Some("terminal") => wm::request(Action::Open(AppKind::Terminal, None)),
+            Some("files") => wm::request(Action::Open(AppKind::Files, Some(t.cwd.clone()))),
+            Some("notes") => wm::request(Action::Open(AppKind::Notes, None)),
+            Some("monitor") => wm::request(Action::Open(AppKind::Monitor, None)),
+            Some("snake") => wm::request(Action::Open(AppKind::Snake, None)),
+            Some("paint") => wm::request(Action::Open(AppKind::Paint, None)),
+            Some("about") => wm::request(Action::Open(AppKind::About, None)),
+            Some("browser") => wm::request(Action::Open(AppKind::Browser, if rest.len() > 1 { Some(rest[1..].join(" ")) } else { None })),
             _ => err(t, "usage: open <terminal|files|notes|monitor|snake|paint|about|browser>"),
         },
         "uptime" => {
@@ -314,16 +312,16 @@ fn run(t: &mut Terminal, a: &[String]) {
             ));
         }
         "free" => {
-            let used = crate::mem::heap::ALLOCATOR.used();
-            let total = crate::mem::heap::HEAP_SIZE;
+            let used = kernel::mem::heap::ALLOCATOR.used();
+            let total = kernel::mem::heap::HEAP_SIZE;
             t.println(&alloc::format!("kernel heap: {} KiB used / {} KiB total", used / 1024, total / 1024));
-            t.println(&alloc::format!("physical RAM: {} MiB", crate::ram_bytes() / (1024 * 1024)));
+            t.println(&alloc::format!("physical RAM: {} MiB", kernel::mem::ram_bytes() / (1024 * 1024)));
             bar(t, used * 100 / total);
         }
         "df" => {
             let f = FS();
             t.println(&alloc::format!("{} entries, {} bytes in files", f.count(), f.total_bytes()));
-            let sectors = crate::drivers::ata::sectors();
+            let sectors = kernel::drivers::ata::sectors();
             if sectors > 0 {
                 t.println(&alloc::format!("disk: {} MiB ATA, {}", sectors / 2048, if f.dirty { "unsaved changes (run sync)" } else { "in sync" }));
             } else {
@@ -335,24 +333,24 @@ fn run(t: &mut Terminal, a: &[String]) {
             Err(e) => err(t, &alloc::format!("sync: {}", e)),
         },
         "cpu" => {
-            let c = crate::arch::cpu_info();
+            let c = kernel::arch::cpu_info();
             t.println(&alloc::format!("{}\nvendor: {}", c.brand_str(), c.vendor_str()));
         }
         "zfetch" | "neofetch" => zfetch(t),
-        "ifconfig" | "ip" | "net" => crate::net::cmds::ifconfig(t),
-        "browse" | "browser" | "www" => gui::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
-        "ping" => crate::net::cmds::ping(t, &rest),
-        "nslookup" | "dig" | "host" => crate::net::cmds::nslookup(t, &rest),
-        "curl" | "wget" => crate::net::cmds::curl(t, &rest),
+        "ifconfig" | "ip" | "net" => crate::netcmds::ifconfig(t),
+        "browse" | "browser" | "www" => wm::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
+        "ping" => crate::netcmds::ping(t, &rest),
+        "nslookup" | "dig" | "host" => crate::netcmds::nslookup(t, &rest),
+        "curl" | "wget" => crate::netcmds::curl(t, &rest),
         "theme" => match rest.first().map(|s| s.as_str()) {
-            None => t.println(&alloc::format!("current: {}   usage: theme dark|light|toggle", gui::mode_name())),
-            Some("dark") => gui::request(Action::SetDark(true)),
-            Some("light") => gui::request(Action::SetDark(false)),
-            Some("toggle") => gui::request(Action::SetDark(!gui::dark())),
+            None => t.println(&alloc::format!("current: {}   usage: theme dark|light|toggle", wm::mode_name())),
+            Some("dark") => wm::request(Action::SetDark(true)),
+            Some("light") => wm::request(Action::SetDark(false)),
+            Some("toggle") => wm::request(Action::SetDark(!wm::dark())),
             _ => err(t, "usage: theme dark|light|toggle"),
         },
-        "reboot" => gui::request(Action::Reboot),
-        "shutdown" | "poweroff" => gui::request(Action::Shutdown),
+        "reboot" => wm::request(Action::Reboot),
+        "shutdown" | "poweroff" => wm::request(Action::Shutdown),
         "panic" => panic!("user requested panic from the terminal"),
         "crash" => unsafe {
             core::ptr::write_volatile(0xdead_0000_0000u64 as *mut u8, 1);
@@ -382,7 +380,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             t.println("        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||");
         }
         "colors" => {
-            for r in [R_FG, R_DIM, crate::apps::terminal::R_FAINT] {
+            for r in [R_FG, R_DIM, crate::terminal::R_FAINT] {
                 t.print_c("########  ", r);
             }
             t.print("\n");
@@ -397,7 +395,7 @@ fn bar(t: &mut Terminal, pct: usize) {
     let filled = (pct.min(100) * 30 / 100).max(if pct > 0 { 1 } else { 0 });
     t.print_c("[", R_DIM);
     t.print_c(&"#".repeat(filled), R_FG);
-    t.print_c(&"-".repeat(30 - filled), crate::apps::terminal::R_FAINT);
+    t.print_c(&"-".repeat(30 - filled), crate::terminal::R_FAINT);
     t.print_c(&alloc::format!("] {}%\n", pct), R_DIM);
 }
 
@@ -426,21 +424,21 @@ fn zfetch(t: &mut Terminal) {
         "  / /_/ /_/ /___/ /  ",
         " /____/\\____//____/  ",
     ];
-    let cpu = crate::arch::cpu_info();
+    let cpu = kernel::arch::cpu_info();
     let (w, h) = gfx::size();
-    let (pw, ph) = (crate::gfx::screen().fb.width, crate::gfx::screen().fb.height);
+    let (pw, ph) = (gfx::screen().fb.width, gfx::screen().fb.height);
     let _ = (w, h);
     let (w, h) = (pw, ph);
     let s = pit::ms() / 1000;
-    let used = crate::mem::heap::ALLOCATOR.used() / 1024;
+    let used = kernel::mem::heap::ALLOCATOR.used() / 1024;
     let info: [(&str, String); 8] = [
-        ("OS", alloc::format!("zOS {}", crate::VERSION)),
+        ("OS", alloc::format!("zOS {}", kernel::VERSION)),
         ("Kernel", "zkernel x86_64 (Rust, no_std)".to_string()),
         ("Uptime", alloc::format!("{}m {}s", s / 60, s % 60)),
         ("Display", alloc::format!("{}x{} framebuffer", w, h)),
         ("CPU", cpu.brand_str().replace("(R)", "").replace("(TM)", "").replace(" CPU", "").replace("11th Gen ", "")),
-        ("Memory", alloc::format!("{} KiB heap / {} MiB RAM", used, crate::ram_bytes() / (1024 * 1024))),
-        ("Theme", gui::mode_name().to_string()),
+        ("Memory", alloc::format!("{} KiB heap / {} MiB RAM", used, kernel::mem::ram_bytes() / (1024 * 1024))),
+        ("Theme", wm::mode_name().to_string()),
         ("Shell", "zsh (zOS shell)".to_string()),
     ];
     t.print("\n");
@@ -455,7 +453,7 @@ fn zfetch(t: &mut Terminal) {
         t.print("\n");
     }
     t.print(if compact { " " } else { "                       " });
-    for r in [R_ACC, R_GOOD, R_BAD, R_DIM, crate::apps::terminal::R_FAINT] {
+    for r in [R_ACC, R_GOOD, R_BAD, R_DIM, crate::terminal::R_FAINT] {
         t.print_c("#####", r);
     }
     t.print("\n\n");

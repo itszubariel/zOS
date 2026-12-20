@@ -137,3 +137,93 @@ fn delay_ms(ms: u64) {
     }
 }
 
+pub fn init() -> usize {
+    if !apic::present() {
+        return 1;
+    }
+    let Some(madt) = acpi::madt() else { return 1 };
+    let usable: Vec<acpi::Cpu> = madt.cpus.iter().copied().filter(|c| c.enabled).collect();
+    unsafe { TOTAL = usable.len().clamp(1, MAX_CPUS) };
+    apic::init(madt.lapic_addr as usize);
+    let bsp = apic::id();
+    unsafe { APIC_IDS[0] = bsp };
+    if usable.len() < 2 {
+        return 1;
+    }
+    unsafe {
+        let len = (&raw const ap_tramp_end as usize) - (&raw const ap_tramp_start as usize);
+        if len > 4096 {
+            return 1;
+        }
+        core::ptr::copy_nonoverlapping(&raw const ap_tramp_start, TRAMP as *mut u8, len);
+    }
+    let base = &raw const ap_tramp_start as usize;
+    let slot = |name_off: usize| (TRAMP + name_off) as *mut u64;
+    let end = &raw const ap_tramp_end as usize;
+    let tail = end - base;
+    let cr3_slot = slot(tail - 32);
+    let stack_slot = slot(tail - 24);
+    let index_slot = slot(tail - 16);
+    let entry_slot = slot(tail - 8);
+    let mut next = 1usize;
+    for cpu in usable.iter().filter(|c| c.apic_id != bsp).take(MAX_CPUS - 1) {
+        unsafe {
+            write_volatile(cr3_slot, rd_cr3());
+            write_volatile(stack_slot, (&raw mut STACKS as usize + (next + 1) * STACK - 16) as u64);
+            write_volatile(index_slot, next as u64);
+            write_volatile(entry_slot, ap_entry as usize as u64);
+            APIC_IDS[next] = cpu.apic_id;
+        }
+        let before = ONLINE.load(Ordering::SeqCst);
+        apic::send_init(cpu.apic_id);
+        delay_ms(10);
+        apic::send_sipi(cpu.apic_id, (TRAMP >> 12) as u8);
+        delay_ms(2);
+        if ONLINE.load(Ordering::SeqCst) == before {
+            apic::send_sipi(cpu.apic_id, (TRAMP >> 12) as u8);
+        }
+        let t = pit::ms() + 200;
+        while ONLINE.load(Ordering::SeqCst) == before && pit::ms() < t {
+            core::hint::spin_loop();
+        }
+        if ONLINE.load(Ordering::SeqCst) != before {
+            next += 1;
+        }
+    }
+    cores()
+}
+
+extern "C" fn ap_entry(index: usize) -> ! {
+    super::gdt::load_on_ap();
+    super::idt::load_on_ap();
+    apic::enable();
+    let mut seen = JOB_GEN.load(Ordering::SeqCst);
+    ONLINE.fetch_add(1, Ordering::SeqCst);
+    loop {
+        let g = JOB_GEN.load(Ordering::Acquire);
+        if g != seen {
+            seen = g;
+            if index < JOB_COUNT.load(Ordering::Acquire) as usize {
+                let f: Job = unsafe { core::mem::transmute(JOB.load(Ordering::Acquire)) };
+                let r = f(index, JOB_COUNT.load(Ordering::Acquire) as usize);
+                RESULTS[index].store(r, Ordering::Release);
+                JOB_DONE.fetch_add(1, Ordering::AcqRel);
+            }
+        }
+        core::hint::spin_loop();
+    }
+}
+
+pub fn run(job: Job, use_cores: usize) -> Vec<usize> {
+    let n = use_cores.clamp(1, cores());
+    JOB_DONE.store(0, Ordering::SeqCst);
+    JOB_COUNT.store(n as u32, Ordering::SeqCst);
+    JOB.store(job as usize, Ordering::SeqCst);
+    JOB_GEN.fetch_add(1, Ordering::SeqCst);
+    let mine = job(0, n);
+    RESULTS[0].store(mine, Ordering::Release);
+    while (JOB_DONE.load(Ordering::Acquire) as usize) < n - 1 {
+        core::hint::spin_loop();
+    }
+    (0..n).map(|i| RESULTS[i].load(Ordering::Acquire)).collect()
+}

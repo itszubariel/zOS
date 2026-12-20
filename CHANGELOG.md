@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0] - 2026-12-20
+Browser basics: errors and cancelling no longer leave the browser stuck.
+
+### Added
+- Friendly error pages with explanations and links (try again, try without encryption, search for the name,
+  start page) for no network, unknown host, timeout, refused connection, TLS handshake failure, redirect loops
+  and oversized pages. Failed loads keep their place in the history, so Back works after an error.
+- Esc or the stop button (the reload button turns into a cross while loading) cancels a page load; the
+  underlying request stops at its next step instead of finishing in the background.
+- A browser opened with an address now has the start page behind it, so Back and Esc always have somewhere to go.
+
+### Fixed
+- Typing a bare address such as `info.cern.ch` tries `https://` first and falls back to `http://` when the HTTPS
+  attempt fails to connect, handshake or answer; the address bar shows the scheme that finally worked.
+- Reload replaces the current history entry in place instead of removing it and pushing a copy, which used to
+  scramble forward history.
+
 ## [0.7.0] - 2026-12-20
 Housekeeping: automated checks and release tags. No user-visible changes.
 

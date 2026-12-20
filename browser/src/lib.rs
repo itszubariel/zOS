@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod browser;
+mod errpage;
 mod html;
 mod imgdec;
 

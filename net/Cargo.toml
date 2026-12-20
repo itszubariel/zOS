@@ -6,7 +6,7 @@ edition.workspace = true
 
 [dependencies]
 kernel = { path = "../kernel" }
-smoltcp = { version = "0.12", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "proto-dhcpv4", "proto-dns", "socket-tcp", "socket-udp", "socket-dhcpv4", "socket-dns", "socket-icmp"] }
+smoltcp = { version = "0.12", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "proto-ipv6", "iface-max-addr-count-4", "socket-raw", "proto-dhcpv4", "proto-dns", "socket-tcp", "socket-udp", "socket-dhcpv4", "socket-dns", "socket-icmp"] }
 embedded-tls = { version = "0.19", default-features = false, features = ["alloc"] }
 embedded-io = "0.7"
 embedded-io-async = "0.7"

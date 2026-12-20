@@ -17,6 +17,7 @@ export const nav = [
   { href: "/#inside", label: "Inside" },
   { href: "/docs", label: "Docs" },
   { href: "/download", label: "Download" },
+  { href: "/packages", label: "Packages" },
 ];
 
 export const footerGroups = [
@@ -25,6 +26,7 @@ export const footerGroups = [
     links: [
       { href: "/docs", label: "Documentation" },
       { href: "/docs/changelog", label: "Changelog" },
+      { href: "/status", label: "Status" },
       { href: "https://github.com/itszubariel/ZOS", label: "GitHub", external: true },
     ],
   },
@@ -33,6 +35,8 @@ export const footerGroups = [
     links: [
       { href: "/download", label: "Download" },
       { href: "/docs/guide", label: "Build it yourself" },
+      { href: "/packages", label: "Packages" },
+      { href: "/start", label: "Browser start page", external: true },
     ],
   },
   {

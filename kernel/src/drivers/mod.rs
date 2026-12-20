@@ -1,4 +1,6 @@
+pub mod ac97;
 pub mod ahci;
+pub mod audio;
 pub mod ata;
 pub mod block;
 pub mod nvme;

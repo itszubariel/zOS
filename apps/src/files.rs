@@ -150,7 +150,7 @@ impl App for Files {
                     return;
                 }
                 if e.x < SIDE_W && e.y > TOOL_H {
-                    let places = ["/home/guest", "/docs", "/etc", "/"];
+                    let places = ["/home/guest", "/docs", "/etc", "/mnt", "/"];
                     let i = (e.y - TOOL_H - 34) / 34;
                     if e.y >= TOOL_H + 34 && (i as usize) < places.len() {
                         self.go(places[i as usize]);
@@ -200,7 +200,7 @@ impl App for Files {
         c.fill_rect(0, TOOL_H, SIDE_W, c.h - TOOL_H, col::win_alt());
         c.vline(SIDE_W - 1, TOOL_H, c.h - TOOL_H, col::fg(), 18);
         c.text_small(18, TOOL_H + 12, "PLACES", col::faint());
-        let places = [("Home", "/home/guest"), ("Documents", "/docs"), ("Config", "/etc"), ("Root", "/")];
+        let places = [("Home", "/home/guest"), ("Documents", "/docs"), ("Config", "/etc"), ("Disks", "/mnt"), ("Root", "/")];
         for (i, (n, p)) in places.iter().enumerate() {
             let y = TOOL_H + 34 + i as i32 * 34;
             let active = self.path == *p;

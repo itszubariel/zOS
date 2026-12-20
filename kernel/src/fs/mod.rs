@@ -1,3 +1,6 @@
+pub mod fat32;
+pub mod mount;
+
 use crate::drivers::ata;
 use crate::util::Global;
 use alloc::collections::BTreeMap;
@@ -15,6 +18,16 @@ pub struct Fs {
 }
 
 static FS: Global<Fs> = Global::new();
+static mut READS: BTreeMap<String, alloc::boxed::Box<Vec<u8>>> = BTreeMap::new();
+
+fn reads() -> &'static mut BTreeMap<String, alloc::boxed::Box<Vec<u8>>> {
+    unsafe { &mut *(&raw mut READS) }
+}
+
+fn volume(p: &str) -> Option<(&'static mut fat32::Vol, String)> {
+    let (i, sub) = mount::route(p)?;
+    Some((&mut mount::mounts()[i].vol, sub))
+}
 pub fn fs() -> &'static mut Fs {
     FS.get()
 }
@@ -31,6 +44,7 @@ pub fn init() -> &'static str {
         f.populate_defaults();
         if ata::sectors() > 0 { "fresh disk" } else { "ram only" }
     };
+    f.map.entry("/mnt".to_string()).or_insert(Entry { dir: true, data: Vec::new() });
     FS.set(f);
     status
 }
@@ -64,19 +78,42 @@ pub fn basename(path: &str) -> &str {
 
 impl Fs {
     pub fn exists(&self, p: &str) -> bool {
+        if let Some((v, sub)) = volume(p) {
+            return v.stat(&sub).is_some();
+        }
         self.map.contains_key(p)
     }
     pub fn is_dir(&self, p: &str) -> bool {
+        if let Some((v, sub)) = volume(p) {
+            return v.stat(&sub).map(|s| s.0).unwrap_or(false);
+        }
         self.map.get(p).map(|e| e.dir).unwrap_or(false)
     }
     pub fn read(&self, p: &str) -> Option<&Vec<u8>> {
+        if let Some((v, sub)) = volume(p) {
+            if !reads().contains_key(p) {
+                let data = v.read(&sub)?;
+                reads().insert(p.to_string(), alloc::boxed::Box::new(data));
+            }
+            let b: &Vec<u8> = reads().get(p)?;
+            return Some(unsafe { &*(b as *const Vec<u8>) });
+        }
         self.map.get(p).filter(|e| !e.dir).map(|e| &e.data)
     }
     pub fn size(&self, p: &str) -> usize {
+        if let Some((v, sub)) = volume(p) {
+            return v.stat(&sub).map(|s| s.1).unwrap_or(0);
+        }
         self.map.get(p).map(|e| e.data.len()).unwrap_or(0)
+    }
+    fn mounted_only(p: &str) -> bool {
+        p.starts_with("/mnt/") && mount::route(p).is_none()
     }
 
     pub fn list(&self, dir: &str) -> Vec<(String, bool, usize)> {
+        if let Some((v, sub)) = volume(dir) {
+            return v.list(&sub).unwrap_or_default();
+        }
         let prefix = if dir == "/" { String::from("/") } else { alloc::format!("{}/", dir) };
         let mut v: Vec<(String, bool, usize)> = self
             .map
@@ -84,6 +121,13 @@ impl Fs {
             .filter(|(k, _)| k.len() > prefix.len() && k.starts_with(&prefix) && !k[prefix.len()..].contains('/'))
             .map(|(k, e)| (k[prefix.len()..].to_string(), e.dir, e.data.len()))
             .collect();
+        if dir == "/mnt" {
+            for m in mount::mounts().iter() {
+                if !v.iter().any(|e| e.0 == m.name) {
+                    v.push((m.name.clone(), true, 0));
+                }
+            }
+        }
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
         v
     }

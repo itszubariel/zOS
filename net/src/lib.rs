@@ -5,6 +5,7 @@ extern crate alloc;
 
 pub mod e1000;
 pub mod http;
+pub mod json;
 pub mod nic;
 pub mod rtl8139;
 pub mod virtio;
@@ -67,6 +68,16 @@ pub struct Net {
 
 static NET: Global<Net> = Global::new();
 static TASKS: Global<Vec<Pin<Box<dyn Future<Output = ()>>>>> = Global::new();
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for b in digest.iter() {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
 
 pub fn now() -> Instant {
     Instant::from_millis(pit::ms() as i64)

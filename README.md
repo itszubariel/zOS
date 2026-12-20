@@ -24,7 +24,7 @@ all in one freestanding kernel image.
   window snapping, an Alt+Space launcher, and dark/light modes.
 - **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
-- **Input:** PS/2 keyboard and mouse (with scroll wheel).
+- **Input:** PS/2 keyboard and mouse (with scroll wheel), and USB keyboards and mice through an xHCI controller, including behind hubs and hot-plugged (`lsusb` lists them).
 - **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `ping`, `nslookup`.
 - **Browser (experimental):** text-and-image reader with links, history and basic CSS (colours, backgrounds, sizes, alignment); no JavaScript yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.

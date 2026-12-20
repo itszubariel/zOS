@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0] - 2026-12-21
+User mode: programs run in ring 3 in their own address spaces.
+
+### Added
+- Ring 3, with user segments in the GDT, a TSS kernel stack per process and an `int 0x80` system call gate.
+- Per-process page tables: each process gets its own PML4 and a private 1 GiB user window at 0x40000000 built from
+  4 KiB pages. The kernel mappings are supervisor-only, so a program that touches kernel memory or an unmapped
+  address takes a page fault and is killed; the kernel carries on.
+- An ELF64 loader (static executables), a process table, and a round-robin scheduler with timer preemption: a
+  program is cut off at the next 1 ms tick, and sleeping or input-waiting programs are skipped.
+- System calls: exit, write, read, yield, sleep, getpid, brk, uptime, open, close, readdir, stat, mkdir, unlink, getcwd.
+- A small user-mode library crate (`user/`, `ulib`) with the syscall wrappers, `print!`/`println!`, argument
+  parsing and a heap, plus example programs: `hello`, `echo`, `cat`, `ls`, `wc`, `counter`, `spin`, `segv`, `zcalc`.
+  `build.sh` builds them and the kernel embeds them under `/bin`.
+- Terminal: `run <program>`, or just type a `/bin` program's name; `ps` and `kill <pid>`. Output streams into the
+  terminal, typed lines go to the program's stdin, Ctrl+C kills it and Ctrl+D closes its input.
+
+### Known issues
+- The Terminal, Notes and Snake still live inside the kernel; only the new programs run in user mode. No
+  `fork`/`exec`, no pipes, no shared memory, no signals. Output redirection (`>`) does not apply to user programs.
+- The kernel's identity map is shared by all processes, so the user window 0x40000000-0x7fffffff cannot also be used
+  for devices; there is no NX or SMEP/SMAP yet; processes only run on one core.
+
 ## [0.13.0] - 2026-12-21
 SATA, NVMe and FAT32 disks.
 

@@ -1,0 +1,232 @@
+use super::{grow_brk, space_of, OpenFile, State};
+use crate::arch::idt::Frame;
+use crate::drivers::pit;
+use crate::fs;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+pub const EXIT: u64 = 0;
+pub const WRITE: u64 = 1;
+pub const READ: u64 = 2;
+pub const YIELD: u64 = 3;
+pub const SLEEP: u64 = 4;
+pub const GETPID: u64 = 5;
+pub const BRK: u64 = 6;
+pub const UPTIME: u64 = 7;
+pub const OPEN: u64 = 8;
+pub const CLOSE: u64 = 9;
+pub const READDIR: u64 = 10;
+pub const STAT: u64 = 11;
+pub const MKDIR: u64 = 12;
+pub const UNLINK: u64 = 13;
+pub const GETCWD: u64 = 14;
+
+const ERR: i64 = -1;
+const MAX_IO: usize = 1 << 20;
+
+fn user_str(ptr: u64, len: u64) -> Option<String> {
+    if len > 4096 {
+        return None;
+    }
+    let p = super::current()?;
+    let b = space_of(p)?.copy_in(ptr as usize, len as usize)?;
+    String::from_utf8(b).ok()
+}
+
+fn path_arg(ptr: u64, len: u64) -> Option<String> {
+    let s = user_str(ptr, len)?;
+    let cwd = super::current()?.cwd.clone();
+    Some(fs::resolve(&cwd, &s))
+}
+
+pub fn handle(f: &mut Frame) {
+    let (a, b, c, d) = (f.rdi, f.rsi, f.rdx, f.r10);
+    let r: i64 = match f.rax {
+        EXIT => super::exit_current(a as i32),
+        WRITE => write(a, b, c),
+        READ => read(a, b, c),
+        YIELD => {
+            super::yield_now();
+            0
+        }
+        SLEEP => {
+            super::block(State::Sleeping(pit::ms() + a));
+            0
+        }
+        GETPID => super::current().map(|p| p.pid as i64).unwrap_or(0),
+        BRK => match super::current() {
+            Some(p) => {
+                if a != 0 {
+                    grow_brk(p, a as usize);
+                }
+                p.brk as i64
+            }
+            None => ERR,
+        },
+        UPTIME => pit::ms() as i64,
+        OPEN => open(a, b, c),
+        CLOSE => close(a),
+        READDIR => readdir(a, b, c, d),
+        STAT => stat(a, b),
+        MKDIR => match path_arg(a, b) {
+            Some(p) => fs::fs().mkdir(&p).map(|_| 0).unwrap_or(ERR),
+            None => ERR,
+        },
+        UNLINK => match path_arg(a, b) {
+            Some(p) => fs::fs().remove(&p).map(|_| 0).unwrap_or(ERR),
+            None => ERR,
+        },
+        GETCWD => getcwd(a, b),
+        _ => ERR,
+    };
+    f.rax = r as u64;
+}
+
+fn write(fd: u64, ptr: u64, len: u64) -> i64 {
+    let len = (len as usize).min(MAX_IO);
+    let Some(p) = super::current() else { return ERR };
+    let Some(data) = space_of(p).and_then(|s| s.copy_in(ptr as usize, len)) else { return ERR };
+    match fd {
+        1 | 2 => {
+            while super::output_pending() {
+                super::yield_now();
+            }
+            let Some(p) = super::current() else { return ERR };
+            p.out.extend_from_slice(&data);
+            len as i64
+        }
+        n if n >= 3 => match p.files.get_mut(n as usize - 3).and_then(|x| x.as_mut()) {
+            Some(of) if of.path.is_some() => {
+                of.data.extend_from_slice(&data);
+                len as i64
+            }
+            _ => ERR,
+        },
+        _ => ERR,
+    }
+}
+
+fn read(fd: u64, ptr: u64, len: u64) -> i64 {
+    let len = (len as usize).min(MAX_IO);
+    if fd == 0 {
+        loop {
+            let Some(p) = super::current() else { return ERR };
+            if !p.input.is_empty() {
+                break;
+            }
+            if p.eof {
+                return 0;
+            }
+            super::block(State::WaitInput);
+        }
+        let Some(p) = super::current() else { return ERR };
+        let n = len.min(p.input.len());
+        let data: Vec<u8> = p.input.drain(..n).collect();
+        if !space_of(p).map(|s| s.copy_out(ptr as usize, &data)).unwrap_or(false) {
+            return ERR;
+        }
+        return n as i64;
+    }
+    let Some(p) = super::current() else { return ERR };
+    if fd < 3 {
+        return ERR;
+    }
+    let chunk: Vec<u8> = match p.files.get_mut(fd as usize - 3).and_then(|x| x.as_mut()) {
+        Some(of) if of.path.is_none() => {
+            let n = len.min(of.data.len() - of.pos);
+            let v = of.data[of.pos..of.pos + n].to_vec();
+            of.pos += n;
+            v
+        }
+        _ => return ERR,
+    };
+    if !space_of(p).map(|s| s.copy_out(ptr as usize, &chunk)).unwrap_or(false) {
+        return ERR;
+    }
+    chunk.len() as i64
+}
+
+fn open(ptr: u64, len: u64, mode: u64) -> i64 {
+    let Some(path) = path_arg(ptr, len) else { return ERR };
+    let of = if mode == 0 {
+        if fs::fs().is_dir(&path) {
+            return ERR;
+        }
+        match fs::fs().read(&path) {
+            Some(d) => OpenFile { data: d.clone(), pos: 0, path: None, append: false },
+            None => return ERR,
+        }
+    } else {
+        if fs::fs().is_dir(&path) || !fs::fs().is_dir(&fs::parent(&path)) {
+            return ERR;
+        }
+        OpenFile { data: Vec::new(), pos: 0, path: Some(path), append: mode == 2 }
+    };
+    let Some(p) = super::current() else { return ERR };
+    if let Some(i) = p.files.iter().position(|x| x.is_none()) {
+        p.files[i] = Some(of);
+        return i as i64 + 3;
+    }
+    if p.files.len() >= 32 {
+        return ERR;
+    }
+    p.files.push(Some(of));
+    p.files.len() as i64 + 2
+}
+
+fn close(fd: u64) -> i64 {
+    let Some(p) = super::current() else { return ERR };
+    if fd < 3 {
+        return ERR;
+    }
+    match p.files.get_mut(fd as usize - 3).and_then(|x| x.take()) {
+        Some(of) => {
+            if let Some(path) = of.path {
+                let r = if of.append { fs::fs().append(&path, &of.data) } else { fs::fs().write(&path, &of.data) };
+                return r.map(|_| 0).unwrap_or(ERR);
+            }
+            0
+        }
+        None => ERR,
+    }
+}
+
+fn readdir(ptr: u64, len: u64, buf: u64, cap: u64) -> i64 {
+    let Some(path) = path_arg(ptr, len) else { return ERR };
+    if !fs::fs().is_dir(&path) {
+        return ERR;
+    }
+    let mut s = String::new();
+    for (name, dir, _) in fs::fs().list(&path) {
+        s.push_str(&name);
+        if dir {
+            s.push('/');
+        }
+        s.push('\n');
+    }
+    let n = s.len().min(cap as usize).min(MAX_IO);
+    let Some(p) = super::current() else { return ERR };
+    if !space_of(p).map(|sp| sp.copy_out(buf as usize, &s.as_bytes()[..n])).unwrap_or(false) {
+        return ERR;
+    }
+    n as i64
+}
+
+fn stat(ptr: u64, len: u64) -> i64 {
+    let Some(path) = path_arg(ptr, len) else { return ERR };
+    if !fs::fs().exists(&path) {
+        return ERR;
+    }
+    let dir = fs::fs().is_dir(&path);
+    ((fs::fs().size(&path) as i64) << 1) | dir as i64
+}
+
+fn getcwd(buf: u64, cap: u64) -> i64 {
+    let Some(p) = super::current() else { return ERR };
+    let c = p.cwd.clone();
+    let n = c.len().min(cap as usize);
+    if !space_of(p).map(|sp| sp.copy_out(buf as usize, &c.as_bytes()[..n])).unwrap_or(false) {
+        return ERR;
+    }
+    n as i64
+}

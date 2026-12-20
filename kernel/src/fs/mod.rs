@@ -45,6 +45,10 @@ pub fn init() -> &'static str {
         if ata::sectors() > 0 { "fresh disk" } else { "ram only" }
     };
     f.map.entry("/mnt".to_string()).or_insert(Entry { dir: true, data: Vec::new() });
+    f.map.entry("/bin".to_string()).or_insert(Entry { dir: true, data: Vec::new() });
+    for (name, data) in crate::proc::builtin::BINS {
+        f.map.insert(alloc::format!("/bin/{}", name), Entry { dir: false, data: data.to_vec() });
+    }
     FS.set(f);
     status
 }

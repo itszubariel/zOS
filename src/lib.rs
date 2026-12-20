@@ -8,7 +8,7 @@ pub mod panic;
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use kernel::{arch, drivers, fs, mem};
+use kernel::{arch, drivers, fs, mem, proc};
 use wm::app::{App, AppKind};
 
 pub use kernel::VERSION;
@@ -23,6 +23,7 @@ fn make_app(kind: AppKind, arg: Option<String>) -> Box<dyn App> {
 fn poll() {
     net::poll();
     drivers::usb::poll();
+    kernel::proc::schedule();
 }
 
 fn vga_fatal(msg: &str) -> ! {
@@ -50,6 +51,7 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     arch::gdt::init();
     arch::idt::set_exception_hook(panic::exception);
     arch::idt::init();
+    proc::init();
     arch::dbg("gdt+idt ok\n");
     gfx::init(fb);
     gfx::font::init();

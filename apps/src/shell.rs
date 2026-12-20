@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb", "lsblk", "mount",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -89,6 +89,15 @@ fn row(t: &mut Terminal, cmd: &str, desc: &str) {
     t.print("\n");
 }
 
+fn start(t: &mut Terminal, prog: &str, args: &[String]) {
+    let path = if prog.contains('/') || FS().exists(&fs::resolve(&t.cwd, prog)) { prog.to_string() } else { alloc::format!("/bin/{}", prog) };
+    let cwd = t.cwd.clone();
+    match kernel::proc::spawn(&path, args, &cwd) {
+        Ok(pid) => t.proc = Some(pid),
+        Err(e) => err(t, &e),
+    }
+}
+
 fn run(t: &mut Terminal, a: &[String]) {
     let cmd = a[0].as_str();
     let rest = &a[1..];
@@ -107,6 +116,8 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "browse [url]", "open the web browser");
             row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "ping nslookup ifconfig", "network tools");
+            row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
+            row(t, "ps  kill <pid>", "list and stop user processes");
             row(t, "lsusb", "list USB devices");
             row(t, "lsblk mount", "disks and volumes (/mnt)");
             row(t, "free df cpu", "memory, disk and CPU info");
@@ -437,8 +448,43 @@ fn run(t: &mut Terminal, a: &[String]) {
             }
             t.print("\n");
         }
+        "run" => {
+            if rest.is_empty() {
+                err(t, "usage: run <program> [args]");
+            } else {
+                start(t, &rest[0], &rest[1..]);
+            }
+        }
+        "ps" => {
+            let list = kernel::proc::list();
+            if list.is_empty() {
+                t.println("no user processes");
+            } else {
+                t.print_c("  PID  STATE     PAGES  SLICES  AGE      NAME\n", R_DIM);
+                for p in list {
+                    t.println(&alloc::format!("{:>5}  {:<8}  {:>5}  {:>6}  {:>5} ms  {}", p.pid, p.state, p.pages, p.slices, p.age_ms, p.name));
+                }
+            }
+        }
+        "kill" => match rest.first().and_then(|s| s.parse::<u32>().ok()) {
+            Some(pid) => {
+                if kernel::proc::kill(pid) {
+                    t.println(&alloc::format!("killed {}", pid));
+                } else {
+                    err(t, "kill: no such running process");
+                }
+            }
+            None => err(t, "usage: kill <pid>"),
+        },
         other => {
-            err(t, &alloc::format!("zsh: command not found: {}", other));
+            let bin = alloc::format!("/bin/{}", other);
+            if other.contains('/') && FS().exists(&fs::resolve(&t.cwd, other)) {
+                start(t, other, rest);
+            } else if FS().exists(&bin) {
+                start(t, &bin, rest);
+            } else {
+                err(t, &alloc::format!("zsh: command not found: {}", other));
+            }
         }
     }
 }

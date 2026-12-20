@@ -1,0 +1,325 @@
+# Changelog
+
+## [0.19.0] - 2026-12-21
+The website.
+
+### Added
+- `site/`: the zosrs.com website, a Next.js app for Vercel with a landing page, the docs (generated from the repository),
+  a download page, privacy, terms and contact pages. The landing page has scroll-driven scenes (the boot, the layers of
+  the system, system calls, page tables and cores), a screenshot decoder and a small playable desktop.
+  Light and dark themes, documented in `site/DESIGN.md`.
+- `wiki.` and `dl.` subdomains are served by the same app.
+- Screenshots in the README are retaken at the full 1920x1080 resolution.
+- CI builds and lints the site.
+
+### Known issues
+- No prebuilt ISO is published yet, so the download page shows how to build it yourself.
+- The subdomains need to be added to the Vercel project as domains before they resolve.
+
+## [0.18.0] - 2026-12-21
+Project docs.
+
+### Added
+- Screenshots in the README (`docs/screenshots/`), a roadmap section and a link to the new `CONTRIBUTING.md`, which
+  covers building, testing with QEMU for each kind of hardware, and the commit and pull request style used here.
+
+## [0.17.0] - 2026-12-21
+More than one CPU core.
+
+### Added
+- ACPI MADT parsing (the table list comes from the Multiboot2 ACPI tag, or a scan of the BIOS area), local APIC
+  setup on the boot processor with the legacy PIC interrupts kept working, and INIT/SIPI startup of every other
+  enabled core through a real-mode trampoline at 0x8000 that walks 16-bit, 32-bit and long mode.
+- A job runner (`arch::smp::run`) that runs a function on N cores and collects the results.
+- The kernel heap is now protected by an interrupt-safe spinlock, so other cores can allocate.
+- Terminal: `cpus` lists the cores, `smptest` counts primes on one core and then on all of them and prints the
+  speedup (about x3.8 on 4 cores in QEMU). `cpu` and Settings show the core count; the boot splash mentions it.
+
+### Known issues
+- Only the boot processor runs the desktop, the drivers, interrupts and user programs. The other cores only run
+  jobs handed to them with `smp::run`: the rest of the kernel is not thread-safe, so a per-core scheduler for user
+  processes (which needs per-CPU TSS and kernel stacks, a local APIC timer and locking in the kernel) is still to do.
+- No x2APIC, no IOAPIC (the PIC is still used), no CPU hot-plug, at most 16 cores. Tested in QEMU only.
+
+## [0.16.0] - 2026-12-21
+Sound.
+
+### Added
+- An Intel AC'97 audio driver (`kernel/src/drivers/ac97.rs`): polled, streams 48 kHz stereo 16-bit PCM through a
+  32-entry buffer ring that is topped up from the desktop loop, with a master volume.
+- An audio layer (`drivers/audio.rs`): tone generation, a WAV decoder (PCM, 8 or 16 bit, mono or stereo, any
+  sample rate, resampled to 48 kHz) and a startup chime once the desktop is up.
+- Terminal: `beep [hz] [ms]`, `play <file.wav>` / `play stop`, `volume [0-100]`.
+- A Player app (Launcher, or `open player`) that lists the WAV files in `/home/guest/Music` with duration, play,
+  stop and volume controls. Three demo sounds (`chime`, `scale`, `alert`) are created there on first boot.
+- Settings shows the sound card and volume.
+
+### Known issues
+- AC'97 only (QEMU's `-device AC97`; many older PCs). Intel HD Audio, which almost every real machine has, is not
+  supported yet. Playback only: no recording, no MP3 or other compressed formats. The driver is polled, so a long
+  stall of the desktop loop can make playback stutter. Tested in QEMU only, by recording its audio output.
+
+## [0.15.0] - 2026-12-21
+More network cards, IPv6 and `wget`.
+
+### Added
+- Realtek RTL8139 and virtio-net (legacy PCI interface) drivers next to the Intel e1000; the first card found is used
+  (`ifconfig` now names it). The PCI helper also enables I/O space for cards that use port I/O.
+- IPv6: a link-local address from the MAC, router solicitation and advertisement handling (SLAAC with /64
+  prefixes), a default route through the advertising router, `ping` for IPv6 addresses, AAAA lookups when a name has
+  no A record, and `[::1]:8080` style addresses in URLs. `ifconfig` shows the IPv6 addresses and router.
+- `wget <url> [file]` downloads into a file (default name from the URL) with the same HTTPS checks as `curl`.
+- The e1000 now receives multicast traffic (needed for neighbour discovery).
+
+### Known issues
+- virtio-net needs the legacy interface (QEMU's default); modern-only devices (`disable-legacy=on`) are not found.
+- IPv6 is address and router only: no DHCPv6, no DNS servers from router advertisements (names resolve over IPv4
+  DNS), no privacy addresses, no prefix lifetimes. Not done from the plan: `traceroute` and a TCP chat tool.
+- Tested in QEMU only.
+
+## [0.14.0] - 2026-12-21
+User mode: programs run in ring 3 in their own address spaces.
+
+### Added
+- Ring 3, with user segments in the GDT, a TSS kernel stack per process and an `int 0x80` system call gate.
+- Per-process page tables: each process gets its own PML4 and a private 1 GiB user window at 0x40000000 built from
+  4 KiB pages. The kernel mappings are supervisor-only, so a program that touches kernel memory or an unmapped
+  address takes a page fault and is killed; the kernel carries on.
+- An ELF64 loader (static executables), a process table, and a round-robin scheduler with timer preemption: a
+  program is cut off at the next 1 ms tick, and sleeping or input-waiting programs are skipped.
+- System calls: exit, write, read, yield, sleep, getpid, brk, uptime, open, close, readdir, stat, mkdir, unlink, getcwd.
+- A small user-mode library crate (`user/`, `ulib`) with the syscall wrappers, `print!`/`println!`, argument
+  parsing and a heap, plus example programs: `hello`, `echo`, `cat`, `ls`, `wc`, `counter`, `spin`, `segv`, `zcalc`.
+  `build.sh` builds them and the kernel embeds them under `/bin`.
+- Terminal: `run <program>`, or just type a `/bin` program's name; `ps` and `kill <pid>`. Output streams into the
+  terminal, typed lines go to the program's stdin, Ctrl+C kills it and Ctrl+D closes its input.
+
+### Known issues
+- The Terminal, Notes and Snake still live inside the kernel; only the new programs run in user mode. No
+  `fork`/`exec`, no pipes, no shared memory, no signals. Output redirection (`>`) does not apply to user programs.
+- The kernel's identity map is shared by all processes, so the user window 0x40000000-0x7fffffff cannot also be used
+  for devices; there is no NX or SMEP/SMAP yet; processes only run on one core.
+
+## [0.13.0] - 2026-12-21
+SATA, NVMe and FAT32 disks.
+
+### Added
+- AHCI (SATA) and NVMe disk drivers, a small block layer, and MBR and GPT partition parsing.
+- FAT32 with long file names, read and write: files and folders can be created, overwritten, deleted, renamed and
+  moved; changes go straight to the disk. Volumes from other systems (a Windows or Linux FAT32 disk) mount as is.
+- Volumes appear under `/mnt/<name>` (for example `/mnt/sda1`, `/mnt/nvme0n1p1`) and work with every terminal
+  command and the Files app. New commands: `lsblk` (disks, partitions, filesystems) and `mount` (rescan);
+  `df` lists mounted volumes with free space; Settings shows the storage summary.
+
+### Known issues
+- Polled and one command at a time, so transfers are slow compared with real drivers. FAT32 only (no FAT12/16,
+  exFAT or NTFS: those partitions are listed but not mounted). 512-byte-sector disks only. Disks are found at
+  boot, so SATA or NVMe disks cannot be hot-plugged; `mount` only re-reads partitions. The filesystem keeps a
+  single FAT sector cached, no journal: pulling power mid-write can leave a damaged volume, as with any FAT.
+  Tested in QEMU only; real controllers are untested.
+
+## [0.12.0] - 2026-12-21
+USB keyboards and mice.
+
+### Added
+- xHCI USB host controller driver (`kernel/src/drivers/usb/`): finds the controller on PCI, takes it over from the
+  firmware, enumerates devices on the root ports and behind hubs (up to four levels), and hot-plugs and unplugs.
+- USB HID boot keyboards (with key repeat, modifiers, Caps Lock and the Super key) and boot mice (buttons, movement,
+  scroll wheel), feeding the same input queues as PS/2.
+- `lsusb` lists attached devices; Settings shows the USB controller state; the boot splash reports how many USB
+  input devices were found.
+
+### Fixed
+- The kernel hung at boot on machines without a PS/2 controller (the port read back 0xFF and the keyboard
+  controller flush never finished); it now skips the PS/2 mouse setup when there is no controller.
+
+### Known issues
+- Polled, not interrupt driven. No USB mass storage, no absolute-position tablets (`usb-tablet`), and only the
+  HID boot protocol, so keyboards and mice with unusual report formats may not work. Tested in QEMU only; real
+  controllers are untested.
+
+## [0.11.0] - 2026-12-20
+A first slice of CSS in the browser.
+
+### Added
+- Browser CSS subset (`browser/src/css.rs`): rules from inline `<style>` blocks and `style` attributes, with type, class,
+  id, descendant (` `) and child (`>`) selectors, specificity and source order. Supported properties: `color`,
+  `background`/`background-color`, `font-size`, `font-weight`, `text-align`, `display: none`, `margin`, `margin-*`,
+  `padding-left`. Colours: hex, `rgb()`, and about 40 names. A page with a `body` background gets that background;
+  authored colours that would be unreadable against the dark theme are replaced with a readable one.
+
+### Known issues
+- No external stylesheets, `@media` rules, pseudo-classes, tables, flexbox, SVG/GIF/WebP images, forms or JavaScript.
+
+## [0.10.0] - 2026-12-20
+HTTPS now verifies the server's certificate.
+
+### Added
+- HTTPS certificate verification (`net/src/verify.rs`): the chain must reach one of the 113 Mozilla roots embedded
+  in `net/src/roots.bin`; every issuer must be a CA allowed to sign; dates, server-auth usage and the site name
+  (wildcards, IP addresses) are checked; the handshake signature is verified (ECDSA P-256/P-384, RSA-PSS).
+  Certificates are RSA PKCS#1 or ECDSA. `tools/gen_roots.rs` rebuilds the root store.
+- `curl -k` skips the certificate check on purpose; the browser has a "Continue anyway" link on its warning page,
+  and the status bar says "secure - certificate verified" or "encrypted - certificate NOT verified".
+- `vendor/embedded-tls`: embedded-tls 0.19.0 with one patch so a verifier can be written outside the crate.
+
+### Fixed
+- RSA-certificate servers now work (the client advertises RSA signature schemes): DuckDuckGo Lite and Mojeek,
+  which used to fail the handshake, load.
+- Certificates are no longer accepted blindly: the earlier "encrypted - server identity not verified" state is gone.
+- The "encrypted" note in the status bar no longer shows on error pages.
+
+## [0.9.0] - 2026-12-20
+Four small apps.
+
+### Added
+- Four small apps: Calculator (decimals, brackets, keyboard and buttons), Settings (theme switch and system, display
+  and network details), Clock (analog clock plus a month calendar), and Viewer (read-only, line numbers, handles
+  large files; `view <file>`, and Files opens anything over 64 KiB in it). Launcher entries, icons and
+  Ctrl+Alt+C / S / K shortcuts for each.
+
+### Changed
+- The launcher lists twelve apps in a taller panel; About no longer calls zOS a hobby system.
+
+## [0.8.0] - 2026-12-20
+Browser basics: errors and cancelling no longer leave the browser stuck.
+
+### Added
+- Friendly error pages with explanations and links (try again, try without encryption, search for the name,
+  start page) for no network, unknown host, timeout, refused connection, TLS handshake failure, redirect loops
+  and oversized pages. Failed loads keep their place in the history, so Back works after an error.
+- Esc or the stop button (the reload button turns into a cross while loading) cancels a page load; the
+  underlying request stops at its next step instead of finishing in the background.
+- A browser opened with an address now has the start page behind it, so Back and Esc always have somewhere to go.
+
+### Fixed
+- Typing a bare address such as `info.cern.ch` tries `https://` first and falls back to `http://` when the HTTPS
+  attempt fails to connect, handshake or answer; the address bar shows the scheme that finally worked.
+- Reload replaces the current history entry in place instead of removing it and pushing a copy, which used to
+  scramble forward history.
+
+## [0.7.0] - 2026-12-20
+Housekeeping: automated checks and release tags. No user-visible changes.
+
+### Added
+- GitHub Actions workflow (`.github/workflows/ci.yml`): every pull request and push to `boot` builds the kernel
+  and the ISO, boots it headless in QEMU and fails if the screen is blank.
+- `tools/smoke.sh`: the boot-and-screenshot check CI runs, usable locally (`./build.sh build && tools/smoke.sh`).
+- Release tags `v0.2.0` to `v0.6.0` on the merge commits.
+
+## [0.6.0] - 2026-12-20
+Repository reorganisation. No user-visible changes: the single crate became a Cargo workspace.
+
+### Changed
+- One crate split into six library crates plus the root `zos` crate: `kernel`, `net`, `gfx`, `wm`, `apps`, `browser`.
+  Dependencies only point one way (see `docs/ARCHITECTURE.md`), so the compiler now enforces the layering.
+- Three small hooks replace the circular calls: the window manager gets an app factory and a per-frame poll
+  callback, and the CPU exception handler calls a registered panic screen.
+- The e1000 driver moved into `net`; the shell and network commands moved into `apps`; the version number comes
+  from one place (`[workspace.package]`).
+
+### Added
+- `docs/ARCHITECTURE.md`: crate map, boot flow, and how to add an app or a driver.
+
+## [0.5.0] - 2026-12-20
+**Experimental.** A first web browser. Many sites still fail (see Known issues).
+
+### Added
+- Browser app (`browse [url]`, `open browser`, launcher): address bar with search, back / forward / reload,
+  clickable links, scrolling, and an `about:home` start page.
+- Reader-style HTML rendering: headings, paragraphs, lists, quotes, code blocks, rules, tables as text.
+- Images: PNG and JPEG are decoded in the kernel (`zune-png`, `zune-jpeg`) and load in the background;
+  direct image URLs open as a picture.
+
+### Known issues
+- No JavaScript and no CSS, so most modern sites look like plain text or are empty.
+- No SVG, GIF or WebP images.
+- Some HTTPS servers fail the TLS handshake (e.g. kernel.org, DuckDuckGo Lite, Mojeek).
+- Search uses Marginalia, which can show a one second "wait a moment" page.
+
+## [0.4.0] - 2026-12-20
+HTTPS.
+
+### Added
+- TLS 1.3 client (`embedded-tls`, AES-128-GCM, software crypto) so `curl https://...` works.
+- RNG seeded from RDRAND, the TSC, the RTC and the MAC address.
+
+### Changed
+- Boot stack grows from 64 KiB to 1 MiB for the TLS handshake.
+- The crypto crates are built with their portable (no SSE) code paths via `.cargo/config.toml`.
+
+### Known issues
+- Server certificates are **not verified**: traffic is encrypted but a man-in-the-middle could impersonate a server.
+- Only TLS 1.3 with AES-128-GCM and P-256 is offered; servers that need anything else fail the handshake.
+
+## [0.3.0] - 2026-12-20
+Networking.
+
+### Added
+- PCI bus scan and an Intel e1000 driver (QEMU's default NIC and many real Intel PCI cards).
+- TCP/IP via `smoltcp`: DHCP, DNS, TCP and ICMP, driven by a small async executor.
+- HTTP/1.1 client with redirects and chunked bodies (plain `http://` only for now).
+- Terminal commands: `ifconfig`, `ping`, `nslookup`, `curl` (`-I` headers, `-o file`); Ctrl+C cancels a running command.
+
+## [0.2.0] - 2026-12-20
+A ground-up rewrite: zOS is now a graphical desktop OS instead of a VGA text terminal.
+
+### Added
+- Native-resolution framebuffer via Multiboot2 (GRUB picks the mode; BIOS + UEFI hybrid ISO), with a
+  double-buffered software compositor: anti-aliased rounded shapes, soft shadows, alpha blending,
+  24/32 bpp and RGB/BGR framebuffers, 2x scaling on 4K displays.
+- Anti-aliased Liberation fonts (via `fontdue`).
+- KDE-style window manager: bottom panel (launcher, 4 virtual desktops, task list, tray, clock, show-desktop),
+  Breeze-style title bars, draggable and resizable windows, edge snapping, Alt+Space launcher.
+- Soft cool-toned dark and light themes with one accent colour (`theme dark|light|toggle`, cross-fades).
+- Animations: window open/close, minimize/restore to and from the panel, animated maximize / snap / restore,
+  sliding virtual-desktop switch, launcher fade, snap preview fade.
+- Keyboard shortcuts: Super tap or Alt+Space = launcher, Alt+Tab, Alt+F4, Alt/Super + arrows to snap and maximize,
+  F11, Alt+M, Ctrl+Alt+T/E/N/D, Ctrl+Alt+arrows for desktops, Ctrl+Alt+Shift+arrows to move a window, F1 / Alt+H cheat sheet.
+- Plain black desktop with a ghosted zOS wordmark.
+- PS/2 mouse driver with scroll wheel; reworked keyboard (arrows, F-keys, Ctrl/Alt/Super).
+- Apps: Terminal (history, tab completion, redirects), Files, Notes, System Monitor, Snake, Paint, About.
+- Shell with ~40 commands (ls, cat, mkdir, rm, mv, cp, tree, calc, zfetch, theme, sync, `zhelp`, ...).
+- In-memory filesystem persisted to an ATA disk (auto-save, restored on boot).
+- Free-list heap allocator with coalescing (96 MiB), RTC clock, TSC-based CPU load.
+- GDT/TSS with a dedicated double-fault stack, full exception handlers and a kernel panic screen.
+- Boot splash with progress, and a cross-fade into the desktop.
+- `./build.sh run` uses QEMU's `grab-on-hover` so the mouse is captured when you point at the window.
+
+### Changed
+- Boot stub maps 4 GiB (the framebuffer lives above 1 GiB) and passes the Multiboot info pointer.
+- `build.sh` builds for `x86_64-unknown-none`, creates a persistent `zos.img` and runs QEMU with KVM when available.
+
+### Removed
+- The old VGA text-mode terminal and UI stubs.
+
+## [0.1.2-alpha] - 2026-06-11
+### Added
+- Implemented `zfetch` command to display system information.
+- Added ASCII art for `zOS` in `zfetch`.
+- Added CPU identification via `CPUID` instruction.
+- Enhanced memory usage reporting.
+
+## [0.1.1-alpha] - 2026-06-11
+### Added
+- Full-screen scrollable terminal (80x25 characters).
+- Color preservation in terminal history buffer.
+- Dynamic theme switching (red/blue) with `theme` command.
+- Manual scrolling via Page Up and Page Down keys.
+- New source directory organization (`drivers/`, `kernel/`, `ui/`).
+
+### Fixed
+- Thinner terminal outline using single-line characters.
+- Newline handling in terminal write operations.
+- UI contrast improvements (yellow welcome text).
+- Broken module imports and project build warnings.
+
+## [0.1.0-alpha] - 2026-06-02
+### Added
+- Initial kernel structure.
+- VGA text mode driver.
+- Keyboard interrupt support (IDT/PIC).
+- Basic command processor.
+- Terminal-like UI with prompt and input buffer.
+- Support for Shift/Caps Lock.
+- Project documentation (README, LICENSE, CHANGELOG).

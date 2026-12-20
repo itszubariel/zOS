@@ -39,6 +39,57 @@ const ART = [
 
 const kib = (n: number) => (n < 1024 ? `${n} B` : `${Math.floor(n / 1024)}.${Math.floor(((n % 1024) * 10) / 1024)} KiB`);
 
+function primes(limit: number) {
+  const comp = new Uint8Array(limit + 1);
+  const out: number[] = [];
+  for (let i = 2; i <= limit; i++) {
+    if (comp[i]) continue;
+    out.push(i);
+    for (let j = i * i; j <= limit; j += i) comp[j] = 1;
+  }
+  return out;
+}
+
+function mandel() {
+  const ramp = " .:-=+*#%@";
+  const ONE = 4096;
+  const rows: string[] = [];
+  for (let py = 0; py < 24; py++) {
+    let row = "";
+    for (let px = 0; px < 72; px++) {
+      const cr = Math.trunc((px * 3 * ONE) / 72) - 2 * ONE - ONE / 4;
+      const ci = Math.trunc((py * 2 * ONE) / 24) - ONE;
+      let zr = 0;
+      let zi = 0;
+      let n = 0;
+      while (n < 40) {
+        const r2 = Math.floor((zr * zr) / 4096);
+        const i2 = Math.floor((zi * zi) / 4096);
+        if (r2 + i2 > 4 * ONE) break;
+        zi = Math.floor((2 * zr * zi) / 4096) + ci;
+        zr = r2 - i2 + cr;
+        n++;
+      }
+      row += ramp[n >= 40 ? 9 : Math.min(Math.floor((n * 9) / 40), 8)];
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+const W = 32;
+const H = 12;
+
+function lifeStep(g: boolean[][]) {
+  return g.map((row, y) =>
+    row.map((alive, x) => {
+      let c = 0;
+      for (const dy of [H - 1, 0, 1]) for (const dx of [W - 1, 0, 1]) if ((dy || dx) && g[(y + dy) % H][(x + dx) % W]) c++;
+      return (alive && (c === 2 || c === 3)) || (!alive && c === 3);
+    }),
+  );
+}
+
 function parseRedirect(args: string[]) {
   const i = args.findIndex((a) => a === ">" || a === ">>");
   if (i < 0) return { args, file: null as string | null, append: false };
@@ -212,7 +263,99 @@ const commands: Record<string, Cmd> = {
     playNotes(tunes[name]);
     c.out(`playing ${name}`, "dim");
   },
+  primes(c, a) {
+    if (!c.fs.exists("/bin/primes")) return notFound(c, "primes");
+    const limit = a[0] === undefined ? 100 : Number(a[0]);
+    if (!Number.isInteger(limit) || limit < 2 || limit > 5000000) return c.out("usage: primes [limit 2..5000000]");
+    const list = primes(limit);
+    if (limit <= 2000) for (let i = 0; i < list.length; i += 12) c.out(list.slice(i, i + 12).map((n) => String(n).padStart(5)).join(""));
+    c.out(`${list.length} primes up to ${limit}`);
+  },
+  mandel(c) {
+    if (!c.fs.exists("/bin/mandel")) return notFound(c, "mandel");
+    mandel().forEach((r) => c.out(r));
+  },
+  async life(c, a) {
+    if (!c.fs.exists("/bin/life")) return notFound(c, "life");
+    const gens = Math.min(24, Math.max(1, Number(a[0]) || 6));
+    let g = Array.from({ length: H }, () => Array<boolean>(W).fill(false));
+    for (const [x, y] of [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2], [12, 5], [13, 5], [14, 5], [20, 8], [21, 8], [20, 9], [21, 9]]) g[y][x] = true;
+    for (let n = 0; n < gens; n++) {
+      c.out(`generation ${n}`, "dim");
+      g.forEach((r) => c.out(r.map((x) => (x ? "#" : ".")).join("")));
+      g = lifeStep(g);
+      await c.sleep(220);
+      if (c.cancelled()) return;
+    }
+  },
+  guess(c) {
+    if (!c.fs.exists("/bin/guess")) return notFound(c, "guess");
+    const secret = 1 + Math.floor(Math.random() * 100);
+    let turn = 1;
+    c.out("I am thinking of a number from 1 to 100. You have 7 tries.");
+    c.ask("guess 1> ", (line) => {
+      const g = Number.parseInt(line.trim(), 10);
+      if (Number.isNaN(g)) {
+        c.out("a number, please");
+        return `guess ${turn}> `;
+      }
+      if (g === secret) {
+        c.out(`yes! it was ${secret} and you needed ${turn} tries`, "ok");
+        return null;
+      }
+      c.out(g < secret ? "higher" : "lower");
+      if (turn === 7) {
+        c.out(`out of tries, it was ${secret}`);
+        return null;
+      }
+      turn++;
+      return `guess ${turn}> `;
+    });
+  },
+  rev(c, a) {
+    if (!c.fs.exists("/bin/rev")) return notFound(c, "rev");
+    if (a[0]) {
+      const d = c.fs.read(c.fs.resolve(c.cwd(), a[0]));
+      if (d === undefined) return c.out(`rev: ${a[0]}: cannot open`, "bad");
+      return d.replace(/\n$/, "").split("\n").forEach((l) => c.out([...l].reverse().join("")));
+    }
+    c.out("type lines, empty line to stop", "dim");
+    c.ask("", (line) => {
+      if (!line) return null;
+      c.out([...line].reverse().join(""));
+      return "";
+    });
+  },
+  grep(c, a) {
+    if (!c.fs.exists("/bin/grep")) return notFound(c, "grep");
+    let ic = false;
+    let num = false;
+    const rest: string[] = [];
+    for (const x of a) {
+      if (x === "-i") ic = true;
+      else if (x === "-n") num = true;
+      else rest.push(x);
+    }
+    if (rest.length < 2) return c.out("usage: grep [-i] [-n] <text> <file...>");
+    const [pat, ...files] = rest;
+    const needle = ic ? pat.toLowerCase() : pat;
+    for (const f of files) {
+      const d = c.fs.read(c.fs.resolve(c.cwd(), f));
+      if (d === undefined) return c.out(`grep: ${f}: cannot open`, "bad");
+      d.split("\n").forEach((line, i) => {
+        if ((ic ? line.toLowerCase() : line).includes(needle) && !(i === d.split("\n").length - 1 && !line)) {
+          const pre = (files.length > 1 ? `${f}:` : "") + (num ? `${i + 1}:` : "");
+          c.out(pre + line);
+        }
+      });
+    }
+  },
 };
+
+function notFound(c: Ctx, name: string) {
+  c.out(`zsh: command not found: ${name}`, "bad");
+  c.out("(it is in the package index: pkg install " + name + ")", "dim");
+}
 
 export const commandNames = [...Object.keys(commands), "neofetch", "run"];
 

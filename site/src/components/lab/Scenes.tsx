@@ -139,3 +139,92 @@ export function RunScene() {
   );
 }
 
+export function HistoryScene({ items }: { items: { version: string; tagline: string }[] }) {
+  const view = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [dist, setDist] = useState(0);
+  useEffect(() => {
+    const measure = () => {
+      if (view.current && track.current) setDist(Math.max(0, track.current.scrollWidth - view.current.clientWidth));
+    };
+    const ro = new ResizeObserver(measure);
+    if (view.current) ro.observe(view.current);
+    if (track.current) ro.observe(track.current);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <Pinned id="history" vh={420} tone="amber" eyebrow="history" title="Built in the open, one release at a time.">
+      {(p, reduced) => {
+        const k = items.length;
+        const e = seg(p, 0.04, 0.96);
+        const active = Math.min(k - 1, Math.round(e * (k - 1)));
+        return (
+          <div className="flex h-full flex-col justify-center gap-6">
+            <div className="relative select-none font-mono text-[22vw] font-semibold leading-none tracking-tighter text-line md:text-[170px]" aria-hidden="true">
+              <span key={active} className="rise block text-transparent" style={{ WebkitTextStroke: "2px var(--c-accent)" }}>
+                {items[active].version}
+              </span>
+            </div>
+            <div ref={view} className={reduced ? "overflow-x-auto" : "overflow-hidden"}>
+              <div ref={track} className="flex w-max gap-3" style={{ transform: reduced ? undefined : `translateX(${-e * dist}px)` }}>
+                {items.map((r, i) => (
+                  <div key={r.version} className={`w-[min(72vw,280px)] shrink-0 rounded-md border p-4 transition-all duration-300 ${i === active ? "-translate-y-2 border-accent bg-raised" : "border-line bg-surface"}`}>
+                    <p className={`font-mono text-[13px] ${i === active ? "text-accent" : "text-muted"}`}>v{r.version}</p>
+                    <p className={`mt-2 text-[14px] leading-snug ${i === active ? "text-fg" : "text-muted"}`}>{r.tagline}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Button href="/docs/changelog" variant="secondary" size="sm">
+                Full changelog
+              </Button>
+            </div>
+          </div>
+        );
+      }}
+    </Pinned>
+  );
+}
+
+export function HonestScene({ works, notYet }: { works: string[]; notYet: string[] }) {
+  return (
+    <Pinned id="honest" vh={380} tone="cyan" eyebrow="honest" title="What works, and what does not yet.">
+      {(p) => {
+        const e = seg(p, 0.04, 0.82);
+        const kw = Math.floor(e * (works.length + 1));
+        const kn = Math.floor(e * (notYet.length + 1));
+        const col = (title: string, list: string[], k: number, tone: string, cls: string) => (
+          <div className="glow-card flex flex-col p-3 md:p-5" style={{ ["--tone" as string]: tone }}>
+            <div className="mb-2 flex items-baseline justify-between font-mono text-label font-medium md:mb-4">
+              <span className={cls}>{title}</span>
+              <span className="text-muted tabular-nums">
+                {Math.min(k, list.length)}/{list.length}
+              </span>
+            </div>
+            <ul className="space-y-1.5 text-[12.5px] leading-snug md:space-y-2.5 md:text-[15px]">
+              {list.map((w, i) => (
+                <li key={w} className="flex gap-3 transition-all duration-500" style={{ opacity: i < k ? 1 : 0, transform: i < k ? "none" : "translateX(-22px)" }}>
+                  <span className={`mt-[0.4rem] size-1.5 shrink-0 rounded-full ${tone.includes("ok") ? "bg-ok" : "bg-amber"}`} aria-hidden="true" />
+                  {w}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+        return (
+          <div className="flex h-full flex-col justify-center gap-3 md:gap-4">
+            <p className="hidden max-w-xl text-[15px] text-muted md:block md:text-lg">zOS is one person&apos;s project. This is where it really stands.</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              {col("Works today", works, kw, "var(--c-ok)", "text-ok")}
+              {col("Not yet", notYet, kn, "var(--c-amber)", "text-amber")}
+            </div>
+            <p className="font-mono text-[12px] text-muted transition-opacity duration-500" style={{ opacity: p > 0.9 ? 1 : 0 }}>
+              psst: type &quot;panic&quot; anywhere on this page.
+            </p>
+          </div>
+        );
+      }}
+    </Pinned>
+  );
+}

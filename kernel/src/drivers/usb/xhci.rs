@@ -623,3 +623,48 @@ impl Xhci {
         Ok(())
     }
 
+    fn add_interrupt_ep(&mut self, slot: u8, speed: u8, ep: Ep, kind: hid::Kind) -> Result<(), u8> {
+        let csz = self.csz;
+        let dci = (ep.addr & 0xF) * 2 + 1;
+        let ring = Ring::new();
+        let mps = (ep.mps & 0x7FF) as u32;
+        let interval: u32 = match speed {
+            3 | 4 | 5 => (ep.interval as u32).clamp(1, 16) - 1,
+            _ => {
+                let frames = (ep.interval as u32).max(1) * 8;
+                (31 - frames.leading_zeros()).clamp(3, 10)
+            }
+        };
+        let in_ctx = self.devices[slot as usize].as_ref().unwrap().in_ctx;
+        let max_dci = {
+            let dev = self.devices[slot as usize].as_mut().unwrap();
+            dev.max_dci = dev.max_dci.max(dci);
+            dev.slot_dw[0] = (dev.slot_dw[0] & !(0x1F << 27)) | ((dev.max_dci as u32) << 27);
+            dev.max_dci
+        };
+        let _ = max_dci;
+        unsafe {
+            core::ptr::write_bytes(in_ctx, 0, csz * 33);
+            self.ctx(in_ctx, 0).add(1).write(1 | (1 << dci));
+            let dev = self.devices[slot as usize].as_ref().unwrap();
+            let sc = self.ctx(in_ctx, 1);
+            for (i, v) in dev.slot_dw.iter().enumerate() {
+                sc.add(i).write(*v);
+            }
+            let ec = self.ctx(in_ctx, dci as usize + 1);
+            ec.write(interval << 16);
+            ec.add(1).write((3 << 1) | (7 << 3) | (mps << 16));
+            let dq = ring.phys() | 1;
+            ec.add(2).write(dq as u32);
+            ec.add(3).write((dq >> 32) as u32);
+            ec.add(4).write(mps | (mps << 16));
+        }
+        self.command(in_ctx as u64, (CMD_CONFIGURE << 10) | ((slot as u32) << 24))?;
+        let buf = dma(64, 64);
+        let mut e = IntEp { dci, ring, buf, mps: mps as usize, kind, errors: 0 };
+        e.ring.push(buf as u64, mps, (TRB_NORMAL << 10) | (1 << 5) | (1 << 2));
+        self.devices[slot as usize].as_mut().unwrap().eps.push(e);
+        self.ring_db(slot, dci);
+        Ok(())
+    }
+

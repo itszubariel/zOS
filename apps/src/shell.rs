@@ -338,6 +338,12 @@ fn run(t: &mut Terminal, a: &[String]) {
             } else {
                 t.println("disk: none (RAM only - changes are lost on reboot)");
             }
+            for m in kernel::fs::mount::mounts().iter_mut() {
+                let free = m.vol.free_clusters() as u64;
+                let total = m.vol.clusters as u64;
+                let cb = m.vol.total_bytes() / total.max(1);
+                t.println(&alloc::format!("/mnt/{}  FAT32  {} MiB, {} MiB free  {}", m.name, total * cb / 1048576, free * cb / 1048576, m.vol.label));
+            }
         }
         "sync" => match FS().sync() {
             Ok(n) => t.println(&alloc::format!("saved {} bytes to disk", n)),

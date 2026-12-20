@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.0] - 2026-12-21
+SATA, NVMe and FAT32 disks.
+
+### Added
+- AHCI (SATA) and NVMe disk drivers, a small block layer, and MBR and GPT partition parsing.
+- FAT32 with long file names, read and write: files and folders can be created, overwritten, deleted, renamed and
+  moved; changes go straight to the disk. Volumes from other systems (a Windows or Linux FAT32 disk) mount as is.
+- Volumes appear under `/mnt/<name>` (for example `/mnt/sda1`, `/mnt/nvme0n1p1`) and work with every terminal
+  command and the Files app. New commands: `lsblk` (disks, partitions, filesystems) and `mount` (rescan);
+  `df` lists mounted volumes with free space; Settings shows the storage summary.
+
+### Known issues
+- Polled and one command at a time, so transfers are slow compared with real drivers. FAT32 only (no FAT12/16,
+  exFAT or NTFS: those partitions are listed but not mounted). 512-byte-sector disks only. Disks are found at
+  boot, so SATA or NVMe disks cannot be hot-plugged; `mount` only re-reads partitions. The filesystem keeps a
+  single FAT sector cached, no journal: pulling power mid-write can leave a damaged volume, as with any FAT.
+  Tested in QEMU only; real controllers are untested.
+
 ## [0.12.0] - 2026-12-21
 USB keyboards and mice.
 

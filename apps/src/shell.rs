@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb", "lsblk", "mount",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -108,6 +108,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "ping nslookup ifconfig", "network tools");
             row(t, "lsusb", "list USB devices");
+            row(t, "lsblk mount", "disks and volumes (/mnt)");
             row(t, "free df cpu", "memory, disk and CPU info");
             row(t, "uptime date", "time keeping");
             row(t, "theme [mode]", "dark | light | toggle");
@@ -337,6 +338,12 @@ fn run(t: &mut Terminal, a: &[String]) {
             } else {
                 t.println("disk: none (RAM only - changes are lost on reboot)");
             }
+            for m in kernel::fs::mount::mounts().iter_mut() {
+                let free = m.vol.free_clusters() as u64;
+                let total = m.vol.clusters as u64;
+                let cb = m.vol.total_bytes() / total.max(1);
+                t.println(&alloc::format!("/mnt/{}  FAT32  {} MiB, {} MiB free  {}", m.name, total * cb / 1048576, free * cb / 1048576, m.vol.label));
+            }
         }
         "sync" => match FS().sync() {
             Ok(n) => t.println(&alloc::format!("saved {} bytes to disk", n)),
@@ -348,6 +355,28 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "zfetch" | "neofetch" => zfetch(t),
         "ifconfig" | "ip" | "net" => crate::netcmds::ifconfig(t),
+        "lsblk" => {
+            let disks = kernel::drivers::block::disks();
+            if disks.is_empty() {
+                t.println("no SATA or NVMe disks found");
+            }
+            for (i, d) in disks.iter().enumerate() {
+                t.println(&alloc::format!("{:<10} {:>8} MiB  {}", d.name, d.sectors / 2048, d.model));
+                for p in kernel::fs::mount::parts().iter().filter(|p| p.disk == i && p.name != d.name) {
+                    t.println(&alloc::format!("  {:<8} {:>8} MiB  {}{}", p.name, p.sectors / 2048, p.kind, if p.mounted { alloc::format!("  mounted at /mnt/{}", p.name) } else { String::new() }));
+                }
+                if let Some(p) = kernel::fs::mount::parts().iter().find(|p| p.disk == i && p.name == d.name) {
+                    t.println(&alloc::format!("  (whole disk)       {}{}", p.kind, if p.mounted { alloc::format!("  mounted at /mnt/{}", p.name) } else { String::new() }));
+                }
+            }
+        }
+        "mount" => {
+            let n = if kernel::drivers::block::disks().is_empty() { 0 } else { kernel::fs::mount::scan() };
+            t.println(&alloc::format!("{} volume(s) mounted under /mnt", n));
+            for m in kernel::fs::mount::mounts().iter() {
+                t.println(&alloc::format!("  /mnt/{}", m.name));
+            }
+        }
         "lsusb" => {
             if !kernel::drivers::usb::present() {
                 t.println("no USB controller found");

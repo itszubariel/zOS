@@ -1,4 +1,7 @@
+pub mod ahci;
 pub mod ata;
+pub mod block;
+pub mod nvme;
 pub mod pci;
 pub mod keyboard;
 pub mod mouse;

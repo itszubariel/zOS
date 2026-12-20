@@ -71,6 +71,11 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     splash.step(&if usb_n > 0 { alloc::format!("Input devices online (USB: {})", usb_n) } else { String::from("Input devices online") }, 62, 120);
     let net_ok = net::init();
     splash.step(if net_ok { "Network adapter online" } else { "No network adapter" }, 72, 120);
+    let disks = drivers::block::scan();
+    let volumes = if disks > 0 { fs::mount::scan() } else { 0 };
+    if disks > 0 {
+        splash.step(&alloc::format!("Disks: {}, volumes mounted: {}", disks, volumes), 76, 120);
+    }
     let fs_state = fs::init();
     splash.step(&alloc::format!("Filesystem: {}", fs_state), 80, 160);
 

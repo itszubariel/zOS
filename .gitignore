@@ -9,3 +9,5 @@ target/
 !net/src/roots.bin
 zos.img
 smoke/
+user/target/
+user/bin/

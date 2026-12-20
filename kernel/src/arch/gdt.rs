@@ -74,3 +74,27 @@ pub fn init() {
         );
     }
 }
+
+pub fn load_on_ap() {
+    unsafe {
+        let ptr = GdtPtr { limit: (7 * 8 - 1) as u16, base: &raw mut GDT as u64 };
+        asm!(
+            "lgdt [{p}]",
+            "push 0x08",
+            "lea {t}, [rip + 2f]",
+            "push {t}",
+            "retfq",
+            "2:",
+            "mov ax, 0x10",
+            "mov ds, ax",
+            "mov es, ax",
+            "mov ss, ax",
+            "xor eax, eax",
+            "mov fs, ax",
+            "mov gs, ax",
+            p = in(reg) &ptr,
+            t = out(reg) _,
+            out("rax") _,
+        );
+    }
+}

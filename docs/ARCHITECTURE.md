@@ -53,6 +53,9 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 ## Sound
 `kernel/src/drivers/ac97.rs` drives an Intel AC'97 controller (mixer on BAR0, bus master on BAR1): it releases the codec from cold reset, sets the volume registers and plays through the PCM-out channel's buffer descriptor list, 32 entries of 8192 samples each. `poll()` (called from the window manager's poll hook) tracks the current buffer index, refills buffers the hardware has finished with from a queue of 48 kHz stereo samples, advances the last-valid index, and restarts the channel if it ran dry. `drivers/audio.rs` sits on top: integer sine synthesis, tone and chime helpers, and a WAV decoder with linear-interpolation resampling. There are no interrupts and no HD Audio support.
 
+## Multiple cores
+`arch/acpi.rs` finds the MADT (from the Multiboot2 ACPI tag, falling back to a BIOS-area scan for the RSDP) and lists the enabled local APICs. `arch/apic.rs` turns on the boot processor's local APIC with LINT0 as ExtINT, so the legacy PIC keeps delivering IRQs, and sends INIT and SIPI IPIs. `arch/smp.rs` copies a trampoline (16-bit real mode, then 32-bit protected mode with a temporary GDT, then long mode with the boot page tables) to 0x8000 and starts the cores one at a time, each with its own 64 KiB stack; an application processor loads the kernel GDT and IDT, enables its APIC and then spins on a generation counter, running whatever job the boot core posts and reporting a result. Interrupts stay disabled on the extra cores. The heap lock is what makes allocation from several cores safe; nothing else in the kernel is, which is why the extra cores only run self-contained jobs.
+
 ## Building
 `./build.sh build` first builds the user programs (`user/`), then runs `cargo build --release --target x86_64-unknown-none`, links `libzos.a` with the boot stub
 using `linker.ld`, and makes a GRUB ISO. `.cargo/config.toml` holds the target, the linker script and the

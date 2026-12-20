@@ -24,8 +24,13 @@ export default function Privacy() {
         </ul>
 
         <h2>The operating system</h2>
-        <p>zOS itself does not phone home. It only talks to the network when you run a command or open an app that does, such as <code>curl</code>, <code>wget</code> or the browser, and then only to the addresses you give it.</p>
-        <p>Those are ordinary requests. They carry your IP address and a user agent that names zOS and its version. There is no installation ID, no account and no hardware information in them.</p>
+        <p>zOS itself does not phone home. It only contacts zosrs.com when you or a feature you use asks it to:</p>
+        <ul>
+          <li>the update check and the message of the day (<code>/api/latest</code>, <code>/api/motd</code>);</li>
+          <li>the <code>pkg</code> command, which downloads the package index and the packages you install;</li>
+          <li>the browser start page (<code>/start</code>).</li>
+        </ul>
+        <p>These are ordinary HTTPS requests. They carry your IP address and a user agent that names zOS and its version. There is no installation ID, no account and no hardware information in them.</p>
 
         <h2>Downloads</h2>
         <p>ISO files are hosted on GitHub. GitHub has its own privacy policy that applies to those downloads and to the source repository.</p>

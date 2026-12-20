@@ -119,7 +119,7 @@ export function RunScene() {
               <p className="mt-2 text-[15px] leading-relaxed text-muted">
                 Open it with <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">Ctrl+Alt+T</code> and type{" "}
                 <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">help</code>. Try{" "}
-                <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">cpus</code> or{" "}
+                <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">pkg list</code> or{" "}
                 <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">smptest</code>.
               </p>
               <p className="mt-3 text-[14px] text-muted">You need Rust, NASM, QEMU, GRUB and xorriso. The guide lists the packages for Arch and Debian.</p>

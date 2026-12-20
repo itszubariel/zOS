@@ -1,6 +1,7 @@
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
 use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 pub const HEAP_SIZE: usize = 96 * 1024 * 1024;
 
@@ -18,12 +19,13 @@ const NODE: usize = core::mem::size_of::<Node>();
 pub struct Heap {
     head: UnsafeCell<Node>,
     used: UnsafeCell<usize>,
+    lock: AtomicBool,
 }
 unsafe impl Sync for Heap {}
 
 #[global_allocator]
 pub static ALLOCATOR: Heap =
-    Heap { head: UnsafeCell::new(Node { size: 0, next: ptr::null_mut() }), used: UnsafeCell::new(0) };
+    Heap { head: UnsafeCell::new(Node { size: 0, next: ptr::null_mut() }), used: UnsafeCell::new(0), lock: AtomicBool::new(false) };
 
 fn adjust(layout: Layout) -> (usize, usize) {
     let align = layout.align().max(16);
@@ -32,6 +34,22 @@ fn adjust(layout: Layout) -> (usize, usize) {
 }
 
 impl Heap {
+    fn acquire(&self) -> bool {
+        let flags: u64;
+        unsafe { core::arch::asm!("pushfq", "pop {}", "cli", out(reg) flags) };
+        while self.lock.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            core::hint::spin_loop();
+        }
+        flags & 0x200 != 0
+    }
+
+    fn release(&self, irq: bool) {
+        self.lock.store(false, Ordering::Release);
+        if irq {
+            unsafe { core::arch::asm!("sti") };
+        }
+    }
+
     pub fn init(&self) {
         unsafe {
             let start = (&raw mut HEAP_MEM) as usize;
@@ -48,6 +66,21 @@ impl Heap {
 
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let irq = self.acquire();
+        let r = unsafe { self.alloc_inner(layout) };
+        self.release(irq);
+        r
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        let irq = self.acquire();
+        unsafe { self.dealloc_inner(p, layout) };
+        self.release(irq);
+    }
+}
+
+impl Heap {
+    unsafe fn alloc_inner(&self, layout: Layout) -> *mut u8 {
         unsafe {
             let (size, align) = adjust(layout);
             let mut prev: *mut Node = self.head.get();
@@ -86,7 +119,7 @@ unsafe impl GlobalAlloc for Heap {
         }
     }
 
-    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+    unsafe fn dealloc_inner(&self, p: *mut u8, layout: Layout) {
         unsafe {
             let (size, _) = adjust(layout);
             let addr = p as usize;

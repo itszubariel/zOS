@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb", "lsblk", "mount",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb", "lsblk", "mount", "run",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -89,6 +89,15 @@ fn row(t: &mut Terminal, cmd: &str, desc: &str) {
     t.print("\n");
 }
 
+fn start(t: &mut Terminal, prog: &str, args: &[String]) {
+    let path = if prog.contains('/') || FS().exists(&fs::resolve(&t.cwd, prog)) { prog.to_string() } else { alloc::format!("/bin/{}", prog) };
+    let cwd = t.cwd.clone();
+    match kernel::proc::spawn(&path, args, &cwd) {
+        Ok(pid) => t.proc = Some(pid),
+        Err(e) => err(t, &e),
+    }
+}
+
 fn run(t: &mut Terminal, a: &[String]) {
     let cmd = a[0].as_str();
     let rest = &a[1..];
@@ -107,6 +116,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "browse [url]", "open the web browser");
             row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "ping nslookup ifconfig", "network tools");
+            row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
             row(t, "lsusb", "list USB devices");
             row(t, "lsblk mount", "disks and volumes (/mnt)");
             row(t, "free df cpu", "memory, disk and CPU info");
@@ -437,8 +447,22 @@ fn run(t: &mut Terminal, a: &[String]) {
             }
             t.print("\n");
         }
+        "run" => {
+            if rest.is_empty() {
+                err(t, "usage: run <program> [args]");
+            } else {
+                start(t, &rest[0], &rest[1..]);
+            }
+        }
         other => {
-            err(t, &alloc::format!("zsh: command not found: {}", other));
+            let bin = alloc::format!("/bin/{}", other);
+            if other.contains('/') && FS().exists(&fs::resolve(&t.cwd, other)) {
+                start(t, other, rest);
+            } else if FS().exists(&bin) {
+                start(t, &bin, rest);
+            } else {
+                err(t, &alloc::format!("zsh: command not found: {}", other));
+            }
         }
     }
 }

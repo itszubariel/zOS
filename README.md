@@ -26,7 +26,7 @@ all in one freestanding kernel image.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot. SATA (AHCI) and NVMe disks with FAT32 partitions (MBR or GPT) are mounted under `/mnt/<name>` and can be read and written from the terminal and the Files app (`lsblk`, `mount`, `df`).
 - **User mode:** programs run in ring 3 with their own page tables, preemptive scheduling and a small syscall interface; ELF programs in `/bin` (`hello`, `counter`, `zcalc`, ...) start from the terminal (`run`, `ps`, `kill`). The `user/` crate is the tiny standard library for writing more.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel), and USB keyboards and mice through an xHCI controller, including behind hubs and hot-plugged (`lsusb` lists them).
-- **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `ping`, `nslookup`.
+- **Network:** Intel e1000, Realtek RTL8139 and virtio-net drivers, DHCP, IPv6 (SLAAC), DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `wget`, `ping`, `nslookup`.
 - **Browser (experimental):** text-and-image reader with links, history and basic CSS (colours, backgrounds, sizes, alignment); no JavaScript yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
@@ -84,7 +84,7 @@ boot/boot.s   Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
 src/          the `zos` crate: kernel_main, boot splash, panic screen; ties everything together
 kernel/       arch (GDT/IDT/PIC/CPUID), drivers (PIT, keyboard, mouse, RTC, ATA, PCI), mem (heap, Multiboot2), fs, proc (user mode)
 user/         ulib (the user-mode library) and the example programs, built separately by build.sh
-net/          Intel e1000 driver, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3 with certificate verification
+net/          e1000, RTL8139 and virtio-net drivers, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3 with certificate verification
 gfx/          canvas, shapes, fonts (Liberation, SIL OFL), icons
 wm/           window manager and desktop shell, the `App` trait, widgets, launcher
 apps/         terminal, files, notes, monitor, snake, paint, about, and the shell

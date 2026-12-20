@@ -108,3 +108,43 @@ impl RngCore for ZRng {
     }
 }
 impl CryptoRng for ZRng {}
+
+pub fn unix_now() -> Option<u64> {
+    let d = kernel::drivers::rtc::now();
+    if d.year < 2025 {
+        return None;
+    }
+    let (y, m, day) = (d.year as i64, d.month as i64, d.day as i64);
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some((days * 86400 + d.hour as i64 * 3600 + d.min as i64 * 60 + d.sec as i64) as u64)
+}
+
+pub struct Provider {
+    rng: ZRng,
+    verifier: super::verify::Verifier,
+}
+
+impl Provider {
+    pub fn new(enforce: bool, reason: super::verify::Reason) -> Provider {
+        Provider { rng: ZRng::new(), verifier: super::verify::Verifier::new(enforce, unix_now(), reason) }
+    }
+}
+
+impl embedded_tls::CryptoProvider for Provider {
+    type CipherSuite = embedded_tls::Aes128GcmSha256;
+    type Signature = alloc::vec::Vec<u8>;
+
+    fn rng(&mut self) -> impl embedded_tls::CryptoRngCore {
+        &mut self.rng
+    }
+
+    fn verifier(&mut self) -> Result<&mut impl embedded_tls::TlsVerifier<Self::CipherSuite>, embedded_tls::TlsError> {
+        Ok(&mut self.verifier)
+    }
+}

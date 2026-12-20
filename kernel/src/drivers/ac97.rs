@@ -85,3 +85,103 @@ impl Ac97 {
         outw(self.nam + NAM_PCM, if pct == 0 { 0x8000 } else { 0x0808 });
     }
 
+    pub fn queue(&mut self, samples: &[i16]) {
+        if self.pos >= self.queue.len() {
+            self.queue.clear();
+            self.pos = 0;
+        }
+        self.queue.extend_from_slice(samples);
+    }
+
+    pub fn busy(&self) -> bool {
+        self.running || self.pos < self.queue.len()
+    }
+
+    pub fn stop(&mut self) {
+        self.queue.clear();
+        self.pos = 0;
+        self.reset_channel();
+        self.running = false;
+    }
+
+    fn reset_channel(&mut self) {
+        outb(self.nabm + PO_CR, 0x02);
+        for _ in 0..100_000 {
+            if inb(self.nabm + PO_CR) & 0x02 == 0 {
+                break;
+            }
+        }
+        outw(self.nabm + PO_SR, 0x1C);
+    }
+
+    fn fill_one(&mut self) -> bool {
+        if self.pos >= self.queue.len() {
+            return false;
+        }
+        let slot = (self.filled as usize) % ENTRIES;
+        let n = (self.queue.len() - self.pos).min(BUF_SAMPLES) & !1;
+        if n == 0 {
+            self.pos = self.queue.len();
+            return false;
+        }
+        unsafe {
+            let dst = self.bufs.add(slot * BUF_SAMPLES);
+            core::ptr::copy_nonoverlapping(self.queue.as_ptr().add(self.pos), dst, n);
+            let e = self.bdl.add(slot * 8);
+            *(e as *mut u32) = dst as u32;
+            *(e.add(4) as *mut u16) = n as u16;
+            *(e.add(6) as *mut u16) = 0;
+        }
+        self.pos += n;
+        self.filled += 1;
+        true
+    }
+
+    fn start(&mut self) {
+        self.reset_channel();
+        self.filled = 0;
+        self.consumed = 0;
+        self.last_civ = 0;
+        outl(self.nabm + PO_BDBAR, self.bdl as u32);
+        while self.filled < 30 && self.fill_one() {}
+        if self.filled == 0 {
+            return;
+        }
+        outb(self.nabm + PO_LVI, ((self.filled - 1) as usize % ENTRIES) as u8);
+        outb(self.nabm + PO_CR, 0x01);
+        self.running = true;
+    }
+
+    pub fn poll(&mut self) {
+        if !self.running {
+            if self.pos < self.queue.len() {
+                self.start();
+            }
+            return;
+        }
+        let sr = inw(self.nabm + PO_SR);
+        let civ = inb(self.nabm + PO_CIV);
+        self.consumed += (civ.wrapping_sub(self.last_civ) & 31) as u32;
+        self.last_civ = civ;
+        if sr & 1 != 0 {
+            self.running = false;
+            outb(self.nabm + PO_CR, 0);
+            outw(self.nabm + PO_SR, 0x1C);
+            return;
+        }
+        let mut added = false;
+        while self.filled - self.consumed < 30 && self.fill_one() {
+            added = true;
+        }
+        if added {
+            outb(self.nabm + PO_LVI, ((self.filled - 1) as usize % ENTRIES) as u8);
+        }
+        if sr & 0x1C != 0 {
+            outw(self.nabm + PO_SR, sr & 0x1C);
+        }
+    }
+
+    pub fn position_ms(&self) -> u64 {
+        ((self.consumed as u64) * BUF_SAMPLES as u64 / 2) * 1000 / 48000
+    }
+}

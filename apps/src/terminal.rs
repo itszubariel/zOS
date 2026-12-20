@@ -35,6 +35,7 @@ pub struct Terminal {
     pub cols: usize,
     pending: Option<String>,
     pub job: Option<net::Job>,
+    pub proc: Option<u32>,
 }
 
 pub const MAX_LINES: usize = 1500;
@@ -57,6 +58,7 @@ impl Terminal {
             cols: 80,
             pending: None,
             job: None,
+            proc: None,
         };
         t.print_c(&alloc::format!("zOS {}", kernel::VERSION), R_FG);
         t.print_c("  -  type ", R_DIM);
@@ -231,6 +233,43 @@ impl App for Terminal {
                 return true;
             }
         }
+        if let Some(pid) = self.proc {
+            let out = kernel::proc::take_output(pid);
+            let mut any = false;
+            if !out.is_empty() {
+                let text = String::from_utf8_lossy(&out).into_owned();
+                self.print_c(&text, R_FG);
+                any = true;
+            }
+            match kernel::proc::exit_code(pid) {
+                Some(Some(code)) => {
+                    let rest = kernel::proc::take_output(pid);
+                    if !rest.is_empty() {
+                        let text = String::from_utf8_lossy(&rest).into_owned();
+                        self.print_c(&text, R_FG);
+                    }
+                    if self.lines.last().map(|l| !l.is_empty()).unwrap_or(false) {
+                        self.print_c("\n", R_FG);
+                    }
+                    if code != 0 {
+                        self.print_c(&alloc::format!("[process {} exited with status {}]\n", pid, code), R_DIM);
+                    }
+                    self.proc = None;
+                    self.input.clear();
+                    self.cursor = 0;
+                    any = true;
+                }
+                None => {
+                    self.proc = None;
+                    any = true;
+                }
+                _ => {}
+            }
+            if any {
+                self.scroll = 0;
+                return true;
+            }
+        }
         if now - self.last_blink >= 530 {
             self.last_blink = now;
             self.blink_on = !self.blink_on;
@@ -251,6 +290,36 @@ impl App for Terminal {
 
     fn key(&mut self, e: KeyEvent) {
         self.blink_on = true;
+        if let Some(pid) = self.proc {
+            match e.key {
+                Key::Char(c) if e.ctrl => match c {
+                    'c' => {
+                        kernel::proc::kill(pid);
+                        self.print_c("^C\n", R_DIM);
+                    }
+                    'd' => kernel::proc::close_input(pid),
+                    _ => {}
+                },
+                Key::Char(c) => {
+                    self.input.push(c);
+                    self.cursor = self.input.chars().count();
+                }
+                Key::Backspace => {
+                    self.input.pop();
+                    self.cursor = self.input.chars().count();
+                }
+                Key::Enter => {
+                    let line = core::mem::take(&mut self.input);
+                    self.cursor = 0;
+                    self.print_c(&line, R_FG);
+                    self.print_c("\n", R_FG);
+                    kernel::proc::send_input(pid, line.as_bytes());
+                    kernel::proc::send_input(pid, b"\n");
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.job.is_some() {
             if e.ctrl && e.key == Key::Char('c') {
                 if let Some(j) = self.job.take() {
@@ -341,7 +410,7 @@ impl App for Terminal {
             crate::shell::exec(self, &cmd);
         }
 
-        let mut live = if self.job.is_some() { Vec::new() } else { self.prompt() };
+        let mut live = if self.job.is_some() || self.proc.is_some() { Vec::new() } else { self.prompt() };
         let prompt_len = live.len();
         if self.job.is_none() {
             live.extend(self.input.bytes().map(|b| Cell { ch: b, role: R_FG }));

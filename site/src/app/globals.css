@@ -765,3 +765,165 @@ body {
 [data-js] .is-in .stat-bar {
   transform: scaleX(var(--w, 1));
 }
+.crt {
+  transition: clip-path 0.75s cubic-bezier(0.7, 0, 0.2, 1), filter 0.75s ease;
+}
+[data-js] .crt:not(.on) {
+  clip-path: inset(49.5% 2% 49.5% 2%);
+  filter: brightness(4);
+}
+.crt.on {
+  clip-path: inset(0);
+}
+@keyframes num-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+}
+.num-pop {
+  display: inline-block;
+  animation: num-pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes dash-flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+.flow {
+  stroke-dasharray: 4 3;
+  animation: dash-flow 0.6s linear infinite;
+}
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.orbit {
+  transform-origin: 150px 150px;
+  animation: orbit 14s linear infinite;
+}
+.orbit-rev {
+  transform-origin: 150px 150px;
+  animation: orbit 22s linear infinite reverse;
+}
+@keyframes stripes {
+  to {
+    background-position: 28px 0;
+  }
+}
+.lane-run {
+  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.22) 0 7px, transparent 7px 14px);
+  background-size: 28px 28px;
+  animation: stripes 0.7s linear infinite;
+}
+@keyframes done-pop {
+  0% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.done-pop {
+  display: inline-block;
+  animation: done-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes shot-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+.shot-in {
+  animation: shot-in 0.65s cubic-bezier(0.7, 0, 0.2, 1);
+}
+@keyframes dot-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-accent) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+[data-tl].lit .dot {
+  animation: dot-pulse 2.2s ease-out infinite;
+}
+@keyframes type-caret {
+  50% {
+    opacity: 0;
+  }
+}
+.live-dot {
+  animation: type-caret 1.2s steps(1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lane-run,
+  .flow,
+  .orbit,
+  .orbit-rev,
+  [data-tl].lit .dot {
+    animation: none;
+  }
+  .crt,
+  [data-js] .crt:not(.on) {
+    clip-path: none;
+    filter: none;
+  }
+}
+
+[data-js] .pr {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+[data-js] .pr.pr-in {
+  opacity: 1;
+  transform: none;
+}
+.card-fx {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.3s, background-color 0.3s;
+}
+.card-fx::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--c-accent) 14%, transparent) 50%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.card-fx:hover {
+  transform: translateY(-4px);
+  border-color: var(--c-accent);
+}
+.card-fx:hover::after {
+  transform: translateX(120%);
+  transition: transform 0.8s ease;
+}
+.row-fx {
+  transition: background-color 0.25s, padding-left 0.25s;
+}
+.row-fx:hover {
+  background: var(--c-raised);
+  padding-left: 1.75rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-fx:hover {
+    transform: none;
+  }
+  [data-js] .pr {
+    opacity: 1;
+    transform: none;
+  }
+}

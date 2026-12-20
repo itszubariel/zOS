@@ -19,7 +19,14 @@ struct GdtPtr {
 }
 
 static mut TSS: Tss = Tss { _r0: 0, rsp: [0; 3], _r1: 0, ist: [0; 7], _r2: 0, _r3: 0, iomap: 104 };
-static mut GDT: [u64; 5] = [0; 5];
+static mut GDT: [u64; 7] = [0; 7];
+
+pub const USER_SS: u16 = 0x2B;
+pub const USER_CS: u16 = 0x33;
+
+pub fn set_rsp0(v: u64) {
+    unsafe { (*&raw mut TSS).rsp[0] = v };
+}
 #[repr(align(16))]
 struct Stack([u8; 32768]);
 static mut DF_STACK: Stack = Stack([0; 32768]);
@@ -42,7 +49,9 @@ pub fn init() {
         (*g)[2] = (1 << 41) | (1 << 44) | (1 << 47);
         (*g)[3] = low;
         (*g)[4] = base >> 32;
-        let ptr = GdtPtr { limit: (5 * 8 - 1) as u16, base: g as u64 };
+        (*g)[5] = (1 << 41) | (1 << 44) | (1 << 47) | (3 << 45);
+        (*g)[6] = (1 << 43) | (1 << 44) | (1 << 47) | (1 << 53) | (3 << 45);
+        let ptr = GdtPtr { limit: (7 * 8 - 1) as u16, base: g as u64 };
         asm!(
             "lgdt [{p}]",
             "push 0x08",

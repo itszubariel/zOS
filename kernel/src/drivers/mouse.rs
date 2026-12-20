@@ -68,7 +68,7 @@ pub fn init() {
 }
 
 pub fn on_irq() {
-    while inb(0x64) & 0x21 == 0x21 {
+    while inb(0x64) != 0xFF && inb(0x64) & 0x21 == 0x21 {
         feed(inb(0x60));
     }
 }

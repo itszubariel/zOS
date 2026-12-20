@@ -33,18 +33,23 @@ For a change that touches hardware or a feature, also boot it in QEMU with the m
 
 The build must have no new compiler errors, and the smoke test must pass.
 
-## The website
+## The website and packages
 The website is in `site/` (Node 20 or newer):
 
 ```bash
 cd site
 npm install
-npm run dev     # http://localhost:3000, with wiki.localhost:3000 and dl.localhost:3000 for the subdomains
+npm run dev     # http://localhost:3000, with wiki.localhost:3000, dl.localhost:3000 and pkg.localhost:3000 for the subdomains
 npm run build   # production build, type-checks and lints the pages
 ```
 
 `npm run dev` and `npm run build` first copy the docs and screenshots from the repository into `site/` (`npm run sync`),
 so edit `docs/` and the README, not `site/content/`. The design rules are in `site/DESIGN.md`.
+
+Packages for the `pkg` command are made by `tools/mkpkg.py` after `./build.sh build`. It rewrites
+`site/public/pkg/`, so commit the result when a package changes. To try `pkg` without the internet, serve
+`site/public` with `python3 -m http.server 8766`, boot QEMU with the default user-mode network, and run
+`pkg repo http://10.0.2.2:8766/pkg` in the terminal.
 
 ## Commits and pull requests
 - One logical change per commit, one file per commit where that is natural. A file that holds several separate changes

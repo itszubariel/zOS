@@ -67,7 +67,8 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     splash.step("Starting kernel", 14, 140);
     splash.step("Memory manager ready", 30, 120);
     splash.step("Display initialised", 46, 120);
-    splash.step("Input devices online", 62, 120);
+    let usb_n = drivers::usb::init();
+    splash.step(&if usb_n > 0 { alloc::format!("Input devices online (USB: {})", usb_n) } else { String::from("Input devices online") }, 62, 120);
     let net_ok = net::init();
     splash.step(if net_ok { "Network adapter online" } else { "No network adapter" }, 72, 120);
     let fs_state = fs::init();

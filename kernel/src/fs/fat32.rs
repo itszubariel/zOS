@@ -256,3 +256,106 @@ impl Vol {
         Ok(out)
     }
 
+    fn alloc(&mut self, n: usize) -> R<Vec<u32>> {
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let mut got = Vec::with_capacity(n);
+        let total = self.clusters;
+        let mut c = self.free_hint.max(2);
+        let mut scanned = 0;
+        while got.len() < n && scanned < total {
+            if c >= total + 2 {
+                c = 2;
+            }
+            if self.fat_get(c)? == 0 {
+                got.push(c);
+            }
+            c += 1;
+            scanned += 1;
+        }
+        if got.len() < n {
+            return Err("disk full");
+        }
+        for w in 0..got.len() {
+            let next = if w + 1 < got.len() { got[w + 1] } else { EOC };
+            self.fat_set(got[w], next)?;
+        }
+        self.free_hint = c;
+        if let Some(f) = self.free_count.as_mut() {
+            *f = f.saturating_sub(n as u32);
+        }
+        self.fsinfo_changed = true;
+        Ok(got)
+    }
+
+    fn free_chain(&mut self, first: u32) -> R<()> {
+        if first < 2 {
+            return Ok(());
+        }
+        for c in self.chain(first)? {
+            self.fat_set(c, 0)?;
+            if c < self.free_hint {
+                self.free_hint = c;
+            }
+            if let Some(f) = self.free_count.as_mut() {
+                *f += 1;
+            }
+            self.fsinfo_changed = true;
+        }
+        Ok(())
+    }
+
+    fn load_fsinfo(&mut self) {
+        if self.fsinfo == 0 || self.fsinfo == 0xFFFF {
+            return;
+        }
+        let mut b = [0u8; 512];
+        if self.rd(self.fsinfo as u64, &mut b).is_err() || le32(&b, 0) != 0x4161_5252 || le32(&b, 484) != 0x6141_7272 {
+            return;
+        }
+        let free = le32(&b, 488);
+        let next = le32(&b, 492);
+        if free <= self.clusters {
+            self.free_count = Some(free);
+        }
+        if (2..self.clusters + 2).contains(&next) {
+            self.free_hint = next;
+        }
+    }
+
+    fn flush_fsinfo(&mut self) {
+        if !self.fsinfo_changed {
+            return;
+        }
+        self.fsinfo_changed = false;
+        let Some(free) = self.free_count else { return };
+        let mut b = [0u8; 512];
+        if self.rd(self.fsinfo as u64, &mut b).is_err() || le32(&b, 0) != 0x4161_5252 {
+            return;
+        }
+        b[488..492].copy_from_slice(&free.to_le_bytes());
+        b[492..496].copy_from_slice(&self.free_hint.to_le_bytes());
+        let _ = self.wr(self.fsinfo as u64, &b);
+    }
+
+    fn write_chain(&mut self, clusters: &[u32], data: &[u8]) -> R<()> {
+        let cb = self.cluster_bytes();
+        let mut i = 0;
+        while i < clusters.len() {
+            let mut run = 1;
+            while i + run < clusters.len() && clusters[i + run] == clusters[i] + run as u32 && (run + 1) * cb <= 1024 * 1024 {
+                run += 1;
+            }
+            let mut buf = alloc::vec![0u8; run * cb];
+            let from = i * cb;
+            let to = ((i + run) * cb).min(data.len());
+            if from < to {
+                buf[..to - from].copy_from_slice(&data[from..to]);
+            }
+            self.wr(self.cluster_lba(clusters[i]), &buf)?;
+            i += run;
+        }
+        Ok(())
+    }
+

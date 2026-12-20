@@ -7,7 +7,7 @@ Multiboot2 stub (`boot/boot.s`) links against and jumps into (`kernel_main`).
 
 ```
 zos (src/)  entry point, boot splash, panic screen, hook wiring
- |- browser    HTML parser, PNG/JPEG decode, page layout, the Browser app
+ |- browser    HTML parser, CSS subset, PNG/JPEG decode, page layout, the Browser app
  |- apps       Terminal, Files, Notes, Monitor, Snake, Paint, About + the shell
  |   '- wm      desktop, window manager, launcher, widgets, the App trait
  |       '- gfx canvas, shapes, fonts, icons

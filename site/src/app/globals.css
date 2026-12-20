@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-canvas: #0a0b0f;
+  --c-surface: #11131a;
+  --c-raised: #181b24;
+  --c-line: #262a36;
+  --c-line-strong: #3a3f50;
+  --c-fg: #eceef4;
+  --c-muted: #9ba1b3;
+  --c-primary: #eceef4;
+  --c-on-primary: #0a0b0f;
+  --c-accent: #8f9bff;
+  --c-pink: #b69cff;
+  --c-cyan: #8fb4ff;
+  --c-amber: #ffa24a;
+  --c-ok: #5df2b0;
+  --c-warn: #f2c66d;
+  --c-danger: #ff7a85;
+  --shadow-window: 0 24px 60px -20px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-canvas: #fafaf8;
+  --c-surface: #ffffff;
+  --c-raised: #f1f1ee;
+  --c-line: #dcdcd6;
+  --c-line-strong: #bdbdb4;
+  --c-fg: #14151a;
+  --c-muted: #565b6b;
+  --c-primary: #14151a;
+  --c-on-primary: #fafaf8;
+  --c-accent: #4a57d6;
+  --c-pink: #7a45d6;
+  --c-cyan: #3563c9;
+  --c-amber: #c25a00;
+  --c-ok: #0f7a52;
+  --c-warn: #8a5a00;
+  --c-danger: #c2303c;
+  --shadow-window: 0 24px 60px -24px rgb(20 21 26 / 0.28), 0 0 0 1px rgb(20 21 26 / 0.06);
+}
+
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-raised: var(--c-raised);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-fg: var(--c-fg);
+  --color-muted: var(--c-muted);
+  --color-primary: var(--c-primary);
+  --color-on-primary: var(--c-on-primary);
+  --color-accent: var(--c-accent);
+  --color-pink: var(--c-pink);
+  --color-cyan: var(--c-cyan);
+  --color-amber: var(--c-amber);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
+  --color-danger: var(--c-danger);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-window: var(--shadow-window);
+  --text-label: 13px;
+  --text-label--line-height: 1.4;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  background: var(--c-canvas);
+  color: var(--c-fg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--c-accent);
+  color: var(--c-canvas);
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+

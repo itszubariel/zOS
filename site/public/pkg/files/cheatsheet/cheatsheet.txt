@@ -1,0 +1,39 @@
+zOS cheat sheet
+===============
+
+Desktop
+  Ctrl+Alt+T          new terminal
+  Ctrl+Alt+C          calculator
+  Ctrl+Alt+S          settings
+  Ctrl+Alt+K          clock
+  Alt+Tab             switch windows
+  Alt+F4              close the window
+  Alt+Space           launcher
+  double-click title  maximize or restore
+  drag bottom-right   resize a window
+
+Notes
+  Ctrl+S              save
+
+Terminal
+  help                every built-in command
+  ls cd cat mkdir rm mv cp tree
+  echo hi > file      write a file (>> appends)
+  edit file           open it in Notes
+  view file           open it in the Viewer
+  zfetch              system information
+  theme dark|light    switch theme
+  sync                write the filesystem to disk
+  run prog | prog     start a program from /bin
+  ps  kill <pid>      list and stop programs
+
+Network
+  ifconfig  ping  nslookup
+  curl <url>  wget <url>
+  browse <url>        open the web browser
+  update  motd        ask zosrs.com for the latest version and a tip
+
+Packages
+  pkg list            what is available
+  pkg install <name>  install it
+  pkg remove <name>   delete it again

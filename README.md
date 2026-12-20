@@ -22,7 +22,7 @@ all in one freestanding kernel image.
 
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
   window snapping, an Alt+Space launcher, and dark/light modes.
-- **Apps:** Terminal, Files, Notes, System Monitor, Snake, Paint, About, Browser.
+- **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel).
 - **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates not verified yet); `curl`, `ping`, `nslookup`.
@@ -62,10 +62,11 @@ CI runs the same two commands on every pull request and keeps the ISO and the sc
 | Switch windows | Alt+Tab, or click the panel task list |
 | Close window | Red button or Alt+F4 |
 | New terminal | Ctrl+Alt+T or `open terminal` |
+| Calculator / Settings / Clock | Ctrl+Alt+C / Ctrl+Alt+S / Ctrl+Alt+K |
 | Change theme | Panel tray icon, the launcher, or `theme dark|light` |
 | Save in Notes | Ctrl+S |
 
-Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > file`, `edit file`,
+Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > file`, `edit file`, `view file`,
 `calc (2+3)*7`, `zfetch`, `theme light`, `sync`, `panic` (see the panic screen).
 
 ## Networking

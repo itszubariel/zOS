@@ -38,6 +38,9 @@ fn write_dev(b: u8) -> u8 {
 }
 
 pub fn init() {
+    if inb(0x64) == 0xFF {
+        return;
+    }
     while inb(0x64) & 1 != 0 {
         inb(0x60);
     }

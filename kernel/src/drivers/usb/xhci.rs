@@ -668,3 +668,52 @@ impl Xhci {
         Ok(())
     }
 
+    fn walk_hub(&mut self, slot: u8, root: u8, route: u32, depth: u32, nports: u8, tt: Option<(u8, u8)>, hub_is_hs: bool) {
+        for p in 1..=nports {
+            let _ = self.set(slot, 0x23, 3, 8, p as u16);
+        }
+        delay(120);
+        for p in 1..=nports {
+            let mut st = [0u8; 4];
+            if self.get(slot, 0xA3, 0, 0, p as u16, &mut st).is_err() {
+                continue;
+            }
+            if u16::from_le_bytes([st[0], st[1]]) & 1 == 0 {
+                continue;
+            }
+            let _ = self.set(slot, 0x23, 3, 4, p as u16);
+            let ok = wait_hub_reset(self, slot, p);
+            if !ok {
+                continue;
+            }
+            let _ = self.set(slot, 0x23, 1, 20, p as u16);
+            let _ = self.set(slot, 0x23, 1, 16, p as u16);
+            delay(20);
+            let mut st = [0u8; 4];
+            if self.get(slot, 0xA3, 0, 0, p as u16, &mut st).is_err() {
+                continue;
+            }
+            let status = u16::from_le_bytes([st[0], st[1]]);
+            if status & 1 == 0 || status & 2 == 0 {
+                continue;
+            }
+            let speed = if status & (1 << 9) != 0 { 2 } else if status & (1 << 10) != 0 { 3 } else { 1 };
+            let child_route = route | ((p as u32) << (4 * depth));
+            let child_tt = if hub_is_hs { Some((slot, p)) } else { tt };
+            let _ = self.enumerate(root, child_route, depth + 1, speed, child_tt);
+        }
+    }
+}
+
+fn wait_hub_reset(h: &mut Xhci, slot: u8, port: u8) -> bool {
+    let t = pit::ms() + 500;
+    while pit::ms() < t {
+        let mut st = [0u8; 4];
+        if h.get(slot, 0xA3, 0, 0, port as u16, &mut st).is_ok() && st[2] & (1 << 4) != 0 {
+            return true;
+        }
+        delay(10);
+    }
+    false
+}
+

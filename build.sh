@@ -5,7 +5,18 @@ cd "$(dirname "$0")"
 TARGET=x86_64-unknown-none
 IMG=zos.img
 
+build_user() {
+    mkdir -p user/bin
+    RUSTFLAGS="-C link-arg=-T$PWD/user/user.ld -C relocation-model=static -C link-arg=-z -C link-arg=max-page-size=4096" \
+        cargo build --release --target $TARGET --manifest-path user/Cargo.toml --target-dir user/target
+    for f in user/src/bin/*.rs; do
+        n=$(basename "$f" .rs)
+        cp user/target/$TARGET/release/$n user/bin/$n
+    done
+}
+
 build_all() {
+    build_user
     mkdir -p isodir/boot/grub
     nasm -f elf64 boot/boot.s -o boot/boot.o
     cargo build --release --target $TARGET
@@ -33,6 +44,6 @@ case "$1" in
     all)   build_all; run_qemu ;;
     build) build_all ;;
     run)   run_qemu ;;
-    clean) cargo clean; rm -f boot/boot.o zos.iso isodir/boot/zos.bin ;;
+    clean) cargo clean; rm -rf user/target user/bin; rm -f boot/boot.o zos.iso isodir/boot/zos.bin ;;
     *)     echo "Usage: $0 [all|build|run|clean]" ;;
 esac

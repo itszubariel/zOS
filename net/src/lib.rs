@@ -456,7 +456,7 @@ impl Drop for Tcp {
     }
 }
 
-pub async fn ping(ip: Ipv4Address, count: u16, job: &Job) -> Vec<Option<u32>> {
+pub async fn ping(ip: IpAddress, count: u16, job: &Job) -> Vec<Option<u32>> {
     let n = net();
     let rx = icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]);
     let tx = icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]);
@@ -469,12 +469,26 @@ pub async fn ping(ip: Ipv4Address, count: u16, job: &Job) -> Vec<Option<u32>> {
         if job.borrow().cancelled {
             break;
         }
-        let repr = Icmpv4Repr::EchoRequest { ident, seq_no: seq, data: b"zOS ping payload.........." };
         {
-            let s = net().sockets.get_mut::<icmp::Socket>(h);
-            if let Ok(buf) = s.send(repr.buffer_len(), IpAddress::Ipv4(ip)) {
-                let mut pkt = Icmpv4Packet::new_unchecked(buf);
-                repr.emit(&mut pkt, &caps);
+            let n = net();
+            match ip {
+                IpAddress::Ipv4(_) => {
+                    let repr = Icmpv4Repr::EchoRequest { ident, seq_no: seq, data: b"zOS ping payload.........." };
+                    let s = n.sockets.get_mut::<icmp::Socket>(h);
+                    if let Ok(buf) = s.send(repr.buffer_len(), ip) {
+                        let mut pkt = Icmpv4Packet::new_unchecked(buf);
+                        repr.emit(&mut pkt, &caps);
+                    }
+                }
+                IpAddress::Ipv6(d) => {
+                    let src = n.iface.get_source_address_ipv6(&d);
+                    let repr = smoltcp::wire::Icmpv6Repr::EchoRequest { ident, seq_no: seq, data: b"zOS ping payload.........." };
+                    let s = n.sockets.get_mut::<icmp::Socket>(h);
+                    if let Ok(buf) = s.send(repr.buffer_len(), ip) {
+                        let mut pkt = Icmpv6Packet::new_unchecked(buf);
+                        repr.emit(&src, &d, &mut pkt, &caps);
+                    }
+                }
             }
         }
         let t0 = pit::ms();
@@ -483,13 +497,21 @@ pub async fn ping(ip: Ipv4Address, count: u16, job: &Job) -> Vec<Option<u32>> {
             let s = net().sockets.get_mut::<icmp::Socket>(h);
             if s.can_recv() {
                 if let Ok((data, _)) = s.recv() {
-                    if let Ok(p) = Icmpv4Packet::new_checked(data) {
-                        if let Ok(Icmpv4Repr::EchoReply { seq_no, .. }) = Icmpv4Repr::parse(&p, &caps) {
-                            if seq_no == seq {
-                                rtt = Some((pit::ms() - t0) as u32);
-                                break;
-                            }
-                        }
+                    let got = match ip {
+                        IpAddress::Ipv4(_) => Icmpv4Packet::new_checked(data)
+                            .ok()
+                            .and_then(|p| match Icmpv4Repr::parse(&p, &caps) {
+                                Ok(Icmpv4Repr::EchoReply { seq_no, .. }) => Some(seq_no),
+                                _ => None,
+                            }),
+                        IpAddress::Ipv6(_) => Icmpv6Packet::new_checked(data)
+                            .ok()
+                            .filter(|p| p.msg_type() == Icmpv6Message::EchoReply)
+                            .map(|p| p.echo_seq_no()),
+                    };
+                    if got == Some(seq) {
+                        rtt = Some((pit::ms() - t0) as u32);
+                        break;
                     }
                 }
             }

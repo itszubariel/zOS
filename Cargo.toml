@@ -23,6 +23,9 @@ browser = { path = "browser" }
 name = "zos"
 crate-type = ["staticlib"]
 
+[patch.crates-io]
+embedded-tls = { path = "vendor/embedded-tls" }
+
 [profile.release]
 panic = "abort"
 

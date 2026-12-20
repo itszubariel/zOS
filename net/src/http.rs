@@ -23,14 +23,25 @@ impl Response {
 pub struct Prog {
     pub msg: String,
     pub got: usize,
+    pub cancelled: bool,
     pub result: Option<Result<Response, String>>,
 }
 pub type Progress = Rc<RefCell<Prog>>;
 
+pub const CANCELLED: &str = "cancelled";
+
+pub fn cancel(p: &Progress) {
+    p.borrow_mut().cancelled = true;
+}
+
+fn alive(p: &Progress) -> Result<(), String> {
+    if p.borrow().cancelled { Err(CANCELLED.to_string()) } else { Ok(()) }
+}
+
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
 pub fn fetch(url: &str) -> Progress {
-    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, result: None }));
+    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, result: None }));
     let (p2, u) = (p.clone(), url.to_string());
     super::spawn(async move {
         let r = get(&u, &p2).await;
@@ -46,6 +57,7 @@ fn set(p: &Progress, s: String) {
 pub async fn get(start: &str, prog: &Progress) -> Result<Response, String> {
     let mut cur = start.to_string();
     for _ in 0..6 {
+        alive(prog)?;
         let u = url::parse(&cur)?;
         let r = once(&u, prog).await?;
         if matches!(r.status, 301 | 302 | 303 | 307 | 308) {
@@ -100,8 +112,10 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
     }
     set(prog, format!("Resolving {}", u.host));
     let ip = resolve(&u.host).await?;
+    alive(prog)?;
     set(prog, format!("Connecting to {}", ip));
     let tcp = Tcp::connect(ip, u.port).await?;
+    alive(prog)?;
     if u.https {
         set(prog, "Securing connection (TLS)".to_string());
         let mut rb = alloc::vec![0u8; 16640];
@@ -111,11 +125,7 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
         let provider = embedded_tls::UnsecureProvider::new::<embedded_tls::Aes128GcmSha256>(super::tls::ZRng::new());
         conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await.map_err(|e| format!("TLS handshake failed: {:?}", e))?;
         let mut io = TlsIo(conn);
-        let r = exchange(&mut io, u, prog).await;
-        if let Ok(r) = &r {
-            let _ = r;
-        }
-        return r;
+        return exchange(&mut io, u, prog).await;
     }
     let mut tcp = tcp;
     exchange(&mut tcp, u, prog).await
@@ -136,6 +146,7 @@ async fn exchange<S: Io>(tcp: &mut S, u: &Url, prog: &Progress) -> Result<Respon
     let mut buf = alloc::vec![0u8; 8192];
     let mut head_end = None;
     loop {
+        alive(prog)?;
         let n = tcp.read(&mut buf).await?;
         if n == 0 {
             break;

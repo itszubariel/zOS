@@ -6,7 +6,7 @@ import { Window } from "./Window";
 
 export const shots = [
   { id: "desk", label: "Desktop", title: "zOS desktop", alt: "The zOS desktop with a terminal, the Notes app and the panel", text: "Windows you can drag, resize, maximize and switch with Alt+Tab, four workspaces, a panel with a task list, and a launcher." },
-  { id: "browser", label: "Browser", title: "Browser", alt: "The zOS browser showing a web page", text: "An experimental browser with HTML, links, images and a slice of CSS." },
+  { id: "browser", label: "Browser", title: "zOS start page - Browser", alt: "The zOS browser showing the zOS start page", text: "An experimental browser with HTML, links, images and a slice of CSS. This is zosrs.com/start, a page written for it." },
   { id: "term", label: "Terminal", title: "Terminal - /home/guest", alt: "The zOS terminal running zfetch, a user program and the multi-core benchmark", text: "A shell with file redirection and plenty of commands (type help), plus real programs running in user mode." },
   { id: "launch", label: "Launcher", title: "Launcher", alt: "The zOS launcher listing the apps", text: "Thirteen apps: browser, terminal, files, notes, viewer, player, calculator, monitor, settings, snake, paint and more." },
   { id: "settings", label: "Settings", title: "Settings", alt: "The zOS settings window showing the hardware summary", text: "Theme, hostname, display, memory, CPU cores, sound, storage and network, all detected at boot." },

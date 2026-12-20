@@ -1,0 +1,453 @@
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+const MAX_RULES: usize = 2500;
+const MAX_SHEET: usize = 160 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Default)]
+pub struct Style {
+    pub color: Option<u32>,
+    pub bg: Option<u32>,
+    pub size: Option<u16>,
+    pub bold: Option<bool>,
+    pub align: Option<Align>,
+    pub hidden: bool,
+    pub mt: Option<i16>,
+    pub mb: Option<i16>,
+    pub ml: Option<i16>,
+}
+
+impl Style {
+    pub fn inherit(parent: &Style) -> Style {
+        Style { color: parent.color, size: parent.size, bold: parent.bold, align: parent.align, ..Default::default() }
+    }
+}
+
+pub struct El {
+    pub tag: String,
+    pub id: String,
+    pub classes: Vec<String>,
+    pub style: Style,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Comb {
+    Descendant,
+    Child,
+}
+
+#[derive(Default)]
+struct Simple {
+    tag: Option<String>,
+    id: Option<String>,
+    classes: Vec<String>,
+}
+
+struct Sel {
+    parts: Vec<(Comb, Simple)>,
+}
+
+pub struct Rule {
+    sel: Sel,
+    decls: Vec<(String, String)>,
+    spec: u32,
+    order: u32,
+}
+
+fn strip_comments(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("/*") {
+        out.push_str(&rest[..i]);
+        match rest[i + 2..].find("*/") {
+            Some(j) => rest = &rest[i + 2 + j + 2..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn parse_simple(tok: &str) -> Option<Simple> {
+    let mut s = Simple::default();
+    let b = tok.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        let kind = b[i];
+        if kind == b'.' || kind == b'#' {
+            i += 1;
+        }
+        let ns = i;
+        while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_' || b[i] == b'*') {
+            i += 1;
+        }
+        if i == ns {
+            return None;
+        }
+        let name = tok[ns..i].to_ascii_lowercase();
+        match kind {
+            b'.' => s.classes.push(tok[ns..i].to_string()),
+            b'#' => s.id = Some(tok[ns..i].to_string()),
+            _ if start == 0 => {
+                if name != "*" {
+                    s.tag = Some(name);
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(s)
+}
+
+fn parse_selector(text: &str) -> Option<Sel> {
+    let t = text.trim();
+    if t.is_empty() || t.contains([':', '[', '+', '~', '@', '(']) {
+        return None;
+    }
+    let spaced = t.replace('>', " > ");
+    let mut parts: Vec<(Comb, Simple)> = Vec::new();
+    let mut comb = Comb::Descendant;
+    for tok in spaced.split_whitespace() {
+        if tok == ">" {
+            comb = Comb::Child;
+            continue;
+        }
+        parts.push((comb, parse_simple(tok)?));
+        comb = Comb::Descendant;
+    }
+    if parts.is_empty() { None } else { Some(Sel { parts }) }
+}
+
+fn specificity(sel: &Sel) -> u32 {
+    let mut s = 0;
+    for (_, p) in &sel.parts {
+        s += p.id.is_some() as u32 * 10000 + p.classes.len() as u32 * 100 + p.tag.is_some() as u32;
+    }
+    s
+}
+
+pub fn parse_decls(body: &str) -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    for d in body.split(';') {
+        let Some((k, val)) = d.split_once(':') else { continue };
+        let val = val.trim().trim_end_matches("!important").trim();
+        let k = k.trim().to_ascii_lowercase();
+        if !k.is_empty() && !val.is_empty() {
+            v.push((k, val.to_string()));
+        }
+    }
+    v
+}
+
+pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>) {
+    let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() && rules.len() < MAX_RULES {
+        let Some(open) = text[i..].find('{').map(|p| p + i) else { break };
+        let head = text[i..open].trim();
+        let mut depth = 1;
+        let mut j = open + 1;
+        while j < b.len() && depth > 0 {
+            match b[j] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        let body = &text[open + 1..j.saturating_sub(1).max(open + 1)];
+        i = j;
+        if head.starts_with('@') {
+            continue;
+        }
+        let decls = parse_decls(body);
+        for s in head.split(',') {
+            if let Some(sel) = parse_selector(s) {
+                let spec = specificity(&sel);
+                rules.push(Rule { sel, decls: decls.clone(), spec, order: rules.len() as u32 });
+            }
+        }
+    }
+    rules.sort_by_key(|r| (r.spec, r.order));
+}
+
+fn simple_matches(s: &Simple, el: &El) -> bool {
+    if let Some(t) = &s.tag {
+        if *t != el.tag {
+            return false;
+        }
+    }
+    if let Some(id) = &s.id {
+        if *id != el.id {
+            return false;
+        }
+    }
+    s.classes.iter().all(|c| el.classes.iter().any(|e| e == c))
+}
+
+fn matches_at(sel: &Sel, part: usize, stack: &[El], at: usize) -> bool {
+    if !simple_matches(&sel.parts[part].1, &stack[at]) {
+        return false;
+    }
+    if part == 0 {
+        return true;
+    }
+    match sel.parts[part].0 {
+        Comb::Child => at > 0 && matches_at(sel, part - 1, stack, at - 1),
+        Comb::Descendant => (0..at).rev().any(|a| matches_at(sel, part - 1, stack, a)),
+    }
+}
+
+pub fn compute(rules: &[Rule], stack: &[El], inline: Option<&str>, parent: &Style) -> Style {
+    let mut st = Style::inherit(parent);
+    let at = stack.len() - 1;
+    for r in rules {
+        if matches_at(&r.sel, r.sel.parts.len() - 1, stack, at) {
+            for (k, v) in &r.decls {
+                apply(&mut st, k, v, parent.size.unwrap_or(16));
+            }
+        }
+    }
+    if let Some(s) = inline {
+        for (k, v) in parse_decls(s) {
+            apply(&mut st, &k, &v, parent.size.unwrap_or(16));
+        }
+    }
+    st
+}
+
+fn number(s: &str) -> Option<(i32, &str)> {
+    let end = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(s.len());
+    let (n, unit) = s.split_at(end);
+    let neg = n.starts_with('-');
+    let n = n.trim_start_matches(['-', '+']);
+    let (int, frac) = n.split_once('.').unwrap_or((n, ""));
+    let int: i32 = if int.is_empty() { 0 } else { int.parse().ok()? };
+    let f: String = frac.chars().take(2).collect();
+    let f100 = match f.len() {
+        0 => 0,
+        1 => f.parse::<i32>().ok()? * 10,
+        _ => f.parse::<i32>().ok()?,
+    };
+    let v = int * 100 + f100;
+    Some((if neg { -v } else { v }, unit))
+}
+
+fn length(s: &str, base: u16) -> Option<i32> {
+    let s = s.trim();
+    if s == "0" {
+        return Some(0);
+    }
+    let (v, unit) = number(s)?;
+    match unit {
+        "px" => Some(v / 100),
+        "em" => Some(v * base as i32 / 100),
+        "rem" => Some(v * 16 / 100),
+        "pt" => Some(v * 4 / 300),
+        "%" if base > 0 => None,
+        _ => None,
+    }
+}
+
+fn font_size(v: &str, parent: u16) -> Option<u16> {
+    let px = match v {
+        "xx-small" => 10,
+        "x-small" => 11,
+        "small" => 13,
+        "medium" => 16,
+        "large" => 19,
+        "x-large" => 24,
+        "xx-large" => 30,
+        "smaller" => parent as i32 * 5 / 6,
+        "larger" => parent as i32 * 6 / 5,
+        _ => {
+            if let Some(p) = v.strip_suffix('%') {
+                let (n, _) = number(p)?;
+                parent as i32 * n / 10000
+            } else {
+                length(v, parent)?
+            }
+        }
+    };
+    Some(px.clamp(8, 64) as u16)
+}
+
+fn named(n: &str) -> Option<u32> {
+    Some(match n {
+        "black" => 0x000000,
+        "white" => 0xffffff,
+        "red" => 0xff0000,
+        "green" => 0x008000,
+        "blue" => 0x0000ff,
+        "yellow" => 0xffff00,
+        "gray" | "grey" => 0x808080,
+        "silver" => 0xc0c0c0,
+        "maroon" => 0x800000,
+        "purple" => 0x800080,
+        "fuchsia" | "magenta" => 0xff00ff,
+        "lime" => 0x00ff00,
+        "olive" => 0x808000,
+        "navy" => 0x000080,
+        "teal" => 0x008080,
+        "aqua" | "cyan" => 0x00ffff,
+        "orange" => 0xffa500,
+        "pink" => 0xffc0cb,
+        "brown" => 0xa52a2a,
+        "gold" => 0xffd700,
+        "darkgray" | "darkgrey" => 0xa9a9a9,
+        "lightgray" | "lightgrey" => 0xd3d3d3,
+        "darkblue" => 0x00008b,
+        "darkgreen" => 0x006400,
+        "darkred" => 0x8b0000,
+        "lightblue" => 0xadd8e6,
+        "lightgreen" => 0x90ee90,
+        "whitesmoke" => 0xf5f5f5,
+        "beige" => 0xf5f5dc,
+        "ivory" => 0xfffff0,
+        "crimson" => 0xdc143c,
+        "indigo" => 0x4b0082,
+        "tomato" => 0xff6347,
+        "coral" => 0xff7f50,
+        "salmon" => 0xfa8072,
+        "khaki" => 0xf0e68c,
+        "tan" => 0xd2b48c,
+        "navyblue" => 0x000080,
+        _ => return None,
+    })
+}
+
+pub fn color(v: &str) -> Option<u32> {
+    let v = v.trim().to_ascii_lowercase();
+    if let Some(h) = v.strip_prefix('#') {
+        let d = |c: char| c.to_digit(16);
+        let cs: Vec<u32> = h.chars().map(d).collect::<Option<Vec<_>>>()?;
+        return match cs.len() {
+            3 | 4 => Some((cs[0] * 17) << 16 | (cs[1] * 17) << 8 | cs[2] * 17),
+            6 | 8 => Some(cs[0] << 20 | cs[1] << 16 | cs[2] << 12 | cs[3] << 8 | cs[4] << 4 | cs[5]),
+            _ => None,
+        };
+    }
+    if let Some(args) = v.strip_prefix("rgb").and_then(|r| r.trim_start_matches('a').strip_prefix('(')).and_then(|r| r.strip_suffix(')')) {
+        let nums: Vec<i32> = args.split([',', ' ', '/']).filter(|p| !p.is_empty()).take(3).map(|p| match p.strip_suffix('%') {
+            Some(n) => number(n).map(|x| x.0 * 255 / 10000),
+            None => number(p).map(|x| x.0 / 100),
+        }).collect::<Option<Vec<_>>>()?;
+        if nums.len() < 3 {
+            return None;
+        }
+        let c = |i: usize| nums[i].clamp(0, 255) as u32;
+        return Some(c(0) << 16 | c(1) << 8 | c(2));
+    }
+    named(&v)
+}
+
+fn first_color(v: &str) -> Option<u32> {
+    let mut depth = 0;
+    let mut start = 0;
+    let b = v.as_bytes();
+    for i in 0..=b.len() {
+        let at_end = i == b.len();
+        if !at_end {
+            match b[i] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+        }
+        if at_end || (b[i] == b' ' && depth == 0) {
+            if let Some(c) = color(&v[start..i]) {
+                return Some(c);
+            }
+            start = i + 1;
+        }
+    }
+    None
+}
+
+fn margin_values(v: &str, base: u16) -> Vec<Option<i32>> {
+    v.split_whitespace().take(4).map(|p| if p == "auto" { None } else { length(p, base) }).collect()
+}
+
+fn apply(st: &mut Style, k: &str, v: &str, base: u16) {
+    let v = v.trim();
+    let lower = v.to_ascii_lowercase();
+    match k {
+        "color" => {
+            if let Some(c) = color(&lower) {
+                st.color = Some(c);
+            }
+        }
+        "background" | "background-color" => {
+            st.bg = first_color(&lower);
+        }
+        "font-size" => {
+            if let Some(s) = font_size(&lower, base) {
+                st.size = Some(s);
+            }
+        }
+        "font-weight" => {
+            st.bold = match lower.as_str() {
+                "bold" | "bolder" | "600" | "700" | "800" | "900" => Some(true),
+                "normal" | "lighter" | "100" | "200" | "300" | "400" | "500" => Some(false),
+                _ => st.bold,
+            };
+        }
+        "text-align" => {
+            st.align = match lower.as_str() {
+                "center" => Some(Align::Center),
+                "right" | "end" => Some(Align::Right),
+                "left" | "start" => Some(Align::Left),
+                _ => st.align,
+            };
+        }
+        "display" => st.hidden = lower == "none",
+        "visibility" => {
+            if lower == "hidden" {
+                st.hidden = true;
+            }
+        }
+        "margin-top" => st.mt = length(&lower, base).map(|x| x.clamp(0, 200) as i16),
+        "margin-bottom" => st.mb = length(&lower, base).map(|x| x.clamp(0, 200) as i16),
+        "margin-left" | "padding-left" => st.ml = length(&lower, base).map(|x| x.clamp(0, 300) as i16),
+        "margin" => {
+            let m = margin_values(&lower, base);
+            let get = |i: usize| m.get(i).copied().flatten().map(|x| x.clamp(0, 200) as i16);
+            match m.len() {
+                1 => {
+                    st.mt = get(0);
+                    st.mb = get(0);
+                }
+                2 | 3 => {
+                    st.mt = get(0);
+                    st.mb = if m.len() == 3 { get(2) } else { get(0) };
+                }
+                4 => {
+                    st.mt = get(0);
+                    st.mb = get(2);
+                    st.ml = get(3);
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn luminance(c: u32) -> i32 {
+    let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
+    ((r * 299 + g * 587 + b * 114) / 1000) as i32
+}
+
+pub fn readable(fg: u32, bg: u32) -> bool {
+    (luminance(fg) - luminance(bg)).abs() >= 90
+}

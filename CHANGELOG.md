@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.17.0] - 2026-12-21
+More than one CPU core.
+
+### Added
+- ACPI MADT parsing (the table list comes from the Multiboot2 ACPI tag, or a scan of the BIOS area), local APIC
+  setup on the boot processor with the legacy PIC interrupts kept working, and INIT/SIPI startup of every other
+  enabled core through a real-mode trampoline at 0x8000 that walks 16-bit, 32-bit and long mode.
+- A job runner (`arch::smp::run`) that runs a function on N cores and collects the results.
+- The kernel heap is now protected by an interrupt-safe spinlock, so other cores can allocate.
+- Terminal: `cpus` lists the cores, `smptest` counts primes on one core and then on all of them and prints the
+  speedup (about x3.8 on 4 cores in QEMU). `cpu` and Settings show the core count; the boot splash mentions it.
+
+### Known issues
+- Only the boot processor runs the desktop, the drivers, interrupts and user programs. The other cores only run
+  jobs handed to them with `smp::run`: the rest of the kernel is not thread-safe, so a per-core scheduler for user
+  processes (which needs per-CPU TSS and kernel stacks, a local APIC timer and locking in the kernel) is still to do.
+- No x2APIC, no IOAPIC (the PIC is still used), no CPU hot-plug, at most 16 cores. Tested in QEMU only.
+
 ## [0.16.0] - 2026-12-21
 Sound.
 

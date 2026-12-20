@@ -13,13 +13,15 @@ pub struct BootInfo {
     pub fb: Option<Framebuffer>,
     pub ram_bytes: u64,
     pub bootloader: [u8; 32],
+    pub rsdt: u64,
+    pub xsdt: u64,
 }
 
 fn rd32(p: usize) -> u32 { unsafe { (p as *const u32).read_unaligned() } }
 fn rd64(p: usize) -> u64 { unsafe { (p as *const u64).read_unaligned() } }
 
 pub fn parse(mbi: usize) -> BootInfo {
-    let mut info = BootInfo { fb: None, ram_bytes: 0, bootloader: [0; 32] };
+    let mut info = BootInfo { fb: None, ram_bytes: 0, bootloader: [0; 32], rsdt: 0, xsdt: 0 };
     let total = rd32(mbi) as usize;
     let mut p = mbi + 8;
     while p < mbi + total {
@@ -31,6 +33,14 @@ pub fn parse(mbi: usize) -> BootInfo {
                 let n = (size - 8).min(31);
                 for i in 0..n {
                     info.bootloader[i] = unsafe { *((p + 8 + i) as *const u8) };
+                }
+            }
+            14 | 15 => {
+                if size >= 8 + 20 {
+                    info.rsdt = rd32(p + 8 + 16) as u64;
+                    if size >= 8 + 36 && unsafe { *((p + 8 + 15) as *const u8) } >= 2 {
+                        info.xsdt = rd64(p + 8 + 24);
+                    }
                 }
             }
             6 => {

@@ -1,0 +1,106 @@
+use gfx::{self, Canvas};
+use kernel::drivers::keyboard::KeyEvent;
+use wm::app::{Action, App, MouseEv, MouseKind};
+use wm::{col, widgets};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+const PAD: i32 = 24;
+
+pub struct Settings {
+    rows: Vec<(String, String)>,
+    mx: i32,
+    my: i32,
+    seg_w: i32,
+    last: u64,
+}
+
+fn collect() -> Vec<(String, String)> {
+    let fb = &gfx::screen().fb;
+    let mut r = Vec::new();
+    r.push((String::from("Hostname"), String::from("zos")));
+    r.push((String::from("Version"), format!("zOS {}", kernel::VERSION)));
+    r.push((String::from("Display"), format!("{} x {}", fb.width, fb.height)));
+    r.push((String::from("Memory"), format!("{} MiB", kernel::mem::ram_bytes() / (1024 * 1024))));
+    let cpu = kernel::arch::cpu_info();
+    r.push((String::from("Processor"), String::from(cpu.brand_str().trim())));
+    if net::present() {
+        let m = net::net().mac;
+        r.push((String::from("Link"), String::from(if net::link_up() { "up" } else { "down" })));
+        r.push((String::from("MAC"), format!("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5])));
+        match net::config() {
+            Some(c) => r.push((String::from("Address"), format!("{}/{}", c.ip, c.prefix))),
+            None => r.push((String::from("Address"), String::from("waiting for DHCP"))),
+        }
+    } else {
+        r.push((String::from("Network"), String::from("no adapter found")));
+    }
+    r
+}
+
+impl Settings {
+    pub fn new() -> Settings {
+        Settings { rows: collect(), mx: -1, my: -1, seg_w: 480, last: 0 }
+    }
+    fn seg(c_w: i32) -> [(i32, i32, i32, i32); 2] {
+        let w = (c_w - PAD * 2 - 8) / 2;
+        [(PAD, 74, w, 36), (PAD + w + 8, 74, w, 36)]
+    }
+}
+
+impl App for Settings {
+    fn title(&self) -> String {
+        String::from("Settings")
+    }
+    fn min_size(&self) -> (i32, i32) {
+        (380, 400)
+    }
+    fn tick(&mut self, now_ms: u64) -> bool {
+        if now_ms.saturating_sub(self.last) >= 2000 {
+            self.last = now_ms;
+            self.rows = collect();
+            return true;
+        }
+        false
+    }
+    fn key(&mut self, _e: KeyEvent) {}
+    fn mouse(&mut self, e: MouseEv) {
+        self.mx = e.x;
+        self.my = e.y;
+        if let MouseKind::Down(1) = e.kind {
+            let w = self.seg_w;
+            let s = Self::seg(w);
+            if widgets::hit(e.x, e.y, s[0].0, s[0].1, s[0].2, s[0].3) {
+                wm::request(Action::SetDark(true));
+            } else if widgets::hit(e.x, e.y, s[1].0, s[1].1, s[1].2, s[1].3) {
+                wm::request(Action::SetDark(false));
+            }
+        }
+    }
+    fn draw(&mut self, c: &Canvas, _focused: bool) {
+        self.seg_w = c.w;
+        c.fill(col::win());
+        c.text_sz(PAD, 18, "Appearance", col::fg(), 18, true);
+        c.text_small(PAD, 50, "THEME", col::faint());
+        let s = Self::seg(c.w);
+        let dark = wm::dark();
+        for (i, label) in ["Dark", "Light"].iter().enumerate() {
+            let (x, y, w, h) = s[i];
+            let on = (i == 0) == dark;
+            let hov = widgets::hit(self.mx, self.my, x, y, w, h);
+            widgets::button(c, x, y, w, h, label, hov, on);
+        }
+        c.hspan(PAD, 128, c.w - PAD * 2, col::fg(), 24);
+        c.text_sz(PAD, 142, "System", col::fg(), 18, true);
+        for (i, (k, v)) in self.rows.iter().enumerate() {
+            let y = 180 + i as i32 * 28;
+            c.text(PAD, y, k, col::dim());
+            let mut v = v.clone();
+            while gfx::text_width(&v) > c.w - PAD * 2 - 110 && v.len() > 4 {
+                v.pop();
+            }
+            c.text(PAD + 110, y, &v, col::fg());
+        }
+    }
+}

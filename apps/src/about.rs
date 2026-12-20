@@ -30,7 +30,7 @@ impl App for About {
         c.hspan(cx - 60, 214, 120, col::fg(), 36);
         let fb = &gfx::screen().fb;
         let lines = [
-            String::from("A hobby operating system written in Rust."),
+            String::from("A from-scratch operating system in Rust."),
             alloc::format!("{}x{} display, {} MiB RAM", fb.width, fb.height, kernel::mem::ram_bytes() / (1024 * 1024)),
             String::from("Fonts: Liberation (SIL OFL)"),
         ];

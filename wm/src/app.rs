@@ -13,11 +13,28 @@ pub enum AppKind {
     Paint,
     About,
     Browser,
+    Calculator,
+    Settings,
+    Clock,
+    Viewer,
 }
 
 impl AppKind {
-    pub fn all() -> [AppKind; 8] {
-        [AppKind::Browser, AppKind::Terminal, AppKind::Files, AppKind::Notes, AppKind::Monitor, AppKind::Snake, AppKind::Paint, AppKind::About]
+    pub fn all() -> [AppKind; 12] {
+        [
+            AppKind::Browser,
+            AppKind::Terminal,
+            AppKind::Files,
+            AppKind::Notes,
+            AppKind::Viewer,
+            AppKind::Calculator,
+            AppKind::Clock,
+            AppKind::Monitor,
+            AppKind::Settings,
+            AppKind::Snake,
+            AppKind::Paint,
+            AppKind::About,
+        ]
     }
     pub fn blurb(self) -> &'static str {
         match self {
@@ -29,6 +46,10 @@ impl AppKind {
             AppKind::Paint => "Draw something",
             AppKind::About => "About this system",
             AppKind::Browser => "Browse the web",
+            AppKind::Calculator => "Do some math",
+            AppKind::Settings => "Theme and system info",
+            AppKind::Clock => "Time and calendar",
+            AppKind::Viewer => "Read large files",
         }
     }
     pub fn icon(self) -> Icon {
@@ -41,6 +62,10 @@ impl AppKind {
             AppKind::Paint => Icon::Paint,
             AppKind::About => Icon::About,
             AppKind::Browser => Icon::Browser,
+            AppKind::Calculator => Icon::Calculator,
+            AppKind::Settings => Icon::Settings,
+            AppKind::Clock => Icon::Clock,
+            AppKind::Viewer => Icon::Viewer,
         }
     }
     pub fn color(self) -> u32 {
@@ -57,7 +82,7 @@ impl AppKind {
             AppKind::Snake => if d { rgb(130, 226, 100) } else { rgb(60, 164, 44) },
             AppKind::Paint => if d { rgb(210, 130, 255) } else { rgb(150, 64, 220) },
             AppKind::About => if d { rgb(255, 120, 150) } else { rgb(226, 50, 100) },
-            AppKind::Browser => if d { rgb(80, 160, 255) } else { rgb(10, 105, 230) },
+            AppKind::Browser | AppKind::Calculator | AppKind::Settings | AppKind::Clock | AppKind::Viewer => if d { rgb(80, 160, 255) } else { rgb(10, 105, 230) },
         }
     }
     pub fn label(self) -> &'static str {
@@ -70,6 +95,10 @@ impl AppKind {
             AppKind::Paint => "Paint",
             AppKind::About => "About zOS",
             AppKind::Browser => "Browser",
+            AppKind::Calculator => "Calculator",
+            AppKind::Settings => "Settings",
+            AppKind::Clock => "Clock",
+            AppKind::Viewer => "Viewer",
         }
     }
     pub fn default_size(self) -> (i32, i32) {
@@ -82,6 +111,10 @@ impl AppKind {
             AppKind::Paint => (720, 500),
             AppKind::About => (440, 360),
             AppKind::Browser => (960, 660),
+            AppKind::Calculator => (300, 440),
+            AppKind::Settings => (460, 420),
+            AppKind::Clock => (360, 580),
+            AppKind::Viewer => (680, 460),
         }
     }
 }

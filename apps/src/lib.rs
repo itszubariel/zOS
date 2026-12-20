@@ -4,14 +4,18 @@
 extern crate alloc;
 
 pub mod about;
+pub mod calculator;
+pub mod clock;
 pub mod files;
 pub mod monitor;
 mod netcmds;
 pub mod notes;
 pub mod paint;
+pub mod settings;
 pub mod shell;
 pub mod snake;
 pub mod terminal;
+pub mod viewer;
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -26,6 +30,10 @@ pub fn create(kind: AppKind, arg: Option<String>) -> Option<Box<dyn App>> {
         AppKind::Snake => Box::new(snake::Snake::new()),
         AppKind::Paint => Box::new(paint::Paint::new()),
         AppKind::About => Box::new(about::About::new()),
+        AppKind::Calculator => Box::new(calculator::Calculator::new()),
+        AppKind::Settings => Box::new(settings::Settings::new()),
+        AppKind::Clock => Box::new(clock::Clock::new()),
+        AppKind::Viewer => Box::new(viewer::Viewer::new(arg)),
         _ => return None,
     })
 }

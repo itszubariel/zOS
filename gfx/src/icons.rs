@@ -10,6 +10,10 @@ pub enum Icon {
     Paint,
     About,
     Browser,
+    Calculator,
+    Settings,
+    Clock,
+    Viewer,
     Moon,
     Sun,
     Power,
@@ -71,6 +75,38 @@ pub fn draw(c: &Canvas, icon: Icon, x: i32, y: i32, s: i32, fg: u32, bg: u32) {
             outline(c, x + f(10), y + f(10), f(80), f(80), f(40), t, fg, bg);
             outline(c, x + f(34), y + f(10), f(32), f(80), f(16), t, fg, bg);
             c.thick_line(x + f(10), y + f(50), x + f(90), y + f(50), t.max(1), fg);
+        }
+        Icon::Calculator => {
+            outline(c, x + f(18), y + f(8), f(64), f(84), f(10), t, fg, bg);
+            c.fill_round(x + f(26), y + f(18), f(48), f(16), f(4), fg, 255);
+            for r in 0..3 {
+                for k in 0..3 {
+                    c.fill_round(x + f(27 + k * 16), y + f(44 + r * 15), f(10), f(9), f(2), fg, 255);
+                }
+            }
+        }
+        Icon::Settings => {
+            for (dx, dy) in [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)] {
+                let diag = dx != 0 && dy != 0;
+                let (r0, r1) = if diag { (26, 36) } else { (30, 42) };
+                c.thick_line(x + f(50 + dx * r0), y + f(50 + dy * r0), x + f(50 + dx * r1), y + f(50 + dy * r1), (s / 9).max(2), fg);
+            }
+            c.circle(x + f(50), y + f(50), f(30), fg, 255);
+            c.circle(x + f(50), y + f(50), f(13), bg, 255);
+        }
+        Icon::Clock => {
+            outline(c, x + f(10), y + f(10), f(80), f(80), f(40), t.max(2), fg, bg);
+            c.thick_line(x + f(50), y + f(50), x + f(50), y + f(26), t.max(1), fg);
+            c.thick_line(x + f(50), y + f(50), x + f(66), y + f(58), t.max(1), fg);
+        }
+        Icon::Viewer => {
+            outline(c, x + f(16), y + f(8), f(56), f(76), f(9), t, fg, bg);
+            for i in 0..3 {
+                c.fill_rect(x + f(27), y + f(24 + i * 14), f(34), t.max(1), fg);
+            }
+            c.circle(x + f(68), y + f(70), f(15), fg, 255);
+            c.circle(x + f(68), y + f(70), f(9), bg, 255);
+            c.thick_line(x + f(78), y + f(80), x + f(90), y + f(92), t.max(2), fg);
         }
         Icon::Moon => {
             c.circle(x + f(46), y + f(50), f(34), fg, 255);

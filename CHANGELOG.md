@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0] - 2026-12-20
+Four small apps.
+
+### Added
+- Four small apps: Calculator (decimals, brackets, keyboard and buttons), Settings (theme switch and system, display
+  and network details), Clock (analog clock plus a month calendar), and Viewer (read-only, line numbers, handles
+  large files; `view <file>`, and Files opens anything over 64 KiB in it). Launcher entries, icons and
+  Ctrl+Alt+C / S / K shortcuts for each.
+
+### Changed
+- The launcher lists twelve apps in a taller panel; About no longer calls zOS a hobby system.
+
 ## [0.8.0] - 2026-12-20
 Browser basics: errors and cancelling no longer leave the browser stuck.
 

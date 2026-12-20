@@ -18,6 +18,7 @@ const toneClass: Record<Tone, string> = {
 export function SimTerminal({
   fs,
   data,
+  installed,
   active,
   os,
   setOs,
@@ -26,6 +27,7 @@ export function SimTerminal({
 }: {
   fs: SimFs;
   data: SimData;
+  installed: Map<string, string>;
   active: boolean;
   os: "dark" | "light";
   setOs: (t: "dark" | "light") => void;
@@ -71,6 +73,7 @@ export function SimTerminal({
         setCwdState(p);
       },
       data,
+      installed,
       clear: () => setLines([]),
       open,
       closeSelf: close,
@@ -83,7 +86,7 @@ export function SimTerminal({
       history: () => history.current,
       uptime: () => Math.floor((Date.now() - started) / 1000),
     }),
-    [push, fs, data, open, close, setOs, started],
+    [push, fs, data, installed, open, close, setOs, started],
   );
 
   const run = useCallback(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Logo } from "../Logo";
 import { Snake } from "./Snake";
 import { SimTerminal } from "./SimTerminal";
@@ -53,6 +53,7 @@ export function MiniDesktop({ data }: { data: SimData }) {
     return f;
   });
   const zTop = useRef(3);
+  const installed = useMemo(() => new Map<string, string>(), []);
 
   useEffect(() => {
     const el = box.current;
@@ -165,6 +166,7 @@ export function MiniDesktop({ data }: { data: SimData }) {
                     <SimTerminal
                       fs={fs}
                       data={data}
+                      installed={installed}
                       active={focused && visible}
                       os={os}
                       setOs={setOs}
@@ -218,7 +220,7 @@ export function MiniDesktop({ data }: { data: SimData }) {
       <p className="mt-4 text-[13px] text-muted">
         A simulation in your browser, using the real command output. Drag windows by their title bars, edit the Notes file and{" "}
         <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg">cat</code> it in the terminal, try{" "}
-        <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg">smptest</code>, or open Snake from the panel.
+        <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg">pkg install mandel</code>, or open Snake from the panel.
       </p>
     </div>
   );

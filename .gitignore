@@ -7,3 +7,4 @@ target/
 *.t
 !gfx/src/font.bin
 zos.img
+smoke/

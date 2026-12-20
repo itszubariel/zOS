@@ -31,6 +31,9 @@ fn collect() -> Vec<(String, String)> {
     } else {
         r.push((String::from("USB"), String::from("no controller found")));
     }
+    let disks = kernel::drivers::block::disks().len();
+    let vols = kernel::fs::mount::mounts().len();
+    r.push((String::from("Storage"), if disks == 0 { String::from("no SATA or NVMe disks") } else { format!("{} disk{}, {} volume{} mounted under /mnt", disks, if disks == 1 { "" } else { "s" }, vols, if vols == 1 { "" } else { "s" }) }));
     if net::present() {
         let m = net::net().mac;
         r.push((String::from("Link"), String::from(if net::link_up() { "up" } else { "down" })));

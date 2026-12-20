@@ -1,0 +1,53 @@
+# Getting started
+
+## Prerequisites
+Rust (`rustup target add x86_64-unknown-none`), NASM, QEMU, binutils (`ld`), GRUB + xorriso.
+
+```bash
+# Arch
+sudo pacman -S nasm qemu-full grub xorriso
+# Debian/Ubuntu
+sudo apt install nasm qemu-system-x86 grub-pc-bin xorriso
+```
+macOS/Windows: use a Linux VM or WSL2.
+
+## Build and run
+```bash
+./build.sh all     # build, make the ISO, boot in QEMU
+./build.sh build   # just build zos.iso (and create the zos.img disk on first run)
+./build.sh run     # boot the last build
+```
+`zos.img` is the persistent disk. Delete it to reset the filesystem.
+
+## Testing
+```bash
+./build.sh build && tools/smoke.sh   # boot headless in QEMU, screenshot it, fail if the screen is blank
+```
+CI runs the same two commands on every pull request and keeps the ISO and the screenshot as a build artifact.
+
+## Using it
+| Action | How |
+| --- | --- |
+| Move / resize a window | Drag the title bar / bottom-right corner |
+| Maximize | Double-click the title bar or the green button |
+| Switch windows | Alt+Tab, or click the panel task list |
+| Close window | Red button or Alt+F4 |
+| New terminal | Ctrl+Alt+T or `open terminal` |
+| Calculator / Settings / Clock | Ctrl+Alt+C / Ctrl+Alt+S / Ctrl+Alt+K |
+| Change theme | Panel tray icon, the launcher, or `theme dark|light` |
+| Save in Notes | Ctrl+S |
+
+Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > file`, `edit file`, `view file`,
+`calc (2+3)*7`, `zfetch`, `theme light`, `sync`, `panic` (see the panic screen).
+
+## Networking
+
+zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `nslookup`, `curl <url>`.
+HTTPS uses TLS 1.3 and checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Servers that only speak TLS 1.2 still fail the handshake, and certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
+
+`browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images, and applies a small subset of CSS from `<style>` blocks and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins and `display: none`. There is no JavaScript, no external stylesheets, no tables or flexbox layout, so most modern sites still look wrong or empty.
+
+### The website
+
+The website at [zosrs.com](https://zosrs.com) lives in `site/` (Next.js, see `CONTRIBUTING.md`). It serves the landing page, the docs and the download page.
+

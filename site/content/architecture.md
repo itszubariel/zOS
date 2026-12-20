@@ -1,0 +1,87 @@
+# zOS architecture
+
+zOS builds as a Cargo workspace. Everything is `no_std`; the root crate `zos` is a static library that GRUB's
+Multiboot2 stub (`boot/boot.s`) links against and jumps into (`kernel_main`).
+
+## Crates
+
+```
+zos (src/)  entry point, boot splash, panic screen, hook wiring
+ |- browser    HTML parser, CSS subset, PNG/JPEG decode, page layout, the Browser app
+ |- apps       Terminal, Files, Notes, Monitor, Snake, Paint, About + the shell
+ |   '- wm      desktop, window manager, launcher, widgets, the App trait
+ |       '- gfx canvas, shapes, fonts, icons
+ |- net        e1000, smoltcp (DHCP/DNS/TCP), HTTP, TLS
+ '- kernel      arch, drivers, mem, fs, util
+```
+
+A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `net` depend on `kernel`;
+`wm` on `gfx`; `apps` and `browser` on `wm` (and `net`); the root crate on all of them.
+
+## Hooks (how cycles are avoided)
+
+| Hook | Set by | Used by | Why |
+| --- | --- | --- | --- |
+| `kernel::arch::idt::set_exception_hook` | `zos` (panic screen) | CPU exception handler | `kernel` cannot draw, `gfx` sits above it |
+| `wm::set_app_factory` | `zos` | `Desktop` when it opens a window | `wm` must not know about concrete apps |
+| `wm::set_poll_hook` | `zos` (`net::poll`) | `Desktop::run`, once per frame | `wm` must not depend on `net` |
+
+## Boot flow
+1. `boot/boot.s`: Multiboot2 header, 4 GiB identity map with 2 MiB pages, long mode, 1 MiB stack, call `kernel_main(mbi)`.
+2. `zos::kernel_main`: heap, Multiboot2 parse, GDT/IDT, framebuffer + fonts, window-manager init and hooks.
+3. Splash steps: PIC/PIT/mouse, network adapter (`net::init`, DHCP), filesystem (restored from the ATA disk).
+4. `Desktop::new()`, two startup windows, then `Desktop::run()` forever.
+
+## Adding things
+- **An app:** write a type that implements `wm::app::App` in `apps/src/`, add a variant to `wm::app::AppKind`
+  (label, icon, default size), and add it to `apps::create`. Add a shell alias in `apps/src/shell.rs` if wanted.
+- **A driver:** put it in `kernel/src/drivers/` (or `net/` for network devices) and initialise it in `kernel_main`.
+
+## Storage
+`kernel/src/drivers/ahci.rs` and `nvme.rs` are polled, one-command-at-a-time drivers (AHCI: SATA disks on the first controller found; NVMe: namespace 1 of the first controller, 512-byte sectors) that read and write through a bounce buffer, and `drivers/block.rs` names the disks (`sda`, `nvme0n1`) and offers `read`/`write` by LBA. `fs/mount.rs` reads MBR and GPT partition tables (or a bare FAT32 disk), and `fs/fat32.rs` implements FAT32 with long file names: listing, reading, creating, overwriting, deleting (recursively), renaming and moving, with every change written straight through to the disk. `Fs` in `fs/mod.rs` routes any path under `/mnt/<volume>/` to the volume and keeps everything else in the RAM filesystem; reads from a volume are cached until the next change. The legacy ATA disk that stores the RAM filesystem image is unchanged and is not mounted.
+
+## USB
+`kernel/src/drivers/usb/xhci.rs` is a polled xHCI host controller driver: it resets the controller, sets up the command and event rings, enumerates root ports (and hubs, recursively, with route strings and transaction-translator info), reads descriptors, and for every HID boot keyboard or mouse it configures an interrupt endpoint and keeps one transfer queued. `usb/hid.rs` turns boot-protocol reports into PS/2 scancodes (so the existing keyboard layer handles modifiers, Caps Lock and the Super key) and mouse events, and adds key repeat. The window manager's per-frame poll hook calls `usb::poll()`, which handles transfer events and hot-plug port changes; there are no interrupts, so there is no MSI setup. Not supported: USB mass storage, absolute-position tablets, report-descriptor parsing (boot protocol only), and devices behind more than four hubs.
+- **A shell command:** add it to `COMMANDS` and the `match` in `apps/src/shell.rs`.
+
+## User mode
+`kernel/src/proc/` runs ELF programs in ring 3. `vm.rs` builds a page-table tree per process: the PML4 and PDPT are copies of the kernel's identity map (supervisor-only, so user code cannot touch it), except that the 0x40000000-0x7fffffff gigabyte is replaced by a private page directory of 4 KiB user pages, allocated from the kernel heap and freed when the process ends. `elf.rs` maps `PT_LOAD` segments there; the stack sits at the top (64 KiB, with `argc`/`argv` laid out for `_start`) and `brk` grows the heap above the image. `mod.rs` keeps the process table and a cooperative-with-preemption scheduler: the desktop loop's poll hook calls `schedule()`, which switches (`ctx_switch`) onto each runnable process's own kernel stack for one slice; the PIT interrupt of a process in ring 3 switches straight back, and blocking calls (`sleep`, `read` on an empty stdin) do the same. `syscall.rs` implements the `int 0x80` interface (number in `rax`, arguments in `rdi`, `rsi`, `rdx`, `r10`) and validates every user pointer by walking the process's own page tables; an exception in ring 3 kills only that process. The `user/` crate is a separate Cargo project (own target dir and linker script, base 0x40000000) that `build.sh` builds before the kernel; the kernel embeds the binaries and installs them in `/bin` at boot. Not done: fork/exec, pipes, signals, NX, SMEP/SMAP, running the existing GUI apps as programs.
+
+## Network cards and IPv6
+`net/src/nic.rs` wraps the three drivers (`e1000.rs`, `rtl8139.rs`, `virtio.rs`) in one `Nic` enum that implements smoltcp's `Device`, so the rest of the stack does not care which card it got; the first card found wins (e1000, then virtio-net, then RTL8139). The RTL8139 and virtio-net drivers are polled, copy every frame, and allocate their rings and buffers from the (identity-mapped) heap. IPv6 is handled in `net/src/lib.rs`: the interface gets a link-local address from the MAC, a raw ICMPv6 socket sends router solicitations and receives router advertisements, and a /64 prefix with the autonomous flag becomes a global address plus a default route through the router. `resolve` returns an `IpAddress` (A first, then AAAA), and `Tcp::connect` and `ping` take either family.
+
+## Sound
+`kernel/src/drivers/ac97.rs` drives an Intel AC'97 controller (mixer on BAR0, bus master on BAR1): it releases the codec from cold reset, sets the volume registers and plays through the PCM-out channel's buffer descriptor list, 32 entries of 8192 samples each. `poll()` (called from the window manager's poll hook) tracks the current buffer index, refills buffers the hardware has finished with from a queue of 48 kHz stereo samples, advances the last-valid index, and restarts the channel if it ran dry. `drivers/audio.rs` sits on top: integer sine synthesis, tone and chime helpers, and a WAV decoder with linear-interpolation resampling. There are no interrupts and no HD Audio support.
+
+## Multiple cores
+`arch/acpi.rs` finds the MADT (from the Multiboot2 ACPI tag, falling back to a BIOS-area scan for the RSDP) and lists the enabled local APICs. `arch/apic.rs` turns on the boot processor's local APIC with LINT0 as ExtINT, so the legacy PIC keeps delivering IRQs, and sends INIT and SIPI IPIs. `arch/smp.rs` copies a trampoline (16-bit real mode, then 32-bit protected mode with a temporary GDT, then long mode with the boot page tables) to 0x8000 and starts the cores one at a time, each with its own 64 KiB stack; an application processor loads the kernel GDT and IDT, enables its APIC and then spins on a generation counter, running whatever job the boot core posts and reporting a result. Interrupts stay disabled on the extra cores. The heap lock is what makes allocation from several cores safe; nothing else in the kernel is, which is why the extra cores only run self-contained jobs.
+
+## The website
+`site/` is the website: a Next.js app (App Router, Tailwind, static pages) deployed on Vercel. `proxy.ts` maps
+`wiki.` and `dl.` onto the docs and download pages. `scripts/sync-content.mjs` copies the docs and the screenshots
+from the repository and counts lines of Rust for the front page, so the site always matches the code.
+
+## Building
+`./build.sh build` first builds the user programs (`user/`), then runs `cargo build --release --target x86_64-unknown-none`, links `libzos.a` with the boot stub
+using `linker.ld`, and makes a GRUB ISO. `.cargo/config.toml` holds the target, the linker script and the
+software-crypto cfg flags (the target has no SSE).
+
+## TLS and certificates
+`net/src/http.rs` opens TLS 1.3 connections with `embedded-tls` (AES-128-GCM, P-256 key exchange). The library's own
+verifier checks one fixed CA and never looks at the CA flag of intermediates, so it is not used. `net/src/verify.rs`
+is zOS's own `TlsVerifier`: it builds a path from the server's leaf through the intermediates it sent to a root in
+`net/src/roots.bin`, and checks on the way that every issuer is a CA allowed to sign (basic constraints, path length,
+key usage), the dates, the server-auth usage, and that the leaf's subject alternative names match the host (wildcards
+only for one leading label, IP addresses against IP entries). Signatures: RSA PKCS#1 v1.5, ECDSA P-256 and P-384 for
+certificates; ECDSA and RSA-PSS for the handshake. Not implemented: name constraints, revocation (CRL/OCSP),
+fetching missing intermediates, RSA-PSS certificate signatures, TLS 1.2.
+`embedded-tls` lives in `vendor/` with a one-line patch that makes the certificate types nameable (see `PATCHES.md`).
+`roots.bin` is regenerated from a PEM bundle with `tools/gen_roots.rs`.
+
+## Tools
+`tools/gen_roots.rs` turns a PEM CA bundle into `net/src/roots.bin`:
+`rustc -O tools/gen_roots.rs -o /tmp/gen_roots && /tmp/gen_roots /etc/ssl/certs/ca-certificates.crt net/src/roots.bin`.
+The checked-in file came from Arch's `ca-certificates-mozilla` 3.135 (113 roots).
+`tools/gen_font.rs` rebuilds `gfx/src/font.bin`, the 8x16 bitmap font the panic screen draws with (it must work
+without the heap, so it avoids `fontdue`). Compile and run it with the host toolchain:
+`rustc -O tools/gen_font.rs -o /tmp/gen_font && /tmp/gen_font [font.psfu.gz] [output]`. It needs `gzip` on the PATH.

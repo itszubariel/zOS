@@ -56,6 +56,11 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 ## Multiple cores
 `arch/acpi.rs` finds the MADT (from the Multiboot2 ACPI tag, falling back to a BIOS-area scan for the RSDP) and lists the enabled local APICs. `arch/apic.rs` turns on the boot processor's local APIC with LINT0 as ExtINT, so the legacy PIC keeps delivering IRQs, and sends INIT and SIPI IPIs. `arch/smp.rs` copies a trampoline (16-bit real mode, then 32-bit protected mode with a temporary GDT, then long mode with the boot page tables) to 0x8000 and starts the cores one at a time, each with its own 64 KiB stack; an application processor loads the kernel GDT and IDT, enables its APIC and then spins on a generation counter, running whatever job the boot core posts and reporting a result. Interrupts stay disabled on the extra cores. The heap lock is what makes allocation from several cores safe; nothing else in the kernel is, which is why the extra cores only run self-contained jobs.
 
+## The website
+`site/` is the website: a Next.js app (App Router, Tailwind, static pages) deployed on Vercel. `proxy.ts` maps
+`wiki.` and `dl.` onto the docs and download pages. `scripts/sync-content.mjs` copies the docs and the screenshots
+from the repository and counts lines of Rust for the front page, so the site always matches the code.
+
 ## Building
 `./build.sh build` first builds the user programs (`user/`), then runs `cargo build --release --target x86_64-unknown-none`, links `libzos.a` with the boot stub
 using `linker.ld`, and makes a GRUB ISO. `.cargo/config.toml` holds the target, the linker script and the

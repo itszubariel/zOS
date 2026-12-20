@@ -33,6 +33,19 @@ For a change that touches hardware or a feature, also boot it in QEMU with the m
 
 The build must have no new compiler errors, and the smoke test must pass.
 
+## The website
+The website is in `site/` (Node 20 or newer):
+
+```bash
+cd site
+npm install
+npm run dev     # http://localhost:3000, with wiki.localhost:3000 and dl.localhost:3000 for the subdomains
+npm run build   # production build, type-checks and lints the pages
+```
+
+`npm run dev` and `npm run build` first copy the docs and screenshots from the repository into `site/` (`npm run sync`),
+so edit `docs/` and the README, not `site/content/`. The design rules are in `site/DESIGN.md`.
+
 ## Commits and pull requests
 - One logical change per commit, one file per commit where that is natural. A file that holds several separate changes
   can be split into several commits at function boundaries; only the tip of a branch has to build.

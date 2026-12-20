@@ -9,6 +9,7 @@ pub mod clock;
 pub mod files;
 pub mod monitor;
 mod netcmds;
+mod pkg;
 pub mod notes;
 pub mod paint;
 pub mod settings;

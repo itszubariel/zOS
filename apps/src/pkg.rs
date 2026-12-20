@@ -176,3 +176,194 @@ fn usage(t: &mut Terminal) {
     }
     t.print_c(&format!("index: {}\n", repo()), R_DIM);
 }
+
+pub fn pkg(t: &mut Terminal, args: &[String]) {
+    let sub = args.first().map(|s| s.as_str()).unwrap_or("help");
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    match sub {
+        "help" | "-h" | "--help" => usage(t),
+        "repo" => match rest.first().map(|s| s.as_str()) {
+            None => t.print(&format!("{}\n", repo())),
+            Some("reset") => {
+                let _ = FS().remove(REPO_FILE);
+                t.print_c(&format!("index reset to {}\n", DEFAULT_REPO), R_GOOD);
+            }
+            Some(u) => {
+                let u = u.trim_end_matches('/');
+                if !(u.starts_with("http://") || u.starts_with("https://")) {
+                    return t.print_c("pkg: the address must start with http:// or https://\n", R_BAD);
+                }
+                ensure_dir("/etc/pkg");
+                let _ = FS().write(REPO_FILE, u.as_bytes());
+                t.print_c(&format!("index is now {}\n", u), R_GOOD);
+            }
+        },
+        "installed" => {
+            let db = load_db();
+            if db.is_empty() {
+                t.print_c("nothing installed with pkg\n", R_DIM);
+            }
+            for e in db {
+                t.print_c(&format!("{:<14}", e.name), R_ACC);
+                t.print(&format!("{:<8} {}\n", e.version, e.dests.join(" ")));
+            }
+        }
+        "remove" | "rm" | "uninstall" => {
+            if rest.is_empty() {
+                return t.print_c("usage: pkg remove <name>...\n", R_BAD);
+            }
+            let mut db = load_db();
+            for name in &rest {
+                match db.iter().position(|e| &e.name == name) {
+                    None => t.print_c(&format!("pkg: {} is not installed\n", name), R_BAD),
+                    Some(i) => {
+                        let e = db.remove(i);
+                        for d in &e.dests {
+                            let _ = FS().remove(d);
+                        }
+                        t.print_c(&format!("removed {} {} ({} files)\n", e.name, e.version, e.dests.len()), R_GOOD);
+                    }
+                }
+            }
+            save_db(&db);
+        }
+        "list" | "ls" | "search" | "info" | "install" | "add" => {
+            if matches!(sub, "install" | "add" | "info") && rest.is_empty() {
+                return t.print_c(&format!("usage: pkg {} <name>...\n", sub), R_BAD);
+            }
+            if sub == "search" && rest.is_empty() {
+                return t.print_c("usage: pkg search <word>\n", R_BAD);
+            }
+            if !net::present() {
+                return t.print_c("pkg: no network adapter found\n", R_BAD);
+            }
+            let sub = sub.to_string();
+            let base = repo();
+            let j = start(t);
+            spawn(async move {
+                run(&j, &sub, &rest, &base).await;
+                finish(&j);
+            });
+        }
+        other => {
+            t.print_c(&format!("pkg: unknown command \"{}\"\n", other), R_BAD);
+            usage(t);
+        }
+    }
+}
+
+async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
+    say(j, R_DIM, format!("... reading {}/index.json", base));
+    let pkgs = match index(base).await {
+        Ok(p) => p,
+        Err(e) => return say(j, R_BAD, format!("pkg: {}", e)),
+    };
+    let db = load_db();
+    let installed = |n: &str| db.iter().find(|e| e.name == n).map(|e| e.version.clone());
+    match sub {
+        "list" | "ls" | "search" => {
+            let q = rest.first().map(|s| s.to_lowercase());
+            let mut shown = 0;
+            for p in &pkgs {
+                if let Some(q) = &q {
+                    if !p.name.to_lowercase().contains(q.as_str()) && !p.desc.to_lowercase().contains(q.as_str()) {
+                        continue;
+                    }
+                }
+                shown += 1;
+                let total: i64 = p.files.iter().map(|f| f.size).sum();
+                let mark = match installed(&p.name) {
+                    Some(v) if v == p.version => "  [installed]",
+                    Some(_) => "  [other version installed]",
+                    None => "",
+                };
+                say(
+                    j,
+                    R_FG,
+                    format!("{:<12} {:<7} {:>10}  {}{}", p.name, p.version, size_text(total), p.desc, mark),
+                );
+            }
+            if shown == 0 {
+                say(j, R_DIM, "no packages match");
+            } else {
+                say(j, R_DIM, format!("{} package(s). Install one with: pkg install <name>", shown));
+            }
+        }
+        "info" => {
+            for name in rest {
+                let Some(p) = pkgs.iter().find(|p| &p.name == name) else {
+                    say(j, R_BAD, format!("pkg: no package called {}", name));
+                    continue;
+                };
+                say(j, R_ACC, format!("{} {}  ({})", p.name, p.version, p.kind));
+                say(j, R_FG, p.desc.clone());
+                for f in &p.files {
+                    say(j, R_DIM, format!("  {}  {}  sha256 {}", f.dest, size_text(f.size), f.sha256));
+                }
+            }
+        }
+        _ => {
+            let mut db = load_db();
+            for name in rest {
+                let Some(p) = pkgs.iter().find(|p| &p.name == name) else {
+                    say(j, R_BAD, format!("pkg: no package called {}", name));
+                    continue;
+                };
+                say(j, R_ACC, format!("installing {} {} ({} file(s))", p.name, p.version, p.files.len()));
+                let mut staged: Vec<(&File, Vec<u8>)> = Vec::new();
+                let mut failed = false;
+                for f in &p.files {
+                    let url = format!("{}/{}", base, f.path);
+                    say(j, R_DIM, format!("... {}", f.path));
+                    let body = match download(&url).await {
+                        Ok(b) => b,
+                        Err(e) => {
+                            say(j, R_BAD, format!("pkg: {}", e));
+                            failed = true;
+                            break;
+                        }
+                    };
+                    if body.len() as i64 != f.size {
+                        say(j, R_BAD, format!("pkg: {} is {} bytes, the index says {}. Nothing installed.", f.path, body.len(), f.size));
+                        failed = true;
+                        break;
+                    }
+                    let sum = net::sha256_hex(&body);
+                    if sum != f.sha256.to_lowercase() {
+                        say(j, R_BAD, format!("pkg: SHA-256 of {} does not match the index. Nothing installed.", f.path));
+                        failed = true;
+                        break;
+                    }
+                    say(j, R_GOOD, format!("    sha256 ok  {}", size_text(f.size)));
+                    staged.push((f, body));
+                }
+                if failed {
+                    continue;
+                }
+                let mut dests = Vec::new();
+                let mut write_failed = false;
+                for (f, body) in &staged {
+                    ensure_dir(&parent(&f.dest));
+                    match FS().write(&f.dest, body) {
+                        Ok(()) => dests.push(f.dest.clone()),
+                        Err(e) => {
+                            say(j, R_BAD, format!("pkg: could not write {}: {}", f.dest, e));
+                            write_failed = true;
+                            break;
+                        }
+                    }
+                }
+                if write_failed {
+                    continue;
+                }
+                db.retain(|e| e.name != p.name);
+                db.push(Installed { name: p.name.clone(), version: p.version.clone(), dests: dests.clone() });
+                save_db(&db);
+                say(j, R_GOOD, format!("installed {} {}: {}", p.name, p.version, dests.join(" ")));
+                if p.kind == "program" {
+                    say(j, R_DIM, format!("run it by typing its name: {}", p.name));
+                }
+            }
+        }
+    }
+}

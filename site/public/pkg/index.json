@@ -1,0 +1,130 @@
+{
+ "format": 1,
+ "updated": "2026-12-21",
+ "packages": [
+  {
+   "name": "cheatsheet",
+   "version": "1.0",
+   "kind": "document",
+   "desc": "Keyboard shortcuts and commands on one page, saved to your home folder",
+   "files": [
+    {
+     "path": "files/cheatsheet/cheatsheet.txt",
+     "dest": "/home/guest/cheatsheet.txt",
+     "size": 1121,
+     "sha256": "b80f0974dead05d5dc2e3ad12247ea463b773ebb3a9f56827753e32b9410d861"
+    }
+   ]
+  },
+  {
+   "name": "grep",
+   "version": "1.0",
+   "kind": "program",
+   "desc": "Search files or standard input for text. Flags: -i ignore case, -n line numbers",
+   "files": [
+    {
+     "path": "files/grep/grep",
+     "dest": "/bin/grep",
+     "size": 33192,
+     "sha256": "e64e387c9051b9e91756c003a703e4dc8ef178a75611e4ab70aa4e3d1a8900bf"
+    }
+   ]
+  },
+  {
+   "name": "guess",
+   "version": "1.0",
+   "kind": "program",
+   "desc": "A number guessing game: 1 to 100, seven tries",
+   "files": [
+    {
+     "path": "files/guess/guess",
+     "dest": "/bin/guess",
+     "size": 16808,
+     "sha256": "87b5a4697f0c6823a82b79dd6b61440eac2fcebe82cdc4fddf0dc31c8113050a"
+    }
+   ]
+  },
+  {
+   "name": "life",
+   "version": "1.0",
+   "kind": "program",
+   "desc": "Conway's Game of Life: a glider, a blinker and a block on a small torus",
+   "files": [
+    {
+     "path": "files/life/life",
+     "dest": "/bin/life",
+     "size": 16808,
+     "sha256": "62f3b9f328de216d9b91e379e78f130470c9e41642815ec3d1d8ce7ae272ed0e"
+    }
+   ]
+  },
+  {
+   "name": "mandel",
+   "version": "1.0",
+   "kind": "program",
+   "desc": "An ASCII Mandelbrot set drawn with fixed-point maths",
+   "files": [
+    {
+     "path": "files/mandel/mandel",
+     "dest": "/bin/mandel",
+     "size": 16808,
+     "sha256": "6b11d95efa354db3225528847b5c39ce68997837470ae6689c73d8c0bf94d78d"
+    }
+   ]
+  },
+  {
+   "name": "music-pack",
+   "version": "1.0",
+   "kind": "sounds",
+   "desc": "Three short tunes for the Player app: arpeggio, lullaby and fanfare",
+   "files": [
+    {
+     "path": "files/music-pack/arpeggio.wav",
+     "dest": "/home/guest/Music/arpeggio.wav",
+     "size": 46124,
+     "sha256": "c9498e4daee623764ba6130d6d111bb6012c29eb3763491b815f58627519a8e4"
+    },
+    {
+     "path": "files/music-pack/fanfare.wav",
+     "dest": "/home/guest/Music/fanfare.wav",
+     "size": 64684,
+     "sha256": "e85f9b4f63d0250fbbdaa0478816f17e537b0f13cd4833a055433766ceb6a410"
+    },
+    {
+     "path": "files/music-pack/lullaby.wav",
+     "dest": "/home/guest/Music/lullaby.wav",
+     "size": 153644,
+     "sha256": "47b98b2dfb2f66b16765014a29120320457202da8684b0dfa0e79626a4ba249c"
+    }
+   ]
+  },
+  {
+   "name": "primes",
+   "version": "1.0",
+   "kind": "program",
+   "desc": "Print the primes up to a limit with a sieve. Try: primes 200",
+   "files": [
+    {
+     "path": "files/primes/primes",
+     "dest": "/bin/primes",
+     "size": 16808,
+     "sha256": "ef2b927ebcf35066c2ecfa51ce57dab496bd1dd0067516bb8e6fd86e1e3450ed"
+    }
+   ]
+  },
+  {
+   "name": "rev",
+   "version": "1.0",
+   "kind": "program",
+   "desc": "Reverse every line of a file or of standard input",
+   "files": [
+    {
+     "path": "files/rev/rev",
+     "dest": "/bin/rev",
+     "size": 16808,
+     "sha256": "b3399adb2e1eb28daaa250a31b793375d4fba91f19d67fa275ea1742e5449933"
+    }
+   ]
+  }
+ ]
+}

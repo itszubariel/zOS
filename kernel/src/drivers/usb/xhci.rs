@@ -161,3 +161,171 @@ fn wait(mut f: impl FnMut() -> bool, ms: u64) -> bool {
     }
 }
 
+pub fn count() -> usize {
+    match x() {
+        Some(h) => h.devices.iter().flatten().map(|d| d.eps.len()).sum(),
+        None => 0,
+    }
+}
+
+pub fn list() -> Vec<alloc::string::String> {
+    let mut v = Vec::new();
+    let Some(h) = x() else { return v };
+    for d in h.devices.iter().flatten() {
+        let speed = match d.speed {
+            1 => "full",
+            2 => "low",
+            3 => "high",
+            4 | 5 => "super",
+            _ => "?",
+        };
+        let what = if d.hub {
+            "hub"
+        } else if d.eps.iter().any(|e| e.kind == hid::Kind::Keyboard) {
+            "keyboard"
+        } else if d.eps.iter().any(|e| e.kind == hid::Kind::Mouse) {
+            "mouse"
+        } else {
+            "unused"
+        };
+        v.push(alloc::format!("slot {:<2} port {:<2} route {:<5x} {:<5} {:04x}:{:04x}  {}", d.slot, d.root_port, d.route, speed, d.vid, d.pid, what));
+    }
+    v
+}
+
+pub fn present() -> bool {
+    x().is_some()
+}
+
+pub fn init() -> bool {
+    let Some(d) = pci::find(|d| d.class == 0x0C && d.subclass == 0x03 && pci::read32(d, 8) >> 8 & 0xFF == 0x30) else {
+        return false;
+    };
+    pci::enable(&d);
+    let bar0 = pci::read32(&d, 0x10);
+    let mut base = (bar0 & !0xF) as u64;
+    if bar0 & 0x6 == 0x4 {
+        base |= (pci::read32(&d, 0x14) as u64) << 32;
+    }
+    if base == 0 || base >= 1 << 32 {
+        return false;
+    }
+    let base = base as usize;
+    arch::set_uncached(base);
+    arch::set_uncached(base + 0x20_0000);
+
+    let caplen = (r32(base) & 0xFF) as usize;
+    let hcs1 = r32(base + 4);
+    let hcs2 = r32(base + 8);
+    let hcc1 = r32(base + 0x10);
+    let op = base + caplen;
+    let rt = base + (r32(base + 0x18) & !0x1F) as usize;
+    let db = base + (r32(base + 0x14) & !3) as usize;
+
+    let mut xecp = ((hcc1 >> 16) & 0xFFFF) as usize * 4;
+    while xecp != 0 {
+        let v = r32(base + xecp);
+        if v & 0xFF == 1 {
+            w32(base + xecp, v | (1 << 24));
+            wait(|| r32(base + xecp) & (1 << 16) == 0, 1000);
+            w32(base + xecp + 4, 0);
+        }
+        let next = ((v >> 8) & 0xFF) as usize * 4;
+        if next == 0 {
+            break;
+        }
+        xecp += next;
+    }
+
+    if !wait(|| r32(op + 4) & (1 << 11) == 0, 1000) {
+        return false;
+    }
+    w32(op, r32(op) & !1);
+    if !wait(|| r32(op + 4) & 1 != 0, 1000) {
+        return false;
+    }
+    w32(op, 2);
+    if !wait(|| r32(op) & 2 == 0 && r32(op + 4) & (1 << 11) == 0, 2000) {
+        return false;
+    }
+
+    let max_slots = ((hcs1 & 0xFF) as u8).min(32);
+    let max_ports = (hcs1 >> 24) as u8;
+    w32(op + 0x38, max_slots as u32);
+
+    let dcbaa = dma(2048, 4096) as *mut u64;
+    let sp = ((hcs2 >> 21) & 0x1F) << 5 | (hcs2 >> 27) & 0x1F;
+    if sp > 0 {
+        let arr = dma(sp as usize * 8, 64) as *mut u64;
+        for i in 0..sp as usize {
+            unsafe { arr.add(i).write(dma(4096, 4096) as u64) };
+        }
+        unsafe { dcbaa.write(arr as u64) };
+    }
+    w64(op + 0x30, dcbaa as u64);
+
+    let cmd = Ring::new();
+    w64(op + 0x18, cmd.phys() | 1);
+
+    let ev = dma(RING_TRBS * 16, 4096) as *mut Trb;
+    let erst = dma(64, 64) as *mut u64;
+    unsafe {
+        erst.write(ev as u64);
+        erst.add(1).write(RING_TRBS as u64);
+    }
+    w32(rt + 0x28, 1);
+    w64(rt + 0x38, ev as u64);
+    w64(rt + 0x30, erst as u64);
+    w32(rt + 0x20, 3);
+
+    let mut devices = Vec::new();
+    for _ in 0..=max_slots {
+        devices.push(None);
+    }
+    unsafe {
+        X = Some(Xhci {
+            base,
+            op,
+            rt,
+            db,
+            csz: if hcc1 & 4 != 0 { 64 } else { 32 },
+            max_slots,
+            max_ports,
+            dcbaa,
+            cmd,
+            ev,
+            ev_idx: 0,
+            ev_cycle: true,
+            devices,
+            cmd_done: None,
+            xfer_done: None,
+            ports_dirty: false,
+            attached: Vec::new(),
+        });
+    }
+    let h = x().unwrap();
+    w32(op, r32(op) | 1);
+    if !wait(|| r32(op + 4) & 1 == 0, 1000) {
+        unsafe { X = None };
+        return false;
+    }
+    let _ = h.base;
+    delay(150);
+    h.scan_ports();
+    true
+}
+
+pub fn poll() {
+    let Some(h) = x() else { return };
+    h.events();
+    if h.ports_dirty {
+        h.ports_dirty = false;
+        h.scan_ports();
+    }
+    hid::tick();
+}
+
+fn portsc(h: &Xhci, port: u8) -> usize {
+    h.op + 0x400 + 0x10 * (port as usize - 1)
+}
+

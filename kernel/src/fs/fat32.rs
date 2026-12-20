@@ -705,3 +705,148 @@ impl Vol {
         Ok(self.read_dir(if dir.cluster == 0 { self.root } else { dir.cluster })?.into_iter().find(|e| fold(&e.name) == want))
     }
 
+    pub fn write(&mut self, path: &str, data: &[u8]) -> R<()> {
+        let r = self.write_inner(path, data);
+        self.flush_fsinfo();
+        r
+    }
+
+    fn write_inner(&mut self, path: &str, data: &[u8]) -> R<()> {
+        if data.len() > u32::MAX as usize {
+            return Err("file too large");
+        }
+        let (dir, name) = self.parent_dir(path)?;
+        let existing = self.find_in(&dir, &name)?;
+        if let Some(e) = &existing {
+            if e.is_dir() {
+                return Err("is a directory");
+            }
+        }
+        let n = data.len().div_ceil(self.cluster_bytes());
+        let new = self.alloc(n)?;
+        if let Err(e) = self.write_chain(&new, data) {
+            if let Some(&f) = new.first() {
+                let _ = self.free_chain(f);
+            }
+            return Err(e);
+        }
+        let first = new.first().copied().unwrap_or(0);
+        match existing {
+            Some(e) => {
+                self.update_entry(&dir, &e, first, data.len() as u32)?;
+                self.free_chain(e.cluster)?;
+            }
+            None => {
+                if let Err(err) = self.add_entry(&dir, &name, 0x20, first, data.len() as u32) {
+                    let _ = self.free_chain(first);
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn mkdir(&mut self, path: &str) -> R<()> {
+        let r = self.mkdir_inner(path);
+        self.flush_fsinfo();
+        r
+    }
+
+    fn mkdir_inner(&mut self, path: &str) -> R<()> {
+        let (dir, name) = self.parent_dir(path)?;
+        if self.find_in(&dir, &name)?.is_some() {
+            return Err("already exists");
+        }
+        let c = self.alloc(1)?[0];
+        let mut buf = alloc::vec![0u8; self.cluster_bytes()];
+        let (date, time) = dos_stamp();
+        let parent_cluster = if dir.cluster == self.root { 0 } else { dir.cluster };
+        for (i, (n, cl)) in [(".          ", c), ("..         ", parent_cluster)].iter().enumerate() {
+            let e = &mut buf[i * 32..i * 32 + 32];
+            e[0..11].copy_from_slice(n.as_bytes());
+            e[11] = ATTR_DIR;
+            e[14..16].copy_from_slice(&time.to_le_bytes());
+            e[16..18].copy_from_slice(&date.to_le_bytes());
+            e[18..20].copy_from_slice(&date.to_le_bytes());
+            e[20..22].copy_from_slice(&((*cl >> 16) as u16).to_le_bytes());
+            e[22..24].copy_from_slice(&time.to_le_bytes());
+            e[24..26].copy_from_slice(&date.to_le_bytes());
+            e[26..28].copy_from_slice(&(*cl as u16).to_le_bytes());
+        }
+        self.write_chain(&[c], &buf)?;
+        if let Err(e) = self.add_entry(&dir, &name, ATTR_DIR, c, 0) {
+            let _ = self.free_chain(c);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, path: &str) -> R<()> {
+        let r = self.remove_inner(path);
+        self.flush_fsinfo();
+        r
+    }
+
+    fn remove_inner(&mut self, path: &str) -> R<()> {
+        let (dir, name) = self.parent_dir(path)?;
+        let e = self.find_in(&dir, &name)?.ok_or("no such file or directory")?;
+        self.remove_ent(&dir, &e)
+    }
+
+    fn remove_ent(&mut self, dir: &Ent, e: &Ent) -> R<()> {
+        if e.is_dir() {
+            let children = self.read_dir(e.cluster)?;
+            for c in children {
+                self.remove_ent(e, &c)?;
+            }
+        }
+        self.delete_entry(dir, e)?;
+        self.free_chain(e.cluster)
+    }
+
+    pub fn rename(&mut self, from: &str, to: &str) -> R<()> {
+        let r = self.rename_inner(from, to);
+        self.flush_fsinfo();
+        r
+    }
+
+    fn rename_inner(&mut self, from: &str, to: &str) -> R<()> {
+        let (sdir, sname) = self.parent_dir(from)?;
+        let e = self.find_in(&sdir, &sname)?.ok_or("no such file or directory")?;
+        let (ddir, dname) = self.parent_dir(to)?;
+        if self.find_in(&ddir, &dname)?.is_some() {
+            return Err("invalid destination");
+        }
+        if e.is_dir() && (to == from || to.starts_with(&alloc::format!("{}/", from.trim_end_matches('/')))) {
+            return Err("invalid destination");
+        }
+        self.add_entry(&ddir, &dname, e.attr, e.cluster, e.size)?;
+        self.delete_entry(&sdir, &e)?;
+        if e.is_dir() && ddir.cluster != sdir.cluster {
+            let pc = if ddir.cluster == self.root { 0 } else { ddir.cluster };
+            let chain = self.chain(e.cluster)?;
+            self.patch(&chain, 32 + 20, &((pc >> 16) as u16).to_le_bytes())?;
+            self.patch(&chain, 32 + 26, &(pc as u16).to_le_bytes())?;
+        }
+        Ok(())
+    }
+
+    pub fn free_clusters(&mut self) -> u32 {
+        if let Some(f) = self.free_count {
+            return f;
+        }
+        let mut n = 0;
+        for c in 2..self.clusters + 2 {
+            match self.fat_get(c) {
+                Ok(0) => n += 1,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        n
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.clusters as u64 * self.cluster_bytes() as u64
+    }
+}

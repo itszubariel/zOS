@@ -407,3 +407,53 @@ impl Xhci {
         }
     }
 
+    fn control(&mut self, slot: u8, setup: [u8; 8], buf: *mut u8, len: usize, dir_in: bool) -> Result<usize, u8> {
+        let db = self.db;
+        self.xfer_done = None;
+        {
+            let Some(Some(dev)) = self.devices.get_mut(slot as usize) else { return Err(0xFE) };
+            let trt = if len == 0 { 0 } else if dir_in { 3 } else { 2 };
+            let setup_p = u64::from_le_bytes(setup);
+            dev.ep0.push(setup_p, 8, (TRB_SETUP << 10) | (1 << 6) | (trt << 16));
+            if len > 0 {
+                dev.ep0.push(buf as u64, len as u32, (TRB_DATA << 10) | ((dir_in as u32) << 16));
+            }
+            let status_in = len == 0 || !dir_in;
+            dev.ep0.push(0, 0, (TRB_STATUS << 10) | (1 << 5) | ((status_in as u32) << 16));
+        }
+        w32(db + 4 * slot as usize, 1);
+        let t = pit::ms() + 2000;
+        loop {
+            self.events();
+            if let Some((code, s, residual)) = self.xfer_done.take() {
+                if s != slot {
+                    continue;
+                }
+                return if code == 1 || code == 13 { Ok(len.saturating_sub(residual as usize)) } else { Err(code) };
+            }
+            if pit::ms() >= t {
+                return Err(0xFF);
+            }
+            arch::wait_for_interrupt();
+        }
+    }
+
+    fn get(&mut self, slot: u8, rt: u8, req: u8, value: u16, index: u16, buf: &mut [u8]) -> Result<usize, u8> {
+        let s = [rt, req, value as u8, (value >> 8) as u8, index as u8, (index >> 8) as u8, buf.len() as u8, (buf.len() >> 8) as u8];
+        let tmp = dma(512, 64);
+        let r = self.control(slot, s, tmp, buf.len(), true);
+        if let Ok(n) = r {
+            unsafe { core::ptr::copy_nonoverlapping(tmp, buf.as_mut_ptr(), n.min(buf.len())) };
+        }
+        r
+    }
+
+    fn set(&mut self, slot: u8, rt: u8, req: u8, value: u16, index: u16) -> Result<usize, u8> {
+        let s = [rt, req, value as u8, (value >> 8) as u8, index as u8, (index >> 8) as u8, 0, 0];
+        self.control(slot, s, core::ptr::null_mut(), 0, false)
+    }
+
+    fn ctx(&self, base: *mut u8, idx: usize) -> *mut u32 {
+        unsafe { base.add(idx * self.csz) as *mut u32 }
+    }
+

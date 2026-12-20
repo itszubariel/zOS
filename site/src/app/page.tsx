@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { Badge } from "@/components/Badge";
 import { BootIntro } from "@/components/BootIntro";
 import { Button } from "@/components/Button";
@@ -18,6 +20,8 @@ import { PixelField } from "@/components/lab/PixelField";
 import { PixelWord } from "@/components/lab/PixelWord";
 import { MiniDesktop } from "@/components/sim/MiniDesktop";
 import { releases } from "@/lib/content";
+import { motdFor } from "@/lib/motd";
+import { packageIndex } from "@/lib/packages";
 import { site } from "@/lib/site";
 
 const works = [
@@ -27,6 +31,7 @@ const works = [
   "Programs in user mode with memory protection",
   "Every CPU core starts and can run parallel jobs",
   "Sound through an AC'97 card",
+  "Installing packages with verified hashes",
 ];
 
 const notYet = [
@@ -36,12 +41,18 @@ const notYet = [
   "Terminal, Notes and Snake still run inside the kernel",
   "Intel HD Audio, which most real PCs use, is missing",
   "The desktop itself runs on one core",
+  "Packages are hashed, not signed",
 ];
 
 export default function Home() {
+  const index = packageIndex();
+  const cheat = fs.readFileSync(path.join(process.cwd(), "public", "pkg", "files", "cheatsheet", "cheatsheet.txt"), "utf8");
   const simData = {
     version: site.version,
     released: site.stats.date,
+    motd: motdFor(new Date()),
+    pkgs: index.packages,
+    cheatsheet: cheat,
   };
   const timeline = releases().slice(0, 10);
 

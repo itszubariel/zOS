@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -107,6 +107,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "browse [url]", "open the web browser");
             row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "ping nslookup ifconfig", "network tools");
+            row(t, "lsusb", "list USB devices");
             row(t, "free df cpu", "memory, disk and CPU info");
             row(t, "uptime date", "time keeping");
             row(t, "theme [mode]", "dark | light | toggle");

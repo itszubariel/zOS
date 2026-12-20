@@ -26,7 +26,7 @@ pub fn write32(d: &Dev, off: u8, v: u32) {
 
 pub fn enable(d: &Dev) {
     let cmd = read32(d, 0x04);
-    write32(d, 0x04, (cmd | 0x6) & 0xFFFF);
+    write32(d, 0x04, (cmd | 0x7) & 0xFFFF);
 }
 
 pub fn find(pred: impl Fn(&Dev) -> bool) -> Option<Dev> {

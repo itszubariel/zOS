@@ -316,10 +316,27 @@ pub fn say(j: &Job, role: u8, s: impl Into<String>) {
     j.borrow_mut().out.push_back((role, s.into()));
 }
 
-pub async fn resolve(host: &str) -> Result<Ipv4Address, String> {
+pub async fn resolve(host: &str) -> Result<IpAddress, String> {
     if let Some(ip) = url::parse_ipv4(host) {
-        return Ok(ip);
+        return Ok(IpAddress::Ipv4(ip));
     }
+    if let Ok(ip) = host.parse::<Ipv6Address>() {
+        return Ok(IpAddress::Ipv6(ip));
+    }
+    match resolve_kind(host, smoltcp::wire::DnsQueryType::A).await {
+        Ok(ip) => Ok(ip),
+        Err(e) => {
+            if net().v6.is_some() {
+                if let Ok(ip) = resolve_kind(host, smoltcp::wire::DnsQueryType::Aaaa).await {
+                    return Ok(ip);
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+async fn resolve_kind(host: &str, kind: smoltcp::wire::DnsQueryType) -> Result<IpAddress, String> {
     if !present() {
         return Err("no network adapter".into());
     }
@@ -331,7 +348,7 @@ pub async fn resolve(host: &str) -> Result<Ipv4Address, String> {
         let cx = n.iface.context();
         n.sockets
             .get_mut::<dns::Socket>(n.dns)
-            .start_query(cx, host, smoltcp::wire::DnsQueryType::A)
+            .start_query(cx, host, kind)
             .map_err(|e| format!("dns: {}", e))?
     };
     let deadline = pit::ms() + 8000;
@@ -339,12 +356,10 @@ pub async fn resolve(host: &str) -> Result<Ipv4Address, String> {
         let n = net();
         match n.sockets.get_mut::<dns::Socket>(n.dns).get_query_result(q) {
             Ok(v) => {
-                for a in v.iter() {
-                    if let IpAddress::Ipv4(ip) = a {
-                        return Ok(*ip);
-                    }
+                if let Some(a) = v.iter().next() {
+                    return Ok(*a);
                 }
-                return Err("dns: no IPv4 address".into());
+                return Err("dns: no address".into());
             }
             Err(dns::GetQueryResultError::Pending) => {}
             Err(_) => return Err(format!("dns: could not resolve {}", host)),
@@ -362,7 +377,7 @@ pub struct Tcp {
 }
 
 impl Tcp {
-    pub async fn connect(ip: Ipv4Address, port: u16) -> Result<Tcp, String> {
+    pub async fn connect(ip: IpAddress, port: u16) -> Result<Tcp, String> {
         let n = net();
         let rx = tcp::SocketBuffer::new(vec![0u8; 64 * 1024]);
         let tx = tcp::SocketBuffer::new(vec![0u8; 16 * 1024]);
@@ -370,7 +385,7 @@ impl Tcp {
         n.next_port = if n.next_port >= 65000 { 49200 } else { n.next_port + 1 };
         let lp = n.next_port;
         let cx = n.iface.context();
-        if let Err(e) = n.sockets.get_mut::<tcp::Socket>(h).connect(cx, IpEndpoint::new(IpAddress::Ipv4(ip), port), lp) {
+        if let Err(e) = n.sockets.get_mut::<tcp::Socket>(h).connect(cx, IpEndpoint::new(ip, port), lp) {
             n.sockets.remove(h);
             return Err(format!("connect: {:?}", e));
         }

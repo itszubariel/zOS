@@ -3,10 +3,20 @@ import type { SimFs } from "./fs";
 
 export type Tone = "fg" | "dim" | "ok" | "bad" | "acc";
 
+export type SimPkg = {
+  name: string;
+  version: string;
+  kind: string;
+  desc: string;
+  files: { path: string; dest: string; size: number; sha256: string }[];
+};
+
 export type SimData = {
   version: string;
   released: string;
   motd: string;
+  pkgs: SimPkg[];
+  cheatsheet: string;
 };
 
 export interface Ctx {
@@ -17,6 +27,7 @@ export interface Ctx {
   cwd(): string;
   setCwd(p: string): void;
   data: SimData;
+  installed: Map<string, string>;
   clear(): void;
   open(app: "notes" | "snake" | "terminal"): void;
   closeSelf(): void;
@@ -104,6 +115,7 @@ const commands: Record<string, Cmd> = {
       ["echo hi > file", "write text to a file (>> appends)"],
       ["zfetch", "system information"],
       ["hello  ps  smptest", "user programs and the multi-core benchmark"],
+      ["pkg <command>", "install programs and files (pkg list)"],
       ["update  motd", "ask zosrs.com for the latest version and a tip"],
       ["beep  play <file>", "make some noise"],
       ["theme dark|light", "switch this desktop's theme"],
@@ -350,6 +362,98 @@ const commands: Record<string, Cmd> = {
       });
     }
   },
+  async pkg(c, a) {
+    const sub = a[0] ?? "help";
+    const rest = a.slice(1);
+    const { pkgs } = c.data;
+    if (sub === "help") {
+      c.out("pkg - install programs and files from the zOS package index", "fg");
+      for (const [x, y] of [
+        ["pkg list", "everything in the index"],
+        ["pkg search <word>", "find a package"],
+        ["pkg info <name>", "what a package contains"],
+        ["pkg install <name>...", "download, verify (SHA-256) and install"],
+        ["pkg remove <name>...", "delete what a package installed"],
+        ["pkg installed", "what is installed here"],
+      ]) c.out(`  ${x.padEnd(24)}${y}`, "dim");
+      return;
+    }
+    if (sub === "repo") return c.out("https://pkg.zosrs.com");
+    if (sub === "installed") {
+      if (!c.installed.size) return c.out("nothing installed with pkg", "dim");
+      for (const [n, v] of c.installed) c.out(`${n.padEnd(14)}${v}`);
+      return;
+    }
+    if (sub === "remove" || sub === "rm") {
+      for (const n of rest) {
+        const p = pkgs.find((x) => x.name === n);
+        if (!p || !c.installed.has(n)) {
+          c.out(`pkg: ${n} is not installed`, "bad");
+          continue;
+        }
+        p.files.forEach((f) => c.fs.remove(f.dest));
+        c.installed.delete(n);
+        c.out(`removed ${n} ${p.version} (${p.files.length} files)`, "ok");
+      }
+      return;
+    }
+    c.out("... reading https://pkg.zosrs.com/index.json", "dim");
+    await c.sleep(350);
+    if (c.cancelled()) return;
+    if (sub === "list" || sub === "ls" || sub === "search") {
+      const q = rest[0]?.toLowerCase();
+      let shown = 0;
+      for (const p of pkgs) {
+        if (q && !p.name.includes(q) && !p.desc.toLowerCase().includes(q)) continue;
+        shown++;
+        const total = p.files.reduce((n, f) => n + f.size, 0);
+        const mark = c.installed.get(p.name) === p.version ? "  [installed]" : "";
+        c.out(`${p.name.padEnd(12)} ${p.version.padEnd(7)} ${kib(total).padStart(10)}  ${p.desc}${mark}`);
+      }
+      c.out(shown ? `${shown} package(s). Install one with: pkg install <name>` : "no packages match", "dim");
+      return;
+    }
+    if (sub === "info") {
+      for (const n of rest) {
+        const p = pkgs.find((x) => x.name === n);
+        if (!p) {
+          c.out(`pkg: no package called ${n}`, "bad");
+          continue;
+        }
+        c.out(`${p.name} ${p.version}  (${p.kind})`, "acc");
+        c.out(p.desc);
+        p.files.forEach((f) => c.out(`  ${f.dest}  ${kib(f.size)}  sha256 ${f.sha256}`, "dim"));
+      }
+      return;
+    }
+    if (sub === "install" || sub === "add") {
+      if (!rest.length) return c.out("usage: pkg install <name>...", "bad");
+      for (const n of rest) {
+        const p = pkgs.find((x) => x.name === n);
+        if (!p) {
+          c.out(`pkg: no package called ${n}`, "bad");
+          continue;
+        }
+        c.out(`installing ${p.name} ${p.version} (${p.files.length} file(s))`, "acc");
+        for (const f of p.files) {
+          c.out(`... ${f.path}`, "dim");
+          await c.sleep(260);
+          if (c.cancelled()) return;
+          c.out(`    sha256 ok  ${kib(f.size)}`, "ok");
+        }
+        for (const f of p.files) {
+          c.fs.ensureDir(c.fs.parent(f.dest));
+          const body = f.dest.startsWith("/bin/") ? `\u007fELF:${p.name}` : f.dest.endsWith("cheatsheet.txt") ? c.data.cheatsheet : "RIFF....WAVEfmt ";
+          c.fs.write(f.dest, body);
+        }
+        c.installed.set(p.name, p.version);
+        c.out(`installed ${p.name} ${p.version}: ${p.files.map((f) => f.dest).join(" ")}`, "ok");
+        if (p.kind === "program") c.out(`run it by typing its name: ${p.name}`, "dim");
+      }
+      return;
+    }
+    c.out(`pkg: unknown command "${sub}"`, "bad");
+  },
 };
 
 function notFound(c: Ctx, name: string) {
@@ -359,6 +463,8 @@ function notFound(c: Ctx, name: string) {
 
 export const commandNames = [...Object.keys(commands), "neofetch", "run"];
 
+const optional = ["primes", "mandel", "life", "guess", "rev", "grep"];
+
 export async function execute(c: Ctx, line: string) {
   const parts = line.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return;
@@ -367,5 +473,6 @@ export async function execute(c: Ctx, line: string) {
   if (name === "run") [name, ...args] = args.length ? args : ["help"];
   const cmd = commands[name];
   if (!cmd) return c.out(`zsh: command not found: ${name}`, "bad");
+  if (optional.includes(name) && !c.fs.exists(`/bin/${name}`)) return notFound(c, name);
   await cmd(c, args);
 }

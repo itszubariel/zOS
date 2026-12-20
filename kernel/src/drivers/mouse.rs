@@ -97,6 +97,10 @@ fn feed(b: u8) {
     }
 }
 
+pub fn inject(dx: i32, dy: i32, wheel: i32, buttons: u8) {
+    QUEUE.push(MouseEvent { dx, dy, wheel, buttons });
+}
+
 pub fn pop() -> Option<MouseEvent> {
     QUEUE.pop()
 }

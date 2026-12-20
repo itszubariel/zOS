@@ -133,6 +133,13 @@ impl Fs {
     }
 
     pub fn mkdir(&mut self, p: &str) -> Result<(), &'static str> {
+        reads().clear();
+        if let Some((v, sub)) = volume(p) {
+            return v.mkdir(&sub);
+        }
+        if Self::mounted_only(p) {
+            return Err("no such disk");
+        }
         if self.exists(p) {
             return Err("already exists");
         }
@@ -145,6 +152,13 @@ impl Fs {
     }
 
     pub fn write(&mut self, p: &str, data: &[u8]) -> Result<(), &'static str> {
+        reads().clear();
+        if let Some((v, sub)) = volume(p) {
+            return v.write(&sub, data);
+        }
+        if Self::mounted_only(p) {
+            return Err("no such disk");
+        }
         if self.is_dir(p) {
             return Err("is a directory");
         }
@@ -163,8 +177,18 @@ impl Fs {
     }
 
     pub fn remove(&mut self, p: &str) -> Result<(), &'static str> {
-        if p == "/" {
-            return Err("cannot remove /");
+        reads().clear();
+        if p == "/" || p == "/mnt" {
+            return Err("cannot remove this");
+        }
+        if let Some((v, sub)) = volume(p) {
+            if sub == "/" {
+                return Err("cannot remove a disk root");
+            }
+            return v.remove(&sub);
+        }
+        if Self::mounted_only(p) {
+            return Err("no such disk");
         }
         if !self.exists(p) {
             return Err("no such file or directory");
@@ -179,6 +203,23 @@ impl Fs {
     }
 
     pub fn rename(&mut self, from: &str, to: &str) -> Result<(), &'static str> {
+        reads().clear();
+        match (mount::route(from), mount::route(to)) {
+            (Some((a, sa)), Some((b, sb))) => {
+                if a != b {
+                    return Err("cannot move between disks");
+                }
+                if sa == "/" {
+                    return Err("cannot rename a disk root");
+                }
+                return mount::mounts()[a].vol.rename(&sa, &sb);
+            }
+            (None, None) => {}
+            _ => return Err("cannot move between disks"),
+        }
+        if Self::mounted_only(to) {
+            return Err("no such disk");
+        }
         if !self.exists(from) {
             return Err("no such file or directory");
         }

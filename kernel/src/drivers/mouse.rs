@@ -38,6 +38,9 @@ fn write_dev(b: u8) -> u8 {
 }
 
 pub fn init() {
+    if inb(0x64) == 0xFF {
+        return;
+    }
     while inb(0x64) & 1 != 0 {
         inb(0x60);
     }
@@ -65,7 +68,7 @@ pub fn init() {
 }
 
 pub fn on_irq() {
-    while inb(0x64) & 0x21 == 0x21 {
+    while inb(0x64) != 0xFF && inb(0x64) & 0x21 == 0x21 {
         feed(inb(0x60));
     }
 }
@@ -92,6 +95,10 @@ fn feed(b: u8) {
         let wheel = if wheel > 7 { wheel - 16 } else { wheel };
         QUEUE.push(MouseEvent { dx, dy: -dy, wheel, buttons: p[0] & 7 });
     }
+}
+
+pub fn inject(dx: i32, dy: i32, wheel: i32, buttons: u8) {
+    QUEUE.push(MouseEvent { dx, dy, wheel, buttons });
 }
 
 pub fn pop() -> Option<MouseEvent> {

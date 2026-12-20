@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.12.0] - 2026-12-21
+USB keyboards and mice.
+
+### Added
+- xHCI USB host controller driver (`kernel/src/drivers/usb/`): finds the controller on PCI, takes it over from the
+  firmware, enumerates devices on the root ports and behind hubs (up to four levels), and hot-plugs and unplugs.
+- USB HID boot keyboards (with key repeat, modifiers, Caps Lock and the Super key) and boot mice (buttons, movement,
+  scroll wheel), feeding the same input queues as PS/2.
+- `lsusb` lists attached devices; Settings shows the USB controller state; the boot splash reports how many USB
+  input devices were found.
+
+### Fixed
+- The kernel hung at boot on machines without a PS/2 controller (the port read back 0xFF and the keyboard
+  controller flush never finished); it now skips the PS/2 mouse setup when there is no controller.
+
+### Known issues
+- Polled, not interrupt driven. No USB mass storage, no absolute-position tablets (`usb-tablet`), and only the
+  HID boot protocol, so keyboards and mice with unusual report formats may not work. Tested in QEMU only; real
+  controllers are untested.
+
 ## [0.11.0] - 2026-12-20
 A first slice of CSS in the browser.
 

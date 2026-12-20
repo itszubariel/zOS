@@ -20,6 +20,11 @@ fn make_app(kind: AppKind, arg: Option<String>) -> Box<dyn App> {
     }
 }
 
+fn poll() {
+    net::poll();
+    drivers::usb::poll();
+}
+
 fn vga_fatal(msg: &str) -> ! {
     let vga = 0xb8000 as *mut u16;
     for (i, b) in msg.bytes().enumerate() {
@@ -51,7 +56,7 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     arch::dbg("gfx ok\n");
     wm::init();
     wm::set_app_factory(make_app);
-    wm::set_poll_hook(net::poll);
+    wm::set_poll_hook(poll);
 
     arch::dbg("gui init\n");
     let mut splash = boot::Splash::new();
@@ -62,7 +67,8 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     splash.step("Starting kernel", 14, 140);
     splash.step("Memory manager ready", 30, 120);
     splash.step("Display initialised", 46, 120);
-    splash.step("Input devices online", 62, 120);
+    let usb_n = drivers::usb::init();
+    splash.step(&if usb_n > 0 { alloc::format!("Input devices online (USB: {})", usb_n) } else { String::from("Input devices online") }, 62, 120);
     let net_ok = net::init();
     splash.step(if net_ok { "Network adapter online" } else { "No network adapter" }, 72, 120);
     let fs_state = fs::init();

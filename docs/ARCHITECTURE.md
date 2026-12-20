@@ -36,6 +36,9 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 - **An app:** write a type that implements `wm::app::App` in `apps/src/`, add a variant to `wm::app::AppKind`
   (label, icon, default size), and add it to `apps::create`. Add a shell alias in `apps/src/shell.rs` if wanted.
 - **A driver:** put it in `kernel/src/drivers/` (or `net/` for network devices) and initialise it in `kernel_main`.
+
+## USB
+`kernel/src/drivers/usb/xhci.rs` is a polled xHCI host controller driver: it resets the controller, sets up the command and event rings, enumerates root ports (and hubs, recursively, with route strings and transaction-translator info), reads descriptors, and for every HID boot keyboard or mouse it configures an interrupt endpoint and keeps one transfer queued. `usb/hid.rs` turns boot-protocol reports into PS/2 scancodes (so the existing keyboard layer handles modifiers, Caps Lock and the Super key) and mouse events, and adds key repeat. The window manager's per-frame poll hook calls `usb::poll()`, which handles transfer events and hot-plug port changes; there are no interrupts, so there is no MSI setup. Not supported: USB mass storage, absolute-position tablets, report-descriptor parsing (boot protocol only), and devices behind more than four hubs.
 - **A shell command:** add it to `COMMANDS` and the `match` in `apps/src/shell.rs`.
 
 ## Building

@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "browse", "view", "lsusb",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -107,6 +107,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "browse [url]", "open the web browser");
             row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "ping nslookup ifconfig", "network tools");
+            row(t, "lsusb", "list USB devices");
             row(t, "free df cpu", "memory, disk and CPU info");
             row(t, "uptime date", "time keeping");
             row(t, "theme [mode]", "dark | light | toggle");
@@ -347,6 +348,19 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "zfetch" | "neofetch" => zfetch(t),
         "ifconfig" | "ip" | "net" => crate::netcmds::ifconfig(t),
+        "lsusb" => {
+            if !kernel::drivers::usb::present() {
+                t.println("no USB controller found");
+            } else {
+                let list = kernel::drivers::usb::list();
+                if list.is_empty() {
+                    t.println("USB controller found, no devices attached");
+                }
+                for l in list {
+                    t.println(&l);
+                }
+            }
+        }
         "browse" | "browser" | "www" => wm::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
         "ping" => crate::netcmds::ping(t, &rest),
         "nslookup" | "dig" | "host" => crate::netcmds::nslookup(t, &rest),

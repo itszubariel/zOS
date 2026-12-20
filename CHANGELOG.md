@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.19.0] - 2026-12-21
+The website.
+
+### Added
+- `site/`: the zosrs.com website, a Next.js app for Vercel with a landing page, the docs (generated from the repository),
+  a download page, privacy, terms and contact pages. The landing page has scroll-driven scenes (the boot, the layers of
+  the system, system calls, page tables and cores), a screenshot decoder and a small playable desktop.
+  Light and dark themes, documented in `site/DESIGN.md`.
+- `wiki.` and `dl.` subdomains are served by the same app.
+- Screenshots in the README are retaken at the full 1920x1080 resolution.
+- CI builds and lints the site.
+
+### Known issues
+- No prebuilt ISO is published yet, so the download page shows how to build it yourself.
+- The subdomains need to be added to the Vercel project as domains before they resolve.
+
 ## [0.18.0] - 2026-12-21
 Project docs.
 

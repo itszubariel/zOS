@@ -59,6 +59,8 @@ ISR_NOERR 31
 .irp n,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
 ISR_NOERR \n
 .endr
+.global isr128
+ISR_NOERR 128
 
 isr_common:
     push rax
@@ -110,6 +112,7 @@ isr_table:
 
 unsafe extern "C" {
     static isr_table: [u64; 48];
+    fn isr128();
 }
 
 #[derive(Clone, Copy)]
@@ -147,6 +150,8 @@ pub fn init() {
                 zero: 0,
             };
         }
+        let a = isr128 as usize as u64;
+        (*idt)[0x80] = Entry { lo: a as u16, sel: 0x08, ist: 0, attr: 0xEE, mid: (a >> 16) as u16, hi: (a >> 32) as u32, zero: 0 };
         let ptr = IdtPtr { limit: (256 * 16 - 1) as u16, base: idt as u64 };
         asm!("lidt [{}]", in(reg) &ptr, options(readonly, nostack));
     }
@@ -160,7 +165,14 @@ pub fn set_exception_hook(h: fn(&mut Frame) -> !) {
 #[unsafe(no_mangle)]
 extern "C" fn isr_dispatch(f: &mut Frame) {
     let v = f.vec as u8;
+    if v == 0x80 {
+        crate::proc::syscall::handle(f);
+        return;
+    }
     if v < 32 {
+        if f.cs & 3 == 3 {
+            crate::proc::fault(f);
+        }
         match unsafe { EXCEPTION_HOOK } {
             Some(h) => h(f),
             None => loop {
@@ -177,4 +189,7 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         _ => {}
     }
     super::pic::eoi(irq);
+    if irq == 0 && f.cs & 3 == 3 {
+        crate::proc::preempt();
+    }
 }

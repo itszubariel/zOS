@@ -359,3 +359,84 @@ impl Vol {
         Ok(())
     }
 
+    fn parse_dir(&self, data: &[u8]) -> Vec<Ent> {
+        let mut out = Vec::new();
+        let mut lfn: Vec<(u8, [u16; 13], u8)> = Vec::new();
+        let mut lfn_start = 0usize;
+        for (i, e) in data.chunks(32).enumerate() {
+            if e.len() < 32 || e[0] == 0 {
+                break;
+            }
+            let off = i * 32;
+            if e[0] == 0xE5 {
+                lfn.clear();
+                continue;
+            }
+            if e[11] & 0x3F == ATTR_LFN {
+                if e[0] & 0x40 != 0 {
+                    lfn.clear();
+                    lfn_start = off;
+                }
+                let mut ch = [0u16; 13];
+                let mut k = 0;
+                for r in [1..11usize, 14..26, 28..32] {
+                    for p in r.step_by(2) {
+                        ch[k] = u16::from_le_bytes([e[p], e[p + 1]]);
+                        k += 1;
+                    }
+                }
+                lfn.push((e[0] & 0x1F, ch, e[13]));
+                continue;
+            }
+            if e[11] & ATTR_VOLUME != 0 {
+                lfn.clear();
+                continue;
+            }
+            let mut short = [0u8; 11];
+            short.copy_from_slice(&e[0..11]);
+            let name = if !lfn.is_empty() && lfn.iter().all(|l| l.2 == checksum(&short)) {
+                lfn.sort_by_key(|l| l.0);
+                let mut u: Vec<u16> = Vec::new();
+                'outer: for l in &lfn {
+                    for &c in &l.1 {
+                        if c == 0 || c == 0xFFFF {
+                            break 'outer;
+                        }
+                        u.push(c);
+                    }
+                }
+                String::from_utf16_lossy(&u)
+            } else {
+                let mut base: String = short[0..8].iter().map(|&b| if b == 0x05 { 0xE5 as char } else { b as char }).collect();
+                base = base.trim_end().into();
+                let mut ext: String = short[8..11].iter().map(|&b| b as char).collect();
+                ext = ext.trim_end().into();
+                if e[12] & 0x08 != 0 {
+                    base = base.to_lowercase();
+                }
+                if e[12] & 0x10 != 0 {
+                    ext = ext.to_lowercase();
+                }
+                if ext.is_empty() { base } else { alloc::format!("{}.{}", base, ext) }
+            };
+            let start = if lfn.is_empty() { off } else { lfn_start };
+            lfn.clear();
+            out.push(Ent {
+                name,
+                short,
+                attr: e[11],
+                cluster: le16(e, 26) | (le16(e, 20) << 16),
+                size: le32(e, 28),
+                off,
+                lfn_off: start,
+            });
+        }
+        out
+    }
+
+    fn read_dir(&mut self, first: u32) -> R<Vec<Ent>> {
+        let data = self.read_chain(first, usize::MAX)?;
+        let v = self.parse_dir(&data);
+        Ok(v.into_iter().filter(|e| e.name != "." && e.name != "..").collect())
+    }
+

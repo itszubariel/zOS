@@ -26,7 +26,7 @@ all in one freestanding kernel image.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel).
 - **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `ping`, `nslookup`.
-- **Browser (experimental):** text-and-image reader with links and history; no JavaScript or CSS yet.
+- **Browser (experimental):** text-and-image reader with links, history and basic CSS (colours, backgrounds, sizes, alignment); no JavaScript yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
 ## Prerequisites
@@ -74,7 +74,7 @@ Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > f
 zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `nslookup`, `curl <url>`.
 HTTPS uses TLS 1.3 and checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Servers that only speak TLS 1.2 still fail the handshake, and certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
 
-`browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images. There is no JavaScript or CSS, so most modern sites look wrong or empty.
+`browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images, and applies a small subset of CSS from `<style>` blocks and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins and `display: none`. There is no JavaScript, no external stylesheets, no tables or flexbox layout, so most modern sites still look wrong or empty.
 
 ## Layout
 A Cargo workspace. Dependencies point downwards only (`zos` -> `browser`/`apps` -> `wm` -> `gfx` -> `kernel`, and `net` -> `kernel`).
@@ -86,7 +86,7 @@ net/          Intel e1000 driver, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 
 gfx/          canvas, shapes, fonts (Liberation, SIL OFL), icons
 wm/           window manager and desktop shell, the `App` trait, widgets, launcher
 apps/         terminal, files, notes, monitor, snake, paint, about, and the shell
-browser/      the experimental browser: HTML parser, PNG/JPEG decoding, page layout
+browser/      the experimental browser: HTML parser, CSS subset, PNG/JPEG decoding, page layout
 docs/         architecture notes
 tools/        gen_font.rs (panic-screen font), gen_roots.rs (root certificate store), smoke.sh (boot test)
 vendor/       embedded-tls with one patch (see vendor/embedded-tls/PATCHES.md)

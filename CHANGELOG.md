@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.11.0] - 2026-12-20
+A first slice of CSS in the browser.
+
+### Added
+- Browser CSS subset (`browser/src/css.rs`): rules from inline `<style>` blocks and `style` attributes, with type, class,
+  id, descendant (` `) and child (`>`) selectors, specificity and source order. Supported properties: `color`,
+  `background`/`background-color`, `font-size`, `font-weight`, `text-align`, `display: none`, `margin`, `margin-*`,
+  `padding-left`. Colours: hex, `rgb()`, and about 40 names. A page with a `body` background gets that background;
+  authored colours that would be unreadable against the dark theme are replaced with a readable one.
+
+### Known issues
+- No external stylesheets, `@media` rules, pseudo-classes, tables, flexbox, SVG/GIF/WebP images, forms or JavaScript.
+
 ## [0.10.0] - 2026-12-20
 HTTPS now verifies the server's certificate.
 

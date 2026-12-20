@@ -2,12 +2,16 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use crate::css::{self, Align, El, Rule, Style};
+
 #[derive(Clone)]
 pub struct Span {
     pub text: String,
     pub bold: bool,
     pub mono: bool,
     pub link: Option<u16>,
+    pub color: Option<u32>,
+    pub size: Option<u16>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -27,10 +31,23 @@ pub struct Block {
     pub spans: Vec<Span>,
     pub indent: u8,
     pub bullet: String,
+    pub bg: Option<u32>,
+    pub align: Align,
+    pub mt: Option<i16>,
+    pub mb: Option<i16>,
+    pub ml: i16,
+}
+
+impl Block {
+    pub fn plain(kind: Kind, spans: Vec<Span>, indent: u8, bullet: String) -> Block {
+        Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0 }
+    }
 }
 
 #[derive(Default)]
 pub struct Doc {
+    pub bg: Option<u32>,
+    pub text: Option<u32>,
     pub title: String,
     pub blocks: Vec<Block>,
     pub links: Vec<String>,
@@ -48,7 +65,7 @@ impl Doc {
     pub fn simple(title: &str, blocks: &[(Kind, &str)]) -> Doc {
         let mut d = Doc { title: title.to_string(), ..Default::default() };
         for (k, t) in blocks {
-            d.blocks.push(Block { kind: *k, spans: alloc::vec![Span { text: t.to_string(), bold: false, mono: false, link: None }], indent: 0, bullet: String::new() });
+            d.blocks.push(Block::plain(*k, alloc::vec![Span { text: t.to_string(), bold: false, mono: false, link: None, color: None, size: None }], 0, String::new()));
         }
         d
     }
@@ -158,6 +175,8 @@ struct B {
     in_title: bool,
     skip: Option<(String, u32)>,
     base: String,
+    rules: Vec<Rule>,
+    stack: Vec<El>,
 }
 
 fn attr(attrs: &str, name: &str) -> Option<String> {
@@ -220,23 +239,54 @@ impl B {
         } else {
             Kind::Para
         };
-        self.doc.blocks.push(Block { kind, spans, indent: (self.lists.len() as u8).min(6) + self.quote.min(3) as u8, bullet: item.unwrap_or_default() });
+        let mut blk = Block::plain(kind, spans, (self.lists.len() as u8).min(6) + self.quote.min(3) as u8, item.unwrap_or_default());
+        self.style_block(&mut blk);
+        self.doc.blocks.push(blk);
+    }
+
+    fn style_block(&self, blk: &mut Block) {
+        let mut ml = 0i32;
+        for e in &self.stack {
+            if !matches!(e.tag.as_str(), "html" | "body" | "ul" | "ol") {
+                ml += e.style.ml.unwrap_or(0) as i32;
+            }
+        }
+        blk.ml = ml.clamp(0, 300) as i16;
+        for e in self.stack.iter().rev() {
+            if e.tag != "html" && e.tag != "body" {
+                if let Some(b) = e.style.bg {
+                    blk.bg = Some(b);
+                    break;
+                }
+            }
+        }
+        if let Some(e) = self.stack.last() {
+            blk.align = e.style.align.unwrap_or(Align::Left);
+            if matches!(e.tag.as_str(), "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" | "blockquote" | "pre" | "dd" | "dt") {
+                blk.mt = e.style.mt;
+                blk.mb = e.style.mb;
+            }
+        }
     }
 
     fn push_text(&mut self, t: &str) {
         if t.is_empty() {
             return;
         }
-        let bold = self.bold > 0 || self.heading.is_some();
+        let bold = self.bold > 0 || self.heading.is_some() || self.stack.last().map(|e| e.style.bold == Some(true)).unwrap_or(false);
         let mono = self.mono > 0 || self.pre > 0;
         let link = self.link;
+        let (color_now, size_now) = match self.stack.last() {
+            Some(e) => (e.style.color, e.style.size.filter(|_| self.heading.is_none())),
+            None => (None, None),
+        };
         if let Some(l) = self.cur.last_mut() {
-            if l.bold == bold && l.mono == mono && l.link == link {
+            if l.bold == bold && l.mono == mono && l.link == link && l.color == color_now && l.size == size_now {
                 l.text.push_str(t);
                 return;
             }
         }
-        self.cur.push(Span { text: t.to_string(), bold, mono, link });
+        self.cur.push(Span { text: t.to_string(), bold, mono, link, color: color_now, size: size_now });
     }
 
     fn text(&mut self, raw: &str) {
@@ -276,6 +326,33 @@ impl B {
             }
             return;
         }
+        let mut pending: Option<El> = None;
+        if !matches!(name, "br" | "hr" | "img" | "input" | "meta" | "link" | "area" | "base" | "col" | "embed" | "source" | "wbr" | "param" | "track") && self.stack.len() < 200 {
+            let el = El {
+                tag: name.to_string(),
+                id: attr(attrs, "id").unwrap_or_default(),
+                classes: attr(attrs, "class").map(|c| c.split_whitespace().map(|x| x.to_string()).collect()).unwrap_or_default(),
+                style: Style::default(),
+            };
+            let parent = self.stack.last().map(|e| e.style.clone()).unwrap_or_default();
+            self.stack.push(el);
+            let st = css::compute(&self.rules, &self.stack, attr(attrs, "style").as_deref(), &parent);
+            let mut el = self.stack.pop().unwrap();
+            if st.hidden && !matches!(name, "html" | "body" | "head") {
+                self.skip = Some((name.to_string(), 1));
+                return;
+            }
+            if name == "body" || name == "html" {
+                if st.bg.is_some() {
+                    self.doc.bg = st.bg;
+                }
+                if st.color.is_some() {
+                    self.doc.text = st.color;
+                }
+            }
+            el.style = st;
+            pending = Some(el);
+        }
         match name {
             "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "select" | "textarea" | "button" => {
                 if name != "head" {
@@ -313,7 +390,7 @@ impl B {
             }
             "hr" => {
                 self.flush();
-                self.doc.blocks.push(Block { kind: Kind::Rule, spans: Vec::new(), indent: 0, bullet: String::new() });
+                self.doc.blocks.push(Block::plain(Kind::Rule, Vec::new(), 0, String::new()));
             }
             "br" => {
                 if self.pre > 0 || !self.cur.is_empty() {
@@ -355,17 +432,19 @@ impl B {
                     let url = net::url::join(&self.base, src);
                     let id = self.doc.images.len() as u16;
                     self.doc.images.push(ImgRef { url, w: num("width"), h: num("height") });
-                    self.doc.blocks.push(Block {
-                        kind: Kind::Image(id),
-                        spans: alloc::vec![Span { text: alt, bold: false, mono: false, link: self.link }],
-                        indent: self.quote.min(6) as u8,
-                        bullet: String::new(),
-                    });
+                    let mut blk = Block::plain(Kind::Image(id), alloc::vec![Span { text: alt, bold: false, mono: false, link: self.link, color: None, size: None }], self.quote.min(6) as u8, String::new());
+                    blk.align = self.stack.last().and_then(|e| e.style.align).unwrap_or(Align::Left);
+                    self.doc.blocks.push(blk);
                 } else if !alt.is_empty() {
                     self.push_text(&format!("[{}]", alt));
                 }
             }
             _ => {}
+        }
+        if self.skip.is_none() {
+            if let Some(el) = pending {
+                self.stack.push(el);
+            }
         }
     }
 
@@ -403,6 +482,9 @@ impl B {
             "a" => self.link = None,
             _ => {}
         }
+        if let Some(p) = self.stack.iter().rposition(|e| e.tag == name) {
+            self.stack.truncate(p);
+        }
     }
 }
 
@@ -414,7 +496,7 @@ fn find_ci(h: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 }
 
 pub fn parse(html: &str, base: &str) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string() };
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new() };
     let s = html.as_bytes();
     let mut i = 0;
     while i < s.len() {
@@ -453,11 +535,18 @@ pub fn parse(html: &str, base: &str) -> Doc {
                     b.close(&name);
                 } else {
                     b.open(&name, attrs);
-                    if b.skip.is_none() && (name == "script" || name == "style") {
-                    }
                     if matches!(name.as_str(), "script" | "style" | "textarea") && b.skip.is_some() {
                         let end_tag = format!("</{}", name);
-                        i = find_ci(s, i, end_tag.as_bytes()).unwrap_or(s.len());
+                        let end = find_ci(s, i, end_tag.as_bytes()).unwrap_or(s.len());
+                        if name == "style" {
+                            let media_ok = attr(attrs, "media").map(|m| { let m = m.to_ascii_lowercase(); m.is_empty() || m.contains("screen") || m.contains("all") }).unwrap_or(true);
+                            if media_ok {
+                                if let Ok(t) = core::str::from_utf8(&s[i..end]) {
+                                    css::parse_sheet(t, &mut b.rules);
+                                }
+                            }
+                        }
+                        i = end;
                     }
                 }
                 continue;

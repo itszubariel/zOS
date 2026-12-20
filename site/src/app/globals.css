@@ -108,3 +108,414 @@ body {
   }
 }
 
+.prose-zos {
+  color: var(--c-fg);
+  font-size: 16px;
+  line-height: 1.7;
+}
+.prose-zos h1 {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0 0 1.25rem;
+}
+.prose-zos h2 {
+  font-size: 1.6rem;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 3rem 0 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--c-line);
+}
+.prose-zos h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 2rem 0 0.5rem;
+}
+.prose-zos h2 a,
+.prose-zos h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.prose-zos p {
+  margin: 0 0 1rem;
+  color: var(--c-fg);
+}
+.prose-zos a {
+  color: var(--c-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-zos ul,
+.prose-zos ol {
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
+}
+.prose-zos ul {
+  list-style: disc;
+}
+.prose-zos ol {
+  list-style: decimal;
+}
+.prose-zos li {
+  margin: 0.3rem 0;
+}
+.prose-zos li::marker {
+  color: var(--c-muted);
+}
+.prose-zos code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.875em;
+  background: var(--c-raised);
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.prose-zos pre {
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  margin: 0 0 1.25rem;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.prose-zos pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.prose-zos blockquote {
+  border-left: 2px solid var(--c-accent);
+  padding: 0.1rem 0 0.1rem 1rem;
+  margin: 0 0 1rem;
+  color: var(--c-muted);
+}
+.prose-zos table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 1.25rem;
+  font-size: 14.5px;
+}
+@media (max-width: 767px) {
+  .prose-zos table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+.prose-zos td code {
+  overflow-wrap: anywhere;
+}
+.prose-zos th,
+.prose-zos td {
+  text-align: left;
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid var(--c-line);
+  vertical-align: top;
+}
+.prose-zos th {
+  color: var(--c-muted);
+  font-weight: 500;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 13px;
+}
+.prose-zos hr {
+  border: 0;
+  border-top: 1px solid var(--c-line);
+  margin: 2rem 0;
+}
+.prose-zos img {
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--c-line);
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--c-accent);
+  animation: caret 1.05s steps(1) infinite;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+[data-js] .reveal {
+  opacity: 0;
+  filter: blur(6px);
+  transition:
+    opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  will-change: opacity, transform;
+}
+[data-js] .reveal-up {
+  transform: translateY(28px);
+}
+[data-js] .reveal-left {
+  transform: translateX(-32px);
+}
+[data-js] .reveal-right {
+  transform: translateX(32px);
+}
+[data-js] .reveal-scale {
+  transform: scale(0.94);
+}
+[data-js] .reveal.is-in {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-js] .reveal {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes char-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5em) rotateX(-70deg);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.char {
+  display: inline-block;
+  opacity: 0;
+  transform-origin: 50% 100%;
+  animation: char-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .char {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+@keyframes sheen {
+  to {
+    background-position: 200% center;
+  }
+}
+.grad-text {
+  color: var(--c-accent);
+}
+
+.tilt-scene {
+  perspective: 1500px;
+}
+.tilt-card {
+  --rx: 0deg;
+  --ry: 0deg;
+  --gx: 50%;
+  --gy: 50%;
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateX(calc(var(--rx) + 4deg)) rotateY(calc(var(--ry) - 6deg));
+  transition: transform 0.25s ease-out;
+}
+.tilt-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  background: radial-gradient(500px circle at var(--gx) var(--gy), rgb(255 255 255 / 0.1), transparent 55%);
+  mix-blend-mode: overlay;
+}
+.depth-1 {
+  transform: translateZ(40px);
+}
+.depth-2 {
+  transform: translateZ(90px);
+}
+@media (max-width: 767px) {
+  .tilt-card {
+    transform: none !important;
+  }
+  .depth-1,
+  .depth-2 {
+    transform: none;
+  }
+}
+
+@keyframes float {
+  50% {
+    transform: translateY(-9px);
+  }
+}
+.float {
+  animation: float 5s ease-in-out infinite;
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee-track {
+  animation: marquee 48s linear infinite;
+}
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+}
+
+.spot {
+  position: relative;
+  overflow: hidden;
+}
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+  background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--c-accent) 16%, transparent), transparent 65%);
+}
+.spot:hover::before {
+  opacity: 1;
+}
+.spot > * {
+  position: relative;
+}
+
+.boot {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--c-canvas);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.boot.leaving {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+[data-js]:not([data-booted]) .boot {
+  display: grid;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-js]:not([data-booted]) .boot {
+    display: none;
+  }
+}
+
+@keyframes pulse-x {
+  from {
+    transform: translateX(-20%);
+  }
+  to {
+    transform: translateX(520%);
+  }
+}
+.pipe-pulse {
+  animation: pulse-x 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pipe-pulse {
+    display: none;
+  }
+}
+
+@keyframes ping-dot {
+  75%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+.ping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: ping-dot 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes aurora {
+  0% {
+    transform: translate3d(-8%, -4%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(6%, 5%, 0) scale(1.18);
+  }
+  100% {
+    transform: translate3d(-8%, -4%, 0) scale(1);
+  }
+}
+.aurora {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.24;
+  animation: aurora 16s ease-in-out infinite;
+}
+[data-theme="light"] .aurora {
+  opacity: 0.22;
+}
+
+@keyframes border-spin {
+  to {
+    --angle: 360deg;
+  }
+}
+@property --angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+.glow-border {
+  position: relative;
+  border-radius: 14px;
+  background:
+    linear-gradient(var(--c-surface), var(--c-surface)) padding-box,
+    conic-gradient(from var(--angle), transparent 0 55%, var(--c-accent) 75%, transparent 90%) border-box;
+  border: 1px solid transparent;
+  animation: border-spin 6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow-border {
+    animation: none;
+    border-color: var(--c-line-strong);
+  }
+}
+

@@ -329,3 +329,81 @@ fn portsc(h: &Xhci, port: u8) -> usize {
     h.op + 0x400 + 0x10 * (port as usize - 1)
 }
 
+impl Xhci {
+    fn ring_db(&self, slot: u8, target: u8) {
+        w32(self.db + 4 * slot as usize, target as u32);
+    }
+
+    fn events(&mut self) {
+        let mut any = false;
+        loop {
+            let e = unsafe { read_volatile(self.ev.add(self.ev_idx)) };
+            if (e.c & 1 != 0) != self.ev_cycle {
+                break;
+            }
+            any = true;
+            self.ev_idx += 1;
+            if self.ev_idx == RING_TRBS {
+                self.ev_idx = 0;
+                self.ev_cycle = !self.ev_cycle;
+            }
+            let ty = (e.c >> 10) & 0x3F;
+            let slot = (e.c >> 24) as u8;
+            let code = (e.s >> 24) as u8;
+            match ty {
+                EV_COMMAND => self.cmd_done = Some((code, slot)),
+                EV_TRANSFER => {
+                    let ep = ((e.c >> 16) & 0x1F) as u8;
+                    if ep == 1 {
+                        self.xfer_done = Some((code, slot, e.s & 0xFF_FFFF));
+                    } else {
+                        self.interrupt_event(slot, ep, code, e.s & 0xFF_FFFF);
+                    }
+                }
+                EV_PORT => self.ports_dirty = true,
+                _ => {}
+            }
+        }
+        if any {
+            let addr = unsafe { self.ev.add(self.ev_idx) } as u64;
+            w64(self.rt + 0x38, addr | 8);
+        }
+    }
+
+    fn interrupt_event(&mut self, slot: u8, ep: u8, code: u8, residual: u32) {
+        let db = self.db;
+        let Some(Some(dev)) = self.devices.get_mut(slot as usize) else { return };
+        let Some(e) = dev.eps.iter_mut().find(|e| e.dci == ep) else { return };
+        if code == 1 || code == 13 {
+            e.errors = 0;
+            let got = e.mps.saturating_sub(residual as usize);
+            let data = unsafe { core::slice::from_raw_parts(e.buf, got) };
+            hid::report(e.kind, data);
+        } else {
+            e.errors = e.errors.saturating_add(1);
+            if e.errors > 8 {
+                return;
+            }
+        }
+        let (buf, mps) = (e.buf as u64, e.mps as u32);
+        e.ring.push(buf, mps, (TRB_NORMAL << 10) | (1 << 5) | (1 << 2));
+        w32(db + 4 * slot as usize, ep as u32);
+    }
+
+    fn command(&mut self, p: u64, c: u32) -> Result<u8, u8> {
+        self.cmd_done = None;
+        self.cmd.push(p, 0, c);
+        self.ring_db(0, 0);
+        let t = pit::ms() + 2000;
+        loop {
+            self.events();
+            if let Some((code, slot)) = self.cmd_done.take() {
+                return if code == 1 { Ok(slot) } else { Err(code) };
+            }
+            if pit::ms() >= t {
+                return Err(0xFF);
+            }
+            arch::wait_for_interrupt();
+        }
+    }
+

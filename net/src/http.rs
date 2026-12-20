@@ -12,6 +12,7 @@ pub struct Response {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub url: String,
+    pub verified: bool,
 }
 
 impl Response {
@@ -24,6 +25,7 @@ pub struct Prog {
     pub msg: String,
     pub got: usize,
     pub cancelled: bool,
+    pub insecure: bool,
     pub result: Option<Result<Response, String>>,
 }
 pub type Progress = Rc<RefCell<Prog>>;
@@ -41,7 +43,11 @@ fn alive(p: &Progress) -> Result<(), String> {
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
 pub fn fetch(url: &str) -> Progress {
-    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, result: None }));
+    fetch_with(url, false)
+}
+
+pub fn fetch_with(url: &str, insecure: bool) -> Progress {
+    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, insecure, result: None }));
     let (p2, u) = (p.clone(), url.to_string());
     super::spawn(async move {
         let r = get(&u, &p2).await;
@@ -122,10 +128,21 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
         let mut wb = alloc::vec![0u8; 16640];
         let mut conn = embedded_tls::TlsConnection::new(super::tls::TcpIo(tcp), &mut rb, &mut wb);
         let cfg = embedded_tls::TlsConfig::new().with_server_name(&u.host);
-        let provider = embedded_tls::UnsecureProvider::new::<embedded_tls::Aes128GcmSha256>(super::tls::ZRng::new());
-        conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await.map_err(|e| format!("TLS handshake failed: {:?}", e))?;
+        let insecure = prog.borrow().insecure;
+        let reason: super::verify::Reason = Rc::new(RefCell::new(None));
+        let provider = super::tls::Provider::new(!insecure, reason.clone());
+        if let Err(e) = conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await {
+            return Err(match reason.borrow().as_ref() {
+                Some(why) => format!("TLS certificate: {}", why),
+                None => format!("TLS handshake failed: {:?}", e),
+            });
+        }
         let mut io = TlsIo(conn);
-        return exchange(&mut io, u, prog).await;
+        let mut r = exchange(&mut io, u, prog).await;
+        if let Ok(r) = r.as_mut() {
+            r.verified = !insecure;
+        }
+        return r;
     }
     let mut tcp = tcp;
     exchange(&mut tcp, u, prog).await
@@ -222,7 +239,7 @@ fn parse_response(raw: &[u8], he: usize, url: &str) -> Result<Response, String> 
             body.truncate(n);
         }
     }
-    Ok(Response { status, reason, headers, body, url: url.to_string() })
+    Ok(Response { status, reason, headers, body, url: url.to_string(), verified: false })
 }
 
 fn dechunk(mut b: &[u8]) -> Vec<u8> {

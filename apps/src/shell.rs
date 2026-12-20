@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -89,6 +89,29 @@ fn row(t: &mut Terminal, cmd: &str, desc: &str) {
     t.print("\n");
 }
 
+const PRIME_LIMIT: usize = 3_000_000;
+
+fn prime_job(core: usize, cores: usize) -> usize {
+    let mut count = if core == 0 { 1 } else { 0 };
+    let mut n = 3 + 2 * core;
+    while n < PRIME_LIMIT {
+        let mut p = true;
+        let mut d = 3;
+        while d * d <= n {
+            if n % d == 0 {
+                p = false;
+                break;
+            }
+            d += 2;
+        }
+        if p {
+            count += 1;
+        }
+        n += 2 * cores;
+    }
+    count
+}
+
 fn start(t: &mut Terminal, prog: &str, args: &[String]) {
     let path = if prog.contains('/') || FS().exists(&fs::resolve(&t.cwd, prog)) { prog.to_string() } else { alloc::format!("/bin/{}", prog) };
     let cwd = t.cwd.clone();
@@ -120,6 +143,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
             row(t, "ps  kill <pid>", "list and stop user processes");
             row(t, "beep [hz] [ms]", "play a tone    play <file.wav> | play stop    volume [0-100]");
+            row(t, "cpus  smptest", "list CPU cores; run a parallel benchmark on all of them");
             row(t, "lsusb", "list USB devices");
             row(t, "lsblk mount", "disks and volumes (/mnt)");
             row(t, "free df cpu", "memory, disk and CPU info");
@@ -365,7 +389,33 @@ fn run(t: &mut Terminal, a: &[String]) {
         },
         "cpu" => {
             let c = kernel::arch::cpu_info();
-            t.println(&alloc::format!("{}\nvendor: {}", c.brand_str(), c.vendor_str()));
+            t.println(&alloc::format!("{}\nvendor: {}\ncores online: {} (of {} reported by ACPI)", c.brand_str(), c.vendor_str(), kernel::arch::smp::cores(), kernel::arch::smp::detected()));
+        }
+        "cpus" => {
+            let c = kernel::arch::cpu_info();
+            t.println(c.brand_str());
+            let n = kernel::arch::smp::cores();
+            for i in 0..n {
+                t.println(&alloc::format!("cpu{}  apic id {}  {}", i, kernel::arch::smp::apic_id(i), if i == 0 { "boot processor" } else { "application processor, online" }));
+            }
+            if kernel::arch::smp::detected() > n {
+                t.println(&alloc::format!("{} more reported by ACPI did not start", kernel::arch::smp::detected() - n));
+            }
+        }
+        "smptest" => {
+            let n = kernel::arch::smp::cores();
+            let t0 = pit::ms();
+            let one = kernel::arch::smp::run(prime_job, 1);
+            let t1 = pit::ms();
+            let all = kernel::arch::smp::run(prime_job, n);
+            let t2 = pit::ms();
+            let total: usize = all.iter().sum();
+            t.println(&alloc::format!("primes below {}: {} (single core) / {} (summed over {} cores)", PRIME_LIMIT, one[0], total, all.len()));
+            let (a, b) = ((t1 - t0).max(1), (t2 - t1).max(1));
+            t.println(&alloc::format!("1 core: {} ms   {} cores: {} ms   speedup x{}.{:02}", a, all.len(), b, a / b, a * 100 / b % 100));
+            if total != one[0] {
+                err(t, "results differ between runs");
+            }
         }
         "zfetch" | "neofetch" => zfetch(t),
         "ifconfig" | "ip" | "net" => crate::netcmds::ifconfig(t),

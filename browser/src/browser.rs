@@ -1,3 +1,4 @@
+use super::errpage;
 use super::html::{self, Doc, Kind};
 use super::imgdec::{self, Bitmap};
 use kernel::drivers::keyboard::{Key, KeyEvent};
@@ -26,6 +27,7 @@ struct Entry {
     doc: Rc<Doc>,
     scroll: i32,
     imgs: Vec<Img>,
+    error: bool,
 }
 
 struct Run {
@@ -58,6 +60,15 @@ struct Layout {
 struct Load {
     prog: Progress,
     url: String,
+    fallback: Option<String>,
+    earlier: Option<String>,
+    replace: bool,
+}
+
+impl Drop for Load {
+    fn drop(&mut self) {
+        http::cancel(&self.prog);
+    }
 }
 
 pub struct Browser {
@@ -88,7 +99,7 @@ const HOME: &str = "<h1>zOS Browser</h1>\
 <li><a href=\"https://search.marginalia.nu\">Marginalia</a> - search the small web</li>\
 <li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
 <li><a href=\"http://example.com\">example.com</a> - the classic example page</li></ul>\
-<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. There is no JavaScript and no images yet. HTTPS is encrypted (TLS 1.3), but server certificates are not verified yet, and a few sites with unusual certificates will not connect.</p>";
+<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. There is no JavaScript and no CSS. Press Esc to stop a page that is loading. HTTPS is encrypted (TLS 1.3), but server certificates are not verified yet, and a few sites with unusual certificates will not connect.</p>";
 
 fn encode(q: &str) -> String {
     let mut o = String::new();
@@ -121,9 +132,11 @@ impl Browser {
             view_h: 400,
             now: 0,
         };
-        match arg {
-            Some(a) if !a.trim().is_empty() => b.go(&a),
-            _ => b.home(),
+        b.home();
+        if let Some(a) = arg {
+            if !a.trim().is_empty() {
+                b.go(&a);
+            }
         }
         b
     }
@@ -142,10 +155,41 @@ impl Browser {
             self.entries.truncate(self.idx + 1);
         }
         let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-        self.entries.push(Entry { url, doc, scroll: 0, imgs });
+        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false });
         self.idx = self.entries.len() - 1;
         self.scroll = 0;
         self.layout = None;
+    }
+
+    fn place(&mut self, url: String, doc: Rc<Doc>, error: bool, replace: bool) {
+        if replace && !self.entries.is_empty() {
+            let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
+            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error };
+            self.layout = None;
+        } else {
+            self.push_entry(url, doc);
+            self.entries[self.idx].error = error;
+        }
+    }
+
+    fn start(&mut self, url: String, fallback: Option<String>, replace: bool) {
+        self.input = url.clone();
+        self.cursor = self.input.len();
+        self.editing = false;
+        self.status = "Loading".to_string();
+        self.loading = Some(Load { prog: http::fetch(&url), url, fallback, earlier: None, replace });
+    }
+
+    fn cancel(&mut self) {
+        if self.loading.take().is_none() {
+            return;
+        }
+        self.input = match self.entries.get(self.idx) {
+            Some(e) if e.url != "about:home" => e.url.clone(),
+            _ => String::new(),
+        };
+        self.cursor = self.input.len();
+        self.status = "Stopped".to_string();
     }
 
     fn go(&mut self, target: &str) {
@@ -156,35 +200,25 @@ impl Browser {
         if t == "about:home" {
             return self.home();
         }
-        let url = if t.contains("://") {
-            t.to_string()
+        let (url, fallback) = if t.contains("://") {
+            (t.to_string(), None)
         } else if !t.contains(' ') && (t.contains('.') || t.starts_with("localhost")) {
-            format!("https://{}", t)
+            (format!("https://{}", t), Some(format!("http://{}", t)))
         } else {
-            format!("{}{}", SEARCH, encode(t))
+            (format!("{}{}", SEARCH, encode(t)), None)
         };
-        self.input = url.clone();
-        self.cursor = self.input.len();
-        self.editing = false;
-        self.status = "Loading".to_string();
-        self.loading = Some(Load { prog: http::fetch(&url), url });
+        let replace = self.entries.get(self.idx).map(|e| e.error && e.url == url).unwrap_or(false);
+        self.start(url, fallback, replace);
     }
 
     fn reload(&mut self) {
-        if self.entries.is_empty() {
+        let Some(e) = self.entries.get(self.idx) else { return };
+        if e.url == "about:home" {
             return;
         }
-        let u = self.entries[self.idx].url.clone();
-        if u == "about:home" {
-            return;
-        }
-        if self.idx > 0 || true {
-            self.entries.remove(self.idx);
-            if self.idx > 0 {
-                self.idx -= 1;
-            }
-        }
-        self.go(&u);
+        let u = e.url.clone();
+        self.entries[self.idx].scroll = self.scroll;
+        self.start(u, None, true);
     }
 
     fn back(&mut self) {
@@ -211,12 +245,16 @@ impl Browser {
         self.status.clear();
     }
 
-    fn finish(&mut self, url: String, res: Result<http::Response, String>) {
+    fn finish(&mut self, url: String, res: Result<http::Response, String>, replace: bool, earlier: Option<String>) {
+        let mut error = false;
         let doc = match res {
-            Err(e) => Doc::simple(
-                "Can't load page",
-                &[(Kind::Heading(2), "This page can't be loaded"), (Kind::Para, &e), (Kind::Para, &url)],
-            ),
+            Err(e) => {
+                if e == http::CANCELLED {
+                    return;
+                }
+                error = true;
+                html::parse(&errpage::page(&url, &e, earlier.as_deref(), SEARCH), "about:error")
+            }
             Ok(r) => {
                 let ct = r.header("content-type").unwrap_or("").to_lowercase();
                 let status_note = if r.status >= 400 { Some(format!("The server answered {} {}", r.status, r.reason)) } else { None };
@@ -227,7 +265,7 @@ impl Browser {
                     d.title = r.url.rsplit('/').next().unwrap_or("image").to_string();
                     d.images.push(html::ImgRef { url: r.url.clone(), w: 0, h: 0 });
                     d.blocks.push(html::Block { kind: Kind::Image(0), spans: alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None }], indent: 0, bullet: String::new() });
-                    self.push_entry(r.url.clone(), Rc::new(d));
+                    self.place(r.url.clone(), Rc::new(d), false, replace);
                     self.entries[self.idx].imgs[0] = Img::Ready(bm);
                     self.status.clear();
                     return;
@@ -257,8 +295,7 @@ impl Browser {
                 }
             }
         };
-        let shown = if let Some(Load { .. }) = &self.loading { url.clone() } else { url.clone() };
-        self.push_entry(shown, Rc::new(doc));
+        self.place(url, Rc::new(doc), error, replace);
         self.status.clear();
     }
 
@@ -450,20 +487,32 @@ impl App for Browser {
             let (msg, done) = {
                 let p = l.prog.borrow();
                 let m = if p.got > 0 { format!("{} - {} KB", p.msg, p.got / 1024) } else { p.msg.clone() };
+                let m = if l.earlier.is_some() { format!("https failed, trying http: {}", m) } else { m };
                 (m, p.result.is_some())
             };
             self.status = msg;
             changed = true;
             if done {
-                let l = self.loading.take().unwrap();
+                let mut l = self.loading.take().unwrap();
                 let res = l.prog.borrow_mut().result.take().unwrap();
+                if let (Err(e), Some(fb)) = (&res, l.fallback.take()) {
+                    if errpage::offers_http_fallback(e) {
+                        let first = e.clone();
+                        self.start(fb, None, l.replace);
+                        if let Some(n) = self.loading.as_mut() {
+                            n.earlier = Some(first);
+                        }
+                        return true;
+                    }
+                }
                 let url = match &res {
                     Ok(r) => r.url.clone(),
                     Err(_) => l.url.clone(),
                 };
+                let (replace, earlier) = (l.replace, l.earlier.take());
                 self.input = url.clone();
                 self.cursor = self.input.len();
-                self.finish(url, res);
+                self.finish(url, res, replace, earlier);
             }
         }
         let page_busy = self.loading.is_some();
@@ -526,7 +575,11 @@ impl App for Browser {
                     } else if wm::widgets::hit(e.x, e.y, 46, 10, 32, 28) {
                         self.forward();
                     } else if wm::widgets::hit(e.x, e.y, 82, 10, 32, 28) {
-                        self.reload();
+                        if self.loading.is_some() {
+                            self.cancel();
+                        } else {
+                            self.reload();
+                        }
                     } else if e.x >= ax && e.y >= ay && e.y < ay + ah {
                         self.editing = true;
                         self.sel_all = true;
@@ -604,6 +657,7 @@ impl App for Browser {
                 self.sel_all = true;
                 self.cursor = self.input.len();
             }
+            Key::Esc => self.cancel(),
             Key::Char('r') if e.ctrl => self.reload(),
             Key::Char('h') if e.ctrl => self.home(),
             Key::Backspace => self.back(),
@@ -709,6 +763,10 @@ impl App for Browser {
                     c.thick_line(cx + 3, cy, cx - 4, cy + 6, 1, ic);
                     c.thick_line(cx + 3, cy, cx - 6, cy, 1, ic);
                 }
+                _ if self.loading.is_some() => {
+                    c.thick_line(cx - 5, cy - 5, cx + 5, cy + 5, 1, ic);
+                    c.thick_line(cx - 5, cy + 5, cx + 5, cy - 5, 1, ic);
+                }
                 _ => {
                     c.ring_round(cx - 6, cy - 6, 12, 12, 6, ic, 255);
                     c.triangle((cx + 2, cy - 8), (cx + 8, cy - 6), (cx + 4, cy - 1), ic);
@@ -746,7 +804,7 @@ impl App for Browser {
         } else {
             self.status.clone()
         };
-        let secure = self.entries.get(self.idx).map(|e| e.url.starts_with("https://")).unwrap_or(false);
+        let secure = self.entries.get(self.idx).map(|e| e.url.starts_with("https://") && !e.error).unwrap_or(false);
         let mut st = st;
         while gfx::text_width_sz(&st, 12, false) > c.w - 24 && st.len() > 4 {
             st.pop();

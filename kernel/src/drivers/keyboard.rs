@@ -44,7 +44,7 @@ static mut META: bool = false;
 static mut META_USED: bool = false;
 
 pub fn on_irq() {
-    while inb(0x64) & 0x21 == 0x01 {
+    while inb(0x64) != 0xFF && inb(0x64) & 0x21 == 0x01 {
         feed(inb(0x60));
     }
 }

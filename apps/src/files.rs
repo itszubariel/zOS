@@ -57,12 +57,12 @@ impl Files {
         if self.path == "/" { alloc::format!("/{}", name) } else { alloc::format!("{}/{}", self.path, name) }
     }
     fn open_sel(&mut self, i: usize) {
-        let (name, is_dir, _) = self.items[i].clone();
+        let (name, is_dir, size) = self.items[i].clone();
         let p = self.child(&name);
         if is_dir {
             self.go(&p);
         } else {
-            request(Action::Open(AppKind::Notes, Some(p)));
+            request(Action::Open(if size > 64 * 1024 { AppKind::Viewer } else { AppKind::Notes }, Some(p)));
         }
     }
     fn delete_sel(&mut self) {

@@ -457,3 +457,169 @@ impl Xhci {
         unsafe { base.add(idx * self.csz) as *mut u32 }
     }
 
+    fn scan_ports(&mut self) {
+        for port in 1..=self.max_ports {
+            let reg = portsc(self, port);
+            let v = r32(reg);
+            if v & PORT_CHANGE != 0 {
+                w32(reg, (v & PORTSC_PP) | (v & PORT_CHANGE));
+            }
+            let v = r32(reg);
+            let connected = v & PORTSC_CCS != 0;
+            let known = self.attached.contains(&port);
+            if !connected && known {
+                self.detach(port);
+            } else if connected && !known {
+                self.attach(port);
+            }
+        }
+    }
+
+    fn detach(&mut self, port: u8) {
+        self.attached.retain(|p| *p != port);
+        for s in 1..self.devices.len() {
+            let gone = matches!(&self.devices[s], Some(d) if d.root_port == port);
+            if gone {
+                let _ = self.command(0, (CMD_DISABLE_SLOT << 10) | ((s as u32) << 24));
+                self.devices[s] = None;
+                unsafe { self.dcbaa.add(s).write(0) };
+            }
+        }
+        hid::released();
+    }
+
+    fn attach(&mut self, port: u8) {
+        let reg = portsc(self, port);
+        if r32(reg) & PORTSC_PP == 0 {
+            w32(reg, PORTSC_PP);
+            delay(30);
+        }
+        if r32(reg) & PORTSC_PED == 0 {
+            w32(reg, PORTSC_PP | PORTSC_PR);
+            wait(|| r32(reg) & PORTSC_PRC != 0, 500);
+            let v = r32(reg);
+            w32(reg, (v & PORTSC_PP) | (v & PORT_CHANGE));
+            delay(10);
+        }
+        let v = r32(reg);
+        if v & PORTSC_PED == 0 || v & PORTSC_CCS == 0 {
+            return;
+        }
+        let speed = ((v >> 10) & 0xF) as u8;
+        self.attached.push(port);
+        let _ = self.enumerate(port, 0, 0, speed, None);
+    }
+
+    fn enumerate(&mut self, root: u8, route: u32, depth: u32, speed: u8, tt: Option<(u8, u8)>) -> Result<(), u8> {
+        let slot = self.command(0, CMD_ENABLE_SLOT << 10)?;
+        if slot == 0 || slot as usize >= self.devices.len() {
+            return Err(0xFD);
+        }
+        let csz = self.csz;
+        let out_ctx = dma(csz * 32, 4096);
+        let in_ctx = dma(csz * 33, 4096);
+        unsafe { self.dcbaa.add(slot as usize).write(out_ctx as u64) };
+        let ep0 = Ring::new();
+        let mps0: u32 = match speed {
+            4 | 5 => 512,
+            3 => 64,
+            _ => 8,
+        };
+        let mut slot_dw = [0u32; 8];
+        slot_dw[0] = route | ((speed as u32) << 20) | (1 << 27);
+        slot_dw[1] = (root as u32) << 16;
+        if let Some((hub, port)) = tt {
+            if speed == 1 || speed == 2 {
+                slot_dw[2] = hub as u32 | ((port as u32) << 8);
+            }
+        }
+        unsafe {
+            let icc = self.ctx(in_ctx, 0);
+            icc.add(1).write(3);
+            let sc = self.ctx(in_ctx, 1);
+            for (i, v) in slot_dw.iter().enumerate() {
+                sc.add(i).write(*v);
+            }
+            let ec = self.ctx(in_ctx, 2);
+            ec.add(1).write((3 << 1) | (4 << 3) | (mps0 << 16));
+            let dq = ep0.phys() | 1;
+            ec.add(2).write(dq as u32);
+            ec.add(3).write((dq >> 32) as u32);
+            ec.add(4).write(8);
+        }
+        self.devices[slot as usize] = Some(Device { slot, root_port: root, ep0, out_ctx, in_ctx, slot_dw, max_dci: 1, eps: Vec::new(), speed, route, vid: 0, pid: 0, hub: false });
+        self.command(in_ctx as u64, (CMD_ADDRESS << 10) | ((slot as u32) << 24))?;
+
+        let mut dd = [0u8; 18];
+        self.get(slot, 0x80, 6, 0x0100, 0, &mut dd[..8])?;
+        if speed == 2 || speed == 1 {
+            let real = if dd[7] == 0 { 8 } else { dd[7] as u32 };
+            if real != mps0 {
+                unsafe {
+                    let dev = self.devices[slot as usize].as_ref().unwrap();
+                    core::ptr::write_bytes(dev.in_ctx, 0, csz * 33);
+                    self.ctx(in_ctx, 0).add(1).write(2);
+                    self.ctx(in_ctx, 2).add(1).write((3 << 1) | (4 << 3) | (real << 16));
+                }
+                self.command(in_ctx as u64, (CMD_EVALUATE << 10) | ((slot as u32) << 24))?;
+            }
+        }
+        self.get(slot, 0x80, 6, 0x0100, 0, &mut dd)?;
+        let mut head = [0u8; 9];
+        self.get(slot, 0x80, 6, 0x0200, 0, &mut head)?;
+        let total = (u16::from_le_bytes([head[2], head[3]]) as usize).min(512);
+        let mut cfg = alloc::vec![0u8; total.max(9)];
+        self.get(slot, 0x80, 6, 0x0200, 0, &mut cfg)?;
+        let found = parse_config(&cfg);
+
+        let is_hub = dd[4] == 9 || found.iter().any(|f| f.class == 9);
+        if let Some(d) = self.devices[slot as usize].as_mut() {
+            d.vid = u16::from_le_bytes([dd[8], dd[9]]);
+            d.pid = u16::from_le_bytes([dd[10], dd[11]]);
+            d.hub = is_hub;
+        }
+        let hid_eps: Vec<&Found> = found.iter().filter(|f| f.class == 3 && f.subclass == 1 && (f.protocol == 1 || f.protocol == 2) && f.ep.is_some()).collect();
+        if !is_hub && hid_eps.is_empty() {
+            return Ok(());
+        }
+        self.set(slot, 0x00, 9, cfg[5] as u16, 0)?;
+
+        if is_hub {
+            if depth + 1 >= MAX_DEPTH {
+                return Ok(());
+            }
+            let mut hd = [0u8; 8];
+            self.get(slot, 0xA0, 6, 0x2900, 0, &mut hd)?;
+            let nports = hd[2].min(15);
+            {
+                let dev = self.devices[slot as usize].as_mut().unwrap();
+                dev.slot_dw[0] |= 1 << 26;
+                dev.slot_dw[1] = (dev.slot_dw[1] & 0x00FF_FFFF) | ((nports as u32) << 24);
+                unsafe {
+                    core::ptr::write_bytes(dev.in_ctx, 0, csz * 33);
+                }
+            }
+            unsafe {
+                let dev = self.devices[slot as usize].as_ref().unwrap();
+                self.ctx(in_ctx, 0).add(1).write(1);
+                let sc = self.ctx(in_ctx, 1);
+                for (i, v) in dev.slot_dw.iter().enumerate() {
+                    sc.add(i).write(*v);
+                }
+            }
+            self.command(in_ctx as u64, (CMD_CONFIGURE << 10) | ((slot as u32) << 24))?;
+            let child_tt = if speed == 3 { Some((slot, 0)) } else { tt };
+            self.walk_hub(slot, root, route, depth, nports, child_tt, speed == 3);
+            return Ok(());
+        }
+
+        for f in hid_eps {
+            let kind = if f.protocol == 1 { hid::Kind::Keyboard } else { hid::Kind::Mouse };
+            let _ = self.set(slot, 0x21, 0x0B, 0, f.interface as u16);
+            let _ = self.set(slot, 0x21, 0x0A, 0, f.interface as u16);
+            let ep = f.ep.unwrap();
+            self.add_interrupt_ep(slot, speed, ep, kind)?;
+        }
+        Ok(())
+    }
+

@@ -6,6 +6,7 @@ export type Tone = "fg" | "dim" | "ok" | "bad" | "acc";
 export type SimData = {
   version: string;
   released: string;
+  motd: string;
 };
 
 export interface Ctx {
@@ -36,6 +37,7 @@ const ART = [
   " /____/\\____//____/  ",
 ];
 
+const kib = (n: number) => (n < 1024 ? `${n} B` : `${Math.floor(n / 1024)}.${Math.floor(((n % 1024) * 10) / 1024)} KiB`);
 
 function parseRedirect(args: string[]) {
   const i = args.findIndex((a) => a === ">" || a === ">>");
@@ -51,6 +53,7 @@ const commands: Record<string, Cmd> = {
       ["echo hi > file", "write text to a file (>> appends)"],
       ["zfetch", "system information"],
       ["hello  ps  smptest", "user programs and the multi-core benchmark"],
+      ["update  motd", "ask zosrs.com for the latest version and a tip"],
       ["beep  play <file>", "make some noise"],
       ["theme dark|light", "switch this desktop's theme"],
       ["open notes|snake", "open an app"],
@@ -181,6 +184,19 @@ const commands: Record<string, Cmd> = {
     c.out("*** KERNEL PANIC ***", "bad");
     c.out("user requested panic from the terminal", "bad");
     c.out("(just kidding: this is a web page, nothing broke)", "dim");
+  },
+  async update(c) {
+    c.out("... asking https://zosrs.com/api/latest", "dim");
+    await c.sleep(450);
+    if (c.cancelled()) return;
+    c.out(`this system : zOS ${c.data.version}`);
+    c.out(`latest      : zOS ${c.data.version}  (released ${c.data.released})`);
+    c.out("you are up to date", "ok");
+  },
+  async motd(c) {
+    await c.sleep(300);
+    if (c.cancelled()) return;
+    c.out(c.data.motd, "ok");
   },
   beep(c, a) {
     const f = Math.min(4000, Math.max(50, Number(a[0]) || 880));

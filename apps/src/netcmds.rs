@@ -85,6 +85,35 @@ pub fn ping(t: &mut Terminal, args: &[String]) {
     });
 }
 
+pub fn wget(t: &mut Terminal, args: &[String]) {
+    let mut insecure = false;
+    let mut url: Option<String> = None;
+    let mut file: Option<String> = None;
+    for a in args {
+        match a.as_str() {
+            "-k" => insecure = true,
+            a if a.starts_with('-') => {}
+            a if url.is_none() => url = Some(a.to_string()),
+            a => file = Some(a.to_string()),
+        }
+    }
+    let Some(url) = url else { return t.print_c("usage: wget [-k] <url> [file]\n", R_BAD) };
+    let name = file.unwrap_or_else(|| {
+        let path = url.split(['?', '#']).next().unwrap_or("");
+        let after = path.split_once("://").map(|(_, r)| r).unwrap_or(path);
+        match after.split_once('/') {
+            Some((_, p)) if !p.trim_end_matches('/').is_empty() => p.trim_end_matches('/').rsplit('/').next().unwrap_or("index.html").to_string(),
+            _ => "index.html".to_string(),
+        }
+    });
+    let mut a = alloc::vec![String::from("-o"), name];
+    if insecure {
+        a.push(String::from("-k"));
+    }
+    a.push(url);
+    curl(t, &a);
+}
+
 pub fn curl(t: &mut Terminal, args: &[String]) {
     let mut headers_only = false;
     let mut insecure = false;

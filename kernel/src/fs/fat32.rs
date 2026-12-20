@@ -440,3 +440,56 @@ impl Vol {
         Ok(v.into_iter().filter(|e| e.name != "." && e.name != "..").collect())
     }
 
+    fn walk(&mut self, path: &str) -> R<Option<Ent>> {
+        let mut cur = Ent { name: String::new(), short: [0; 11], attr: ATTR_DIR, cluster: self.root, size: 0, off: 0, lfn_off: 0 };
+        for comp in path.split('/').filter(|c| !c.is_empty()) {
+            if !cur.is_dir() {
+                return Ok(None);
+            }
+            let want = fold(comp);
+            let cl = if cur.cluster == 0 { self.root } else { cur.cluster };
+            let ents = self.read_dir(cl)?;
+            match ents.into_iter().find(|e| fold(&e.name) == want) {
+                Some(e) => cur = e,
+                None => return Ok(None),
+            }
+        }
+        if cur.is_dir() && cur.cluster == 0 {
+            cur.cluster = self.root;
+        }
+        Ok(Some(cur))
+    }
+
+    fn split(path: &str) -> (&str, &str) {
+        let p = path.trim_end_matches('/');
+        match p.rfind('/') {
+            Some(i) => (&p[..i], &p[i + 1..]),
+            None => ("", p),
+        }
+    }
+
+    pub fn stat(&mut self, path: &str) -> Option<(bool, usize)> {
+        self.walk(path).ok().flatten().map(|e| (e.is_dir(), e.size as usize))
+    }
+
+    pub fn list(&mut self, path: &str) -> Option<Vec<(String, bool, usize)>> {
+        let d = self.walk(path).ok()??;
+        if !d.is_dir() {
+            return None;
+        }
+        let mut v: Vec<(String, bool, usize)> = self.read_dir(d.cluster).ok()?.into_iter().map(|e| (e.name.clone(), e.is_dir(), e.size as usize)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        Some(v)
+    }
+
+    pub fn read(&mut self, path: &str) -> Option<Vec<u8>> {
+        let e = self.walk(path).ok()??;
+        if e.is_dir() || e.size as usize > MAX_READ {
+            return None;
+        }
+        if e.size == 0 {
+            return Some(Vec::new());
+        }
+        self.read_chain(e.cluster, e.size as usize).ok()
+    }
+

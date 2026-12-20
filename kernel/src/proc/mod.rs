@@ -1,0 +1,280 @@
+pub mod builtin;
+pub mod elf;
+pub mod syscall;
+pub mod vm;
+
+use crate::arch::{gdt, idt::Frame};
+use crate::drivers::pit;
+use crate::fs;
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::arch::{asm, global_asm};
+use vm::Space;
+
+global_asm!(
+    r#"
+.global ctx_switch
+ctx_switch:
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [rdi], rsp
+    mov rsp, rsi
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+.global user_tramp
+user_tramp:
+    iretq
+"#
+);
+
+unsafe extern "C" {
+    fn ctx_switch(save: *mut usize, load: usize);
+    fn user_tramp();
+}
+
+const KSTACK: usize = 32 * 1024;
+const BRK_MAX: usize = 16 * 1024 * 1024;
+const OUT_LIMIT: usize = 64 * 1024;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum State {
+    Ready,
+    Running,
+    Sleeping(u64),
+    WaitInput,
+    Exited(i32),
+}
+
+pub struct OpenFile {
+    pub data: Vec<u8>,
+    pub pos: usize,
+    pub path: Option<String>,
+    pub append: bool,
+}
+
+pub struct Process {
+    pub pid: u32,
+    pub name: String,
+    pub cwd: String,
+    space: Option<Space>,
+    kstack: Option<Vec<u8>>,
+    ksp: usize,
+    pub state: State,
+    pub brk: usize,
+    brk_start: usize,
+    pub out: Vec<u8>,
+    pub input: VecDeque<u8>,
+    pub eof: bool,
+    pub files: Vec<Option<OpenFile>>,
+    pub started: u64,
+    pub ended: u64,
+    pub slices: u64,
+}
+
+static mut PROCS: Vec<Box<Process>> = Vec::new();
+static mut CURRENT: u32 = 0;
+static mut MAIN_KSP: usize = 0;
+static mut NEXT_PID: u32 = 1;
+
+fn procs() -> &'static mut Vec<Box<Process>> {
+    unsafe { &mut *(&raw mut PROCS) }
+}
+
+pub fn init() {
+    vm::init();
+}
+
+pub fn current() -> Option<&'static mut Process> {
+    let pid = unsafe { CURRENT };
+    if pid == 0 {
+        return None;
+    }
+    get(pid)
+}
+
+pub fn get(pid: u32) -> Option<&'static mut Process> {
+    procs().iter_mut().find(|p| p.pid == pid).map(|p| &mut **p)
+}
+
+pub fn spawn(path: &str, args: &[String], cwd: &str) -> Result<u32, String> {
+    let full = fs::resolve(cwd, path);
+    let data = match fs::fs().read(&full) {
+        Some(d) => d.clone(),
+        None => return Err(alloc::format!("{}: no such file", path)),
+    };
+    let mut space = Space::new().ok_or("out of memory")?;
+    let img = elf::load(&mut space, &data).map_err(|e| alloc::format!("{}: {}", path, e))?;
+    let stack_low = vm::USER_TOP - elf::STACK_SIZE;
+    let mut a = stack_low;
+    while a < vm::USER_TOP {
+        if !space.map(a, true) {
+            return Err("out of memory".to_string());
+        }
+        a += vm::PAGE;
+    }
+    let mut argv: Vec<String> = Vec::new();
+    argv.push(fs::basename(&full).to_string());
+    argv.extend(args.iter().cloned());
+    let mut sp = vm::USER_TOP - 64;
+    let mut ptrs: Vec<u64> = Vec::new();
+    for s in &argv {
+        sp -= s.len() + 1;
+        let mut b = s.as_bytes().to_vec();
+        b.push(0);
+        space.copy_out(sp, &b);
+        ptrs.push(sp as u64);
+    }
+    sp &= !15;
+    let mut table: Vec<u8> = Vec::new();
+    table.extend_from_slice(&(argv.len() as u64).to_le_bytes());
+    for p in &ptrs {
+        table.extend_from_slice(&p.to_le_bytes());
+    }
+    table.extend_from_slice(&0u64.to_le_bytes());
+    sp -= table.len();
+    sp &= !15;
+    space.copy_out(sp, &table);
+
+    let mut kstack = alloc::vec![0u8; KSTACK];
+    let top = (kstack.as_mut_ptr() as usize + KSTACK) & !15;
+    let frame = top - 5 * 8;
+    unsafe {
+        let f = frame as *mut u64;
+        *f = img.entry as u64;
+        *f.add(1) = gdt::USER_CS as u64;
+        *f.add(2) = 0x202;
+        *f.add(3) = sp as u64;
+        *f.add(4) = gdt::USER_SS as u64;
+        let ret = frame - 8;
+        *(ret as *mut u64) = user_tramp as usize as u64;
+        for i in 1..=6 {
+            *((ret - i * 8) as *mut u64) = 0;
+        }
+        let ksp = ret - 6 * 8;
+        let pid = NEXT_PID;
+        NEXT_PID += 1;
+        procs().push(Box::new(Process {
+            pid,
+            name: fs::basename(&full).to_string(),
+            cwd: cwd.to_string(),
+            space: Some(space),
+            kstack: Some(kstack),
+            ksp,
+            state: State::Ready,
+            brk: img.brk,
+            brk_start: img.brk,
+            out: Vec::new(),
+            input: VecDeque::new(),
+            eof: false,
+            files: Vec::new(),
+            started: pit::ms(),
+            ended: 0,
+            slices: 0,
+        }));
+        Ok(pid)
+    }
+}
+
+fn interrupts_on() -> bool {
+    let f: u64;
+    unsafe { asm!("pushfq", "pop {}", out(reg) f) };
+    f & 0x200 != 0
+}
+
+fn run(pid: u32) {
+    let Some(p) = get(pid) else { return };
+    let cr3 = p.space.as_ref().map(|s| s.pml4).unwrap_or(0);
+    if cr3 == 0 {
+        return;
+    }
+    let top = (p.kstack.as_ref().unwrap().as_ptr() as usize + KSTACK) & !15;
+    let on = interrupts_on();
+    crate::arch::cli();
+    gdt::set_rsp0(top as u64);
+    p.state = State::Running;
+    p.slices += 1;
+    unsafe {
+        CURRENT = pid;
+        vm::load_cr3(cr3);
+        ctx_switch(&raw mut MAIN_KSP, p.ksp);
+        vm::load_cr3(vm::kernel_cr3());
+        CURRENT = 0;
+    }
+    if on {
+        unsafe { asm!("sti") };
+    }
+}
+
+fn back_to_main() {
+    let p = current().expect("no current process");
+    unsafe { ctx_switch(&raw mut p.ksp, MAIN_KSP) };
+}
+
+pub fn yield_now() {
+    if let Some(p) = current() {
+        p.state = State::Ready;
+    }
+    back_to_main();
+}
+
+pub fn block(state: State) {
+    if let Some(p) = current() {
+        p.state = state;
+    }
+    back_to_main();
+}
+
+pub fn preempt() {
+    if current().is_some() {
+        yield_now();
+    }
+}
+
+fn flush_files(p: &mut Process) {
+    for f in p.files.iter_mut() {
+        if let Some(of) = f.take() {
+            if let Some(path) = of.path {
+                let _ = if of.append { fs::fs().append(&path, &of.data) } else { fs::fs().write(&path, &of.data) };
+            }
+        }
+    }
+}
+
+pub fn exit_current(code: i32) -> ! {
+    if let Some(p) = current() {
+        flush_files(p);
+        p.state = State::Exited(code);
+        p.ended = pit::ms();
+    }
+    back_to_main();
+    loop {
+        crate::arch::wait_for_interrupt();
+    }
+}
+
+pub fn fault(f: &Frame) {
+    let cr2: u64;
+    unsafe { asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack)) };
+    if let Some(p) = current() {
+        let msg = alloc::format!("fault: exception {} err {:#x} at rip {:#x} (cr2 {:#x})\n", f.vec, f.err, f.rip, cr2);
+        p.out.extend_from_slice(msg.as_bytes());
+    }
+    exit_current(-11);
+}
+
+fn cleanup(p: &mut Process) {
+    p.space = None;
+    p.kstack = None;
+}
+

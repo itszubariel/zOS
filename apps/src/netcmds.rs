@@ -74,12 +74,14 @@ pub fn ping(t: &mut Terminal, args: &[String]) {
 
 pub fn curl(t: &mut Terminal, args: &[String]) {
     let mut headers_only = false;
+    let mut insecure = false;
     let mut out_file: Option<String> = None;
     let mut url: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "-I" | "-i" => headers_only = true,
+            "-k" => insecure = true,
             "-o" => {
                 i += 1;
                 out_file = args.get(i).cloned();
@@ -89,11 +91,11 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
         }
         i += 1;
     }
-    let Some(url) = url else { return t.print_c("usage: curl [-I] [-o file] <url>\n", R_BAD) };
+    let Some(url) = url else { return t.print_c("usage: curl [-I] [-k] [-o file] <url>\n", R_BAD) };
     let j = start(t);
     let cwd = t.cwd.clone();
     spawn(async move {
-        let prog = http::fetch(&url);
+        let prog = http::fetch_with(&url, insecure);
         let mut last = String::new();
         loop {
             {
@@ -115,6 +117,9 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
                 let ct = r.header("content-type").unwrap_or("?").to_string();
                 let color = if r.status < 400 { R_GOOD } else { R_BAD };
                 say(&j, color, format!("HTTP {} {}   {} bytes   {}", r.status, r.reason, r.body.len(), ct));
+                if insecure && r.url.starts_with("https://") {
+                    say(&j, R_BAD, "certificate was NOT verified (-k)");
+                }
                 if headers_only {
                     for (k, v) in &r.headers {
                         say(&j, R_DIM, format!("{}: {}", k, v));

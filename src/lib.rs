@@ -23,6 +23,7 @@ fn make_app(kind: AppKind, arg: Option<String>) -> Box<dyn App> {
 fn poll() {
     net::poll();
     drivers::usb::poll();
+    drivers::audio::poll();
     kernel::proc::schedule();
 }
 
@@ -71,6 +72,10 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     splash.step("Display initialised", 46, 120);
     let usb_n = drivers::usb::init();
     splash.step(&if usb_n > 0 { alloc::format!("Input devices online (USB: {})", usb_n) } else { String::from("Input devices online") }, 62, 120);
+    let audio_ok = drivers::audio::init();
+    if audio_ok {
+        splash.step("Sound card online", 70, 80);
+    }
     let net_ok = net::init();
     splash.step(if net_ok { "Network adapter online" } else { "No network adapter" }, 72, 120);
     let disks = drivers::block::scan();
@@ -86,6 +91,9 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
 
     arch::dbg("desktop created\n");
     desk.first_frame();
+    if audio_ok {
+        drivers::audio::chime();
+    }
     arch::dbg("first frame\n");
     let (sw, wh) = desk.screen_size();
     let m = (sw / 40).clamp(12, 48);

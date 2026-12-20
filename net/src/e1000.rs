@@ -178,6 +178,13 @@ impl E1000 {
 }
 
 pub struct RxTok(Vec<u8>);
+
+impl RxTok {
+    pub fn into_inner(self) -> Vec<u8> {
+        self.0
+    }
+}
+
 pub struct TxTok(*mut E1000);
 
 impl RxToken for RxTok {

@@ -193,3 +193,10 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         crate::proc::preempt();
     }
 }
+
+pub fn load_on_ap() {
+    unsafe {
+        let ptr = IdtPtr { limit: (256 * 16 - 1) as u16, base: &raw mut IDT as u64 };
+        asm!("lidt [{}]", in(reg) &ptr, options(readonly, nostack));
+    }
+}

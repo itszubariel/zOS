@@ -39,9 +39,19 @@ pub fn parse(u: &str) -> Result<Url, String> {
         Some(i) => (&rest[..i], alloc::format!("/{}", &rest[i..])),
         None => (rest, "/".to_string()),
     };
-    let (host, port) = match hostport.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => (h, p.parse().map_err(|_| "bad port".to_string())?),
-        _ => (hostport, if https { 443 } else { 80 }),
+    let default_port = if https { 443 } else { 80 };
+    let (host, port) = if let Some(r) = hostport.strip_prefix('[') {
+        let (h, after) = r.split_once(']').ok_or("bad IPv6 address".to_string())?;
+        match after.strip_prefix(':') {
+            Some(p) if !p.is_empty() => (h, p.parse().map_err(|_| "bad port".to_string())?),
+            Some(_) => return Err("bad port".to_string()),
+            None => (h, default_port),
+        }
+    } else {
+        match hostport.rsplit_once(':') {
+            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => (h, p.parse().map_err(|_| "bad port".to_string())?),
+            _ => (hostport, default_port),
+        }
     };
     if host.is_empty() {
         return Err("empty host".to_string());
@@ -50,10 +60,14 @@ pub fn parse(u: &str) -> Result<Url, String> {
 }
 
 impl Url {
+    pub fn host_header(&self) -> String {
+        if self.host.contains(':') { alloc::format!("[{}]", self.host) } else { self.host.clone() }
+    }
+
     pub fn to_string(&self) -> String {
         let default = if self.https { 443 } else { 80 };
         let p = if self.port == default { String::new() } else { alloc::format!(":{}", self.port) };
-        alloc::format!("{}://{}{}{}", if self.https { "https" } else { "http" }, self.host, p, self.path)
+        alloc::format!("{}://{}{}{}", if self.https { "https" } else { "http" }, self.host_header(), p, self.path)
     }
 }
 

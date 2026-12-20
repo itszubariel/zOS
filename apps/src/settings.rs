@@ -31,6 +31,7 @@ fn collect() -> Vec<(String, String)> {
     } else {
         r.push((String::from("USB"), String::from("no controller found")));
     }
+    r.push((String::from("CPU cores"), format!("{} online", kernel::arch::smp::cores())));
     if kernel::drivers::audio::present() {
         r.push((String::from("Sound"), format!("{}, volume {}%", kernel::drivers::audio::device_name(), kernel::drivers::audio::volume())));
     } else {

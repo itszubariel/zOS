@@ -347,6 +347,19 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "zfetch" | "neofetch" => zfetch(t),
         "ifconfig" | "ip" | "net" => crate::netcmds::ifconfig(t),
+        "lsusb" => {
+            if !kernel::drivers::usb::present() {
+                t.println("no USB controller found");
+            } else {
+                let list = kernel::drivers::usb::list();
+                if list.is_empty() {
+                    t.println("USB controller found, no devices attached");
+                }
+                for l in list {
+                    t.println(&l);
+                }
+            }
+        }
         "browse" | "browser" | "www" => wm::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
         "ping" => crate::netcmds::ping(t, &rest),
         "nslookup" | "dig" | "host" => crate::netcmds::nslookup(t, &rest),

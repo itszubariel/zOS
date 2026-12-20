@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0] - 2026-12-20
+Housekeeping: automated checks and release tags. No user-visible changes.
+
+### Added
+- GitHub Actions workflow (`.github/workflows/ci.yml`): every pull request and push to `boot` builds the kernel
+  and the ISO, boots it headless in QEMU and fails if the screen is blank.
+- `tools/smoke.sh`: the boot-and-screenshot check CI runs, usable locally (`./build.sh build && tools/smoke.sh`).
+- Release tags `v0.2.0` to `v0.6.0` on the merge commits.
+
 ## [0.6.0] - 2026-12-20
 Repository reorganisation. No user-visible changes: the single crate became a Cargo workspace.
 

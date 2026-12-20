@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest", "pkg", "update", "motd",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -139,6 +139,8 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "browse [url]", "open the web browser");
             row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "wget <url> [file]", "download a file (saves it in the current folder)");
+            row(t, "pkg <command>", "install programs and files from zosrs.com (pkg help)");
+            row(t, "update  motd", "check for a newer zOS    message of the day");
             row(t, "ping nslookup ifconfig", "network tools (IPv4 and IPv6)");
             row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
             row(t, "ps  kill <pid>", "list and stop user processes");
@@ -459,6 +461,9 @@ fn run(t: &mut Terminal, a: &[String]) {
         "nslookup" | "dig" | "host" => crate::netcmds::nslookup(t, &rest),
         "curl" => crate::netcmds::curl(t, &rest),
         "wget" => crate::netcmds::wget(t, &rest),
+        "pkg" => crate::pkg::pkg(t, &rest),
+        "update" => crate::netcmds::update(t, &rest),
+        "motd" => crate::netcmds::motd(t, &rest),
         "theme" => match rest.first().map(|s| s.as_str()) {
             None => t.println(&alloc::format!("current: {}   usage: theme dark|light|toggle", wm::mode_name())),
             Some("dark") => wm::request(Action::SetDark(true)),

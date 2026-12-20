@@ -120,7 +120,8 @@ const HOME: &str = "<h1>zOS Browser</h1>\
 <li><a href=\"https://en.wikipedia.org/wiki/Special:Random\">Wikipedia</a> - a random article</li>\
 <li><a href=\"https://search.marginalia.nu\">Marginalia</a> - search the small web</li>\
 <li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
-<li><a href=\"http://example.com\">example.com</a> - the classic example page</li></ul>\
+<li><a href=\"http://example.com\">example.com</a> - the classic example page</li>\
+<li><a href=\"https://zosrs.com/start\">zosrs.com/start</a> - the zOS project start page</li></ul>\
 <hr><p>This is a small reader-style browser: it shows text, headings, lists and links. It applies a small part of CSS (colours, backgrounds, sizes, alignment) but has no JavaScript and does not load external stylesheets. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3 and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page, and a few servers that only speak TLS 1.2 will not connect.</p>";
 
 fn encode(q: &str) -> String {

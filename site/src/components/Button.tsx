@@ -34,7 +34,7 @@ export function Button({
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "className">) {
   const cls = `${base} ${variants[variant]} ${sizes[size]} ${className}`;
   if (href) {
-    const external = /^https?:/.test(href);
+    const external = /^https?:/.test(href) || href === "/start";
     return external ? (
       <a href={href} className={cls} {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
         {children}

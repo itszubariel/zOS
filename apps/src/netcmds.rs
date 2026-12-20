@@ -189,3 +189,71 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
         finish(&j);
     });
 }
+
+pub const SITE: &str = "https://zosrs.com";
+
+fn version_key(v: &str) -> (u32, u32, u32) {
+    let mut it = v.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse::<u32>().unwrap_or(0));
+    (it.next().unwrap_or(0), it.next().unwrap_or(0), it.next().unwrap_or(0))
+}
+
+pub fn update(t: &mut Terminal, args: &[String]) {
+    if !net::present() {
+        return t.print_c("update: no network adapter found\n", R_BAD);
+    }
+    let url = args.first().cloned().unwrap_or_else(|| format!("{}/api/latest", SITE));
+    let j = start(t);
+    spawn(async move {
+        say(&j, R_DIM, format!("... asking {}", url));
+        match crate::pkg::download(&url).await {
+            Err(e) => say(&j, R_BAD, format!("update: {}", e)),
+            Ok(body) => {
+                let parsed = core::str::from_utf8(&body).map_err(|_| String::from("not text")).and_then(net::json::parse);
+                match parsed {
+                    Err(e) => say(&j, R_BAD, format!("update: unreadable answer ({})", e)),
+                    Ok(v) => {
+                        let latest = v.get("version").and_then(|x| x.str()).unwrap_or("?").to_string();
+                        let date = v.get("released").and_then(|x| x.str()).unwrap_or("?");
+                        say(&j, R_FG, format!("this system : zOS {}", kernel::VERSION));
+                        say(&j, R_FG, format!("latest      : zOS {}  (released {})", latest, date));
+                        let (a, b) = (version_key(kernel::VERSION), version_key(&latest));
+                        if b > a {
+                            say(&j, R_GOOD, "a newer version is available");
+                            if let Some(n) = v.get("notes").and_then(|x| x.str()) {
+                                say(&j, R_DIM, format!("what changed: {}", n));
+                            }
+                            match v.get("iso").and_then(|x| x.get("url")).and_then(|x| x.str()) {
+                                Some(u) => say(&j, R_DIM, format!("download    : {}", u)),
+                                None => say(&j, R_DIM, format!("get it      : {}/download", SITE)),
+                            }
+                        } else if b == a {
+                            say(&j, R_GOOD, "you are up to date");
+                        } else {
+                            say(&j, R_DIM, "this build is newer than the latest release");
+                        }
+                    }
+                }
+            }
+        }
+        finish(&j);
+    });
+}
+
+pub fn motd(t: &mut Terminal, args: &[String]) {
+    if !net::present() {
+        return t.print_c("motd: no network adapter found\n", R_BAD);
+    }
+    let url = args.first().cloned().unwrap_or_else(|| format!("{}/api/motd", SITE));
+    let j = start(t);
+    spawn(async move {
+        match crate::pkg::download(&url).await {
+            Err(e) => say(&j, R_BAD, format!("motd: {}", e)),
+            Ok(body) => {
+                let line = String::from_utf8_lossy(&body).trim().to_string();
+                let line: String = line.chars().filter(|c| c.is_ascii() && !c.is_control()).take(200).collect();
+                say(&j, R_GOOD, line);
+            }
+        }
+        finish(&j);
+    });
+}

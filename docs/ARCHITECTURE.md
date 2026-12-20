@@ -56,10 +56,22 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 ## Multiple cores
 `arch/acpi.rs` finds the MADT (from the Multiboot2 ACPI tag, falling back to a BIOS-area scan for the RSDP) and lists the enabled local APICs. `arch/apic.rs` turns on the boot processor's local APIC with LINT0 as ExtINT, so the legacy PIC keeps delivering IRQs, and sends INIT and SIPI IPIs. `arch/smp.rs` copies a trampoline (16-bit real mode, then 32-bit protected mode with a temporary GDT, then long mode with the boot page tables) to 0x8000 and starts the cores one at a time, each with its own 64 KiB stack; an application processor loads the kernel GDT and IDT, enables its APIC and then spins on a generation counter, running whatever job the boot core posts and reporting a result. Interrupts stay disabled on the extra cores. The heap lock is what makes allocation from several cores safe; nothing else in the kernel is, which is why the extra cores only run self-contained jobs.
 
-## The website
+## Packages, updates and the website
+`apps/src/pkg.rs` implements `pkg`. The index is a JSON file (`format`, `updated`, and `packages`, each with a name, a
+version, a kind, a description and a list of files with `path`, `dest`, `size` and `sha256`); `net/src/json.rs` is a
+small parser for it (objects, arrays, strings, integers, nesting limited to 16 levels). To install a package it
+downloads every file over the same HTTP/TLS client as `curl`, checks the size and the SHA-256 (`net::sha256_hex`), and
+only when all files pass does it write them, creating folders as needed. What was installed is recorded in
+`/etc/pkg/installed`, and the index address in `/etc/pkg/repo` (default `https://pkg.zosrs.com`). Paths are
+sanity-checked: destinations must be absolute, free of `..` and outside `/mnt`, and files are capped at 8 MiB. There are no
+signatures yet, so the hash only guards against corruption and a tampered file, not against a compromised index.
+`update` and `motd` fetch `/api/latest` and `/api/motd` from `zosrs.com` and print the answer.
+
 `site/` is the website: a Next.js app (App Router, Tailwind, static pages) deployed on Vercel. `proxy.ts` maps
-`wiki.` and `dl.` onto the docs and download pages. `scripts/sync-content.mjs` copies the docs and the screenshots
-from the repository and counts lines of Rust for the front page, so the site always matches the code.
+`wiki.`, `dl.` and `pkg.` onto the docs, downloads and package pages. `scripts/sync-content.mjs` copies the docs and the
+screenshots from the repository and counts lines of Rust for the front page, so the site always matches the code.
+`tools/mkpkg.py` builds the packages: it copies the programs from `user/bin`, generates the sample sounds and text, and
+rewrites `site/public/pkg/index.json` with sizes and hashes.
 
 ## Building
 `./build.sh build` first builds the user programs (`user/`), then runs `cargo build --release --target x86_64-unknown-none`, links `libzos.a` with the boot stub

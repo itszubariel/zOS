@@ -1,16 +1,33 @@
 # Changelog
 
+## [0.20.0] - 2026-12-21
+Domain services: a package manager and update check that talk to zosrs.com.
+
+### Added
+- `pkg list | search | info | install | remove | installed | repo`: installs programs and files from the package index.
+  Every file's size and SHA-256 are checked before anything is written, and nothing is written if one file fails.
+- `update` compares this version with the latest release published at `zosrs.com/api/latest`; `motd` prints the message
+  of the day from `zosrs.com/api/motd`. Both run only when typed.
+- A small JSON parser and `sha256_hex` in the `net` crate.
+- Eight packages: the programs `primes`, `grep`, `rev`, `life`, `mandel` and `guess`, a `music-pack` of three tunes for
+  the Player, and a `cheatsheet` of shortcuts and commands. They are built by `tools/mkpkg.py`.
+- The browser's start page links to `zosrs.com/start`, a page written for the zOS browser.
+
+### Known issues
+- Packages are hashed but not signed: a compromised index could hand out any file. Do not point `pkg repo` at a server you do not trust.
+- No dependencies between packages, no upgrade command (install again to replace), and only single-file or flat packages.
+- Tested against a local web server in QEMU, including a tampered file that was rejected. The real `pkg.zosrs.com` over HTTPS was not reachable when this was written.
+
 ## [0.19.0] - 2026-12-21
 The website.
 
 ### Added
 - `site/`: the zosrs.com website, a Next.js app for Vercel with a landing page, the docs (generated from the repository),
-  a download page, privacy, terms and contact pages. The landing page has scroll-driven scenes (the boot, the layers of
-  the system, system calls, page tables and cores), a screenshot decoder and a small playable desktop.
+  a download page, a package catalogue, a status page, privacy, terms and contact pages, and a start page for the zOS browser.
   Light and dark themes, documented in `site/DESIGN.md`.
-- `wiki.` and `dl.` subdomains are served by the same app.
-- Screenshots in the README are retaken at the full 1920x1080 resolution.
-- CI builds and lints the site.
+- The small API the OS uses: `/api/latest` and `/api/motd`.
+- `wiki.`, `dl.` and `pkg.` subdomains are served by the same app.
+- CI builds the site.
 
 ### Known issues
 - No prebuilt ISO is published yet, so the download page shows how to build it yourself.

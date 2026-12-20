@@ -5,7 +5,7 @@ import { ProseReveal } from "@/components/ProseReveal";
 
 export const metadata: Metadata = {
   title: "Terms",
-  description: "Terms for using the zOS website, and software.",
+  description: "Terms for using the zOS website, software and packages.",
 };
 
 export default function Terms() {
@@ -24,6 +24,12 @@ export default function Terms() {
         <p>
           zOS is an experiment. It has only been run in QEMU, it writes to a disk image, and it can crash. Run it in a virtual machine,
           keep it away from disks that hold data you care about, and keep backups.
+        </p>
+
+        <h2>Packages</h2>
+        <p>
+          Packages on <code>pkg.zosrs.com</code> are small programs and files made for zOS and provided as they are. They are checked
+          against a SHA-256 hash on install but are not signed. Only install packages from this index.
         </p>
 
         <h2>The website</h2>

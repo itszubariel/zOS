@@ -40,6 +40,8 @@ struct Run {
     size: u16,
     link: Option<u16>,
     dim: bool,
+    color: Option<u32>,
+    bg: Option<u32>,
 }
 #[derive(Default)]
 struct Line {
@@ -51,11 +53,30 @@ struct Line {
     bar: Option<i32>,
     bullet: Option<(i32, String)>,
     image: Option<(Vec<u32>, i32, i32, i32)>,
+    bgbox: Option<(i32, i32, u32)>,
 }
 struct Layout {
+    page_bg: Option<u32>,
+    text: Option<u32>,
     width: i32,
     lines: Vec<Line>,
     height: i32,
+}
+
+fn align_line(l: &mut Line, x0: i32, xmax: i32, a: crate::css::Align, kind: Kind) {
+    if a == crate::css::Align::Left || matches!(kind, Kind::Item | Kind::Pre) {
+        return;
+    }
+    let (Some(f), Some(e)) = (l.runs.first(), l.runs.last()) else { return };
+    let used = e.x + e.w - f.x;
+    let room = xmax - x0 - used;
+    if room <= 0 {
+        return;
+    }
+    let shift = if a == crate::css::Align::Center { room / 2 } else { room };
+    for r in l.runs.iter_mut() {
+        r.x += shift;
+    }
 }
 
 struct Load {
@@ -100,7 +121,7 @@ const HOME: &str = "<h1>zOS Browser</h1>\
 <li><a href=\"https://search.marginalia.nu\">Marginalia</a> - search the small web</li>\
 <li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
 <li><a href=\"http://example.com\">example.com</a> - the classic example page</li></ul>\
-<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. There is no JavaScript and no CSS. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3 and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page, and a few servers that only speak TLS 1.2 will not connect.</p>";
+<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. It applies a small part of CSS (colours, backgrounds, sizes, alignment) but has no JavaScript and does not load external stylesheets. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3 and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page, and a few servers that only speak TLS 1.2 will not connect.</p>";
 
 fn encode(q: &str) -> String {
     let mut o = String::new();
@@ -271,7 +292,7 @@ impl Browser {
                     let mut d = Doc::default();
                     d.title = r.url.rsplit('/').next().unwrap_or("image").to_string();
                     d.images.push(html::ImgRef { url: r.url.clone(), w: 0, h: 0 });
-                    d.blocks.push(html::Block { kind: Kind::Image(0), spans: alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None }], indent: 0, bullet: String::new() });
+                    d.blocks.push(html::Block::plain(Kind::Image(0), alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None, color: None, size: None }], 0, String::new()));
                     self.place(r.url.clone(), Rc::new(d), false, replace);
                     self.entries[self.idx].verified = verified;
                     self.entries[self.idx].imgs[0] = Img::Ready(bm);
@@ -285,7 +306,7 @@ impl Browser {
                         d = Doc::simple("Empty page", &[(Kind::Para, "This page has no readable text.")]);
                     }
                     if let Some(n) = status_note {
-                        d.blocks.insert(0, html::Block { kind: Kind::Para, spans: alloc::vec![html::Span { text: n, bold: true, mono: false, link: None }], indent: 0, bullet: String::new() });
+                        d.blocks.insert(0, html::Block::plain(Kind::Para, alloc::vec![html::Span { text: n, bold: true, mono: false, link: None, color: None, size: None }], 0, String::new()));
                     }
                     d
                 } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") {
@@ -337,7 +358,7 @@ impl Browser {
                     };
                     let mut l = Line { y, h: dh, image: Some((px, dw, dh, x0)), ..Default::default() };
                     if link.is_some() {
-                        l.runs.push(Run { x: x0, w: dw, text: String::new(), bold: false, mono: false, size: 16, link, dim: false });
+                        l.runs.push(Run { x: x0, w: dw, text: String::new(), bold: false, mono: false, size: 16, link, dim: false, color: None, bg: None });
                     }
                     lines.push(l);
                     y += dh + 10;
@@ -345,7 +366,7 @@ impl Browser {
                     let label = if alt.is_empty() { "[image]".to_string() } else { format!("[{}]", alt) };
                     let w = gfx::text_width_sz(&label, 14, false);
                     let mut l = Line { y, h: 22, ..Default::default() };
-                    l.runs.push(Run { x: x0, w, text: label, bold: false, mono: false, size: 14, link, dim: true });
+                    l.runs.push(Run { x: x0, w, text: label, bold: false, mono: false, size: 14, link, dim: true, color: None, bg: None });
                     lines.push(l);
                     y += 26;
                 }
@@ -375,7 +396,7 @@ impl Browser {
                     for ch in chunks {
                         let w = font::CW * ch.len() as i32;
                         let mut l = Line { y, h: font::CH, pre_bg: Some((left, xmax_all)), ..Default::default() };
-                        l.runs.push(Run { x: left + 14, w, text: ch, bold: false, mono: true, size: font::MONO, link: None, dim: false });
+                        l.runs.push(Run { x: left + 14, w, text: ch, bold: false, mono: true, size: font::MONO, link: None, dim: false, color: None, bg: None });
                         lines.push(l);
                         y += font::CH;
                     }
@@ -384,13 +405,24 @@ impl Browser {
                 y += 8 + 10;
                 continue;
             }
+            let base = b.spans.iter().find(|s| !s.text.trim().is_empty()).and_then(|s| s.size).unwrap_or(16);
             let (size, top, bot): (u16, i32, i32) = match b.kind {
                 Kind::Heading(n) => ([30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1], if bi > 0 { 16 } else { 0 }, 8),
-                Kind::Item => (16, 0, 4),
-                _ => (16, 0, 10),
+                Kind::Item => (base, 0, 4),
+                _ => (base, 0, 10),
+            };
+            let top = b.mt.map(|m| m as i32).unwrap_or(top);
+            let bot = b.mb.map(|m| m as i32).unwrap_or(bot);
+            let block_top = y;
+            let bg_idx = match b.bg.filter(|c| Some(*c) != doc.bg) {
+                Some(c) => {
+                    lines.push(Line { y, h: 0, bgbox: Some((left, xmax_all, c)), ..Default::default() });
+                    Some(lines.len() - 1)
+                }
+                None => None,
             };
             y += top;
-            let x0 = left + b.indent as i32 * 22 + match b.kind { Kind::Item => 20, Kind::Quote => 16, _ => 0 };
+            let x0 = left + b.indent as i32 * 22 + b.ml as i32 + match b.kind { Kind::Item => 20, Kind::Quote => 16, _ => 0 };
             let quote = b.kind == Kind::Quote;
             let lh = size as i32 * 14 / 10;
             let mut x = x0;
@@ -406,7 +438,8 @@ impl Browser {
             let _ = first_line;
             macro_rules! newline {
                 () => {{
-                    let done = core::mem::replace(&mut cur, Line { y: 0, h: lh, ..Default::default() });
+                    let mut done = core::mem::replace(&mut cur, Line { y: 0, h: lh, ..Default::default() });
+                    align_line(&mut done, x0, xmax_all, b.align, b.kind);
                     y += done.h;
                     lines.push(done);
                     cur.y = y;
@@ -418,7 +451,7 @@ impl Browser {
             }
             for sp in &b.spans {
                 let bold = sp.bold || matches!(b.kind, Kind::Heading(_));
-                let msize = if sp.mono { font::MONO } else { size };
+                let msize = if sp.mono { font::MONO } else if matches!(b.kind, Kind::Heading(_)) { size } else { sp.size.unwrap_or(size) };
                 for (si, seg) in sp.text.split('\n').enumerate() {
                     if si > 0 {
                         newline!();
@@ -431,25 +464,29 @@ impl Browser {
                         if word.is_empty() {
                             continue;
                         }
-                        let ww = if sp.mono { font::CW * word.len() as i32 } else { gfx::text_width_sz(word, size, bold) };
-                        let sw = if sp.mono { font::CW } else { gfx::text_width_sz(" ", size, bold) };
+                        let ww = if sp.mono { font::CW * word.len() as i32 } else { gfx::text_width_sz(word, msize, bold) };
+                        let sw = if sp.mono { font::CW } else { gfx::text_width_sz(" ", msize, bold) };
                         let mut gap = if pending && x > x0 { sw } else { 0 };
                         if x + gap + ww > xmax_all && x > x0 {
                             newline!();
                             gap = 0;
                         }
-                        cur.runs.push(Run { x: x + gap, w: ww, text: word.to_string(), bold, mono: sp.mono, size: msize, link: sp.link, dim: quote });
-                        cur.h = cur.h.max(if sp.mono { font::CH } else { lh });
+                        cur.runs.push(Run { x: x + gap, w: ww, text: word.to_string(), bold, mono: sp.mono, size: msize, link: sp.link, dim: quote, color: sp.color, bg: b.bg });
+                        cur.h = cur.h.max(if sp.mono { font::CH } else { msize as i32 * 14 / 10 });
                         x += gap + ww;
                         pending = false;
                     }
                 }
             }
+            align_line(&mut cur, x0, xmax_all, b.align, b.kind);
             y += cur.h;
             lines.push(cur);
             y += bot;
+            if let Some(i) = bg_idx {
+                lines[i].h = y - block_top;
+            }
         }
-        Layout { width, lines, height: y + 24 }
+        Layout { page_bg: doc.bg, text: doc.text, width, lines, height: y + 24 }
     }
 
     fn max_scroll(&self) -> i32 {
@@ -702,23 +739,37 @@ impl App for Browser {
         let page = c.clipped(0, TOOL_H, c.w, self.view_h);
         if let Some(l) = &self.layout {
             let hover = self.hover;
+            let backdrop = l.page_bg.unwrap_or_else(col::win);
+            if let Some(pb) = l.page_bg {
+                page.fill_rect(0, 0, c.w, self.view_h, pb);
+            }
+            let light = crate::css::luminance(backdrop) > 140;
+            let base_fg = match l.text {
+                Some(t) if crate::css::readable(t, backdrop) => t,
+                _ if l.page_bg.is_some() => if light { 0x202124 } else { 0xe8eaed },
+                _ => col::fg(),
+            };
+            let base_dim = gfx::blend(backdrop, base_fg, 150);
             for line in &l.lines {
                 let y = line.y - self.scroll;
                 if y + line.h < 0 || y > self.view_h {
                     continue;
                 }
                 let sy = TOOL_H + y;
+                if let Some((x0, x1, c)) = line.bgbox {
+                    page.fill_rect(x0, sy, x1 - x0, line.h, c);
+                }
                 if let Some((x0, x1)) = line.pre_bg {
-                    page.fill_rect(x0, sy, x1 - x0, line.h, col::raised());
+                    page.fill_rect(x0, sy, x1 - x0, line.h, if l.page_bg.is_some() { gfx::blend(backdrop, base_fg, 22) } else { col::raised() });
                 }
                 if let Some((x0, x1)) = line.rule {
-                    page.hspan(x0, sy, x1 - x0, col::fg(), 40);
+                    page.hspan(x0, sy, x1 - x0, base_fg, 40);
                 }
                 if let Some(bx) = line.bar {
                     page.fill_rect(bx, sy, 3, line.h, col::accent());
                 }
                 if let Some((bx, b)) = &line.bullet {
-                    page.text_center_y(*bx, sy, line.h, b, col::dim());
+                    page.text_center_y(*bx, sy, line.h, b, base_dim);
                 }
                 if let Some((px, w, h, x)) = &line.image {
                     page.blit(*x, sy, px, *w, *h);
@@ -728,15 +779,24 @@ impl App for Browser {
                         continue;
                     }
                     let ry = sy + (line.h - if r.mono { font::CH } else { font::line_height(font::Face::Sans, r.size) }) / 2;
+                    let back = r.bg.unwrap_or(backdrop);
+                    let back_light = crate::css::luminance(back) > 140;
+                    let plain = if r.bg.is_some() || l.page_bg.is_some() { if back_light { 0x202124 } else { 0xe8eaed } } else { col::fg() };
+                    let authored = r.color.filter(|c| crate::css::readable(*c, back));
                     let color = if r.link.is_some() {
-                        if r.link == hover { gfx::blend(col::accent(), col::fg(), 90) } else { col::accent() }
+                        let accent = if crate::css::readable(col::accent(), back) { col::accent() } else if back_light { 0x1a0dab } else { 0x8ab4f8 };
+                        let c = authored.unwrap_or(accent);
+                        if r.link == hover { gfx::blend(c, plain, 90) } else { c }
+                    } else if let Some(c) = authored {
+                        c
                     } else if r.dim {
-                        col::dim()
+                        if r.bg.is_some() || l.page_bg.is_some() { gfx::blend(back, plain, 150) } else { col::dim() }
                     } else {
-                        col::fg()
+                        plain
                     };
                     if r.mono {
-                        page.text_mono(r.x, ry, &r.text, if r.link.is_some() { color } else if line.pre_bg.is_some() { col::fg() } else { col::accent() });
+                        let mono_c = if r.link.is_some() { color } else if let Some(c) = authored { c } else if line.pre_bg.is_some() { plain } else if l.page_bg.is_some() || r.bg.is_some() { plain } else { col::accent() };
+                        page.text_mono(r.x, ry, &r.text, mono_c);
                     } else {
                         page.text_sz(r.x, ry, &r.text, color, r.size, r.bold);
                     }

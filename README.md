@@ -2,6 +2,8 @@
 
 <p align="center"><b>A from-scratch x86_64 OS in Rust: kernel, network stack, window manager, apps and a browser.</b></p>
 
+<p align="center"><a href="https://github.com/itszubariel/ZOS/actions/workflows/ci.yml"><img src="https://github.com/itszubariel/ZOS/actions/workflows/ci.yml/badge.svg" alt="ci"></a></p>
+
 ```
   _____  ____  _____
  |__  / / __ \/ ___/
@@ -45,6 +47,12 @@ macOS/Windows: use a Linux VM or WSL2.
 ./build.sh run     # boot the last build
 ```
 `zos.img` is the persistent disk. Delete it to reset the filesystem.
+
+## Testing
+```bash
+./build.sh build && tools/smoke.sh   # boot headless in QEMU, screenshot it, fail if the screen is blank
+```
+CI runs the same two commands on every pull request and keeps the ISO and the screenshot as a build artifact.
 
 ## Using it
 | Action | How |

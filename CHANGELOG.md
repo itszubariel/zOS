@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.16.0] - 2026-12-21
+Sound.
+
+### Added
+- An Intel AC'97 audio driver (`kernel/src/drivers/ac97.rs`): polled, streams 48 kHz stereo 16-bit PCM through a
+  32-entry buffer ring that is topped up from the desktop loop, with a master volume.
+- An audio layer (`drivers/audio.rs`): tone generation, a WAV decoder (PCM, 8 or 16 bit, mono or stereo, any
+  sample rate, resampled to 48 kHz) and a startup chime once the desktop is up.
+- Terminal: `beep [hz] [ms]`, `play <file.wav>` / `play stop`, `volume [0-100]`.
+- A Player app (Launcher, or `open player`) that lists the WAV files in `/home/guest/Music` with duration, play,
+  stop and volume controls. Three demo sounds (`chime`, `scale`, `alert`) are created there on first boot.
+- Settings shows the sound card and volume.
+
+### Known issues
+- AC'97 only (QEMU's `-device AC97`; many older PCs). Intel HD Audio, which almost every real machine has, is not
+  supported yet. Playback only: no recording, no MP3 or other compressed formats. The driver is polled, so a long
+  stall of the desktop loop can make playback stutter. Tested in QEMU only, by recording its audio output.
+
 ## [0.15.0] - 2026-12-21
 More network cards, IPv6 and `wget`.
 

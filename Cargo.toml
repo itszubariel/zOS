@@ -3,7 +3,7 @@ members = ["kernel", "net", "gfx", "wm", "apps", "browser"]
 resolver = "3"
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 
 [package]
@@ -22,6 +22,9 @@ browser = { path = "browser" }
 [lib]
 name = "zos"
 crate-type = ["staticlib"]
+
+[patch.crates-io]
+embedded-tls = { path = "vendor/embedded-tls" }
 
 [profile.release]
 panic = "abort"

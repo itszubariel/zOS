@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.10.0] - 2026-12-20
+HTTPS now verifies the server's certificate.
+
+### Added
+- HTTPS certificate verification (`net/src/verify.rs`): the chain must reach one of the 113 Mozilla roots embedded
+  in `net/src/roots.bin`; every issuer must be a CA allowed to sign; dates, server-auth usage and the site name
+  (wildcards, IP addresses) are checked; the handshake signature is verified (ECDSA P-256/P-384, RSA-PSS).
+  Certificates are RSA PKCS#1 or ECDSA. `tools/gen_roots.rs` rebuilds the root store.
+- `curl -k` skips the certificate check on purpose; the browser has a "Continue anyway" link on its warning page,
+  and the status bar says "secure - certificate verified" or "encrypted - certificate NOT verified".
+- `vendor/embedded-tls`: embedded-tls 0.19.0 with one patch so a verifier can be written outside the crate.
+
+### Fixed
+- RSA-certificate servers now work (the client advertises RSA signature schemes): DuckDuckGo Lite and Mojeek,
+  which used to fail the handshake, load.
+- Certificates are no longer accepted blindly: the earlier "encrypted - server identity not verified" state is gone.
+- The "encrypted" note in the status bar no longer shows on error pages.
+
 ## [0.9.0] - 2026-12-20
 Four small apps.
 

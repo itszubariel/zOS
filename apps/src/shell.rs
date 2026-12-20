@@ -105,7 +105,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "sync", "save the filesystem to disk");
             row(t, "zfetch", "system information");
             row(t, "browse [url]", "open the web browser");
-            row(t, "curl <url>", "fetch a page (-I headers, -o file)");
+            row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
             row(t, "ping nslookup ifconfig", "network tools");
             row(t, "free df cpu", "memory, disk and CPU info");
             row(t, "uptime date", "time keeping");

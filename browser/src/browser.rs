@@ -28,6 +28,7 @@ struct Entry {
     scroll: i32,
     imgs: Vec<Img>,
     error: bool,
+    verified: bool,
 }
 
 struct Run {
@@ -99,7 +100,7 @@ const HOME: &str = "<h1>zOS Browser</h1>\
 <li><a href=\"https://search.marginalia.nu\">Marginalia</a> - search the small web</li>\
 <li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
 <li><a href=\"http://example.com\">example.com</a> - the classic example page</li></ul>\
-<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. There is no JavaScript and no CSS. Press Esc to stop a page that is loading. HTTPS is encrypted (TLS 1.3), but server certificates are not verified yet, and a few sites with unusual certificates will not connect.</p>";
+<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. There is no JavaScript and no CSS. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3 and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page, and a few servers that only speak TLS 1.2 will not connect.</p>";
 
 fn encode(q: &str) -> String {
     let mut o = String::new();
@@ -155,7 +156,7 @@ impl Browser {
             self.entries.truncate(self.idx + 1);
         }
         let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false });
+        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false });
         self.idx = self.entries.len() - 1;
         self.scroll = 0;
         self.layout = None;
@@ -164,7 +165,7 @@ impl Browser {
     fn place(&mut self, url: String, doc: Rc<Doc>, error: bool, replace: bool) {
         if replace && !self.entries.is_empty() {
             let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error };
+            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false };
             self.layout = None;
         } else {
             self.push_entry(url, doc);
@@ -172,12 +173,12 @@ impl Browser {
         }
     }
 
-    fn start(&mut self, url: String, fallback: Option<String>, replace: bool) {
+    fn start(&mut self, url: String, fallback: Option<String>, replace: bool, insecure: bool) {
         self.input = url.clone();
         self.cursor = self.input.len();
         self.editing = false;
         self.status = "Loading".to_string();
-        self.loading = Some(Load { prog: http::fetch(&url), url, fallback, earlier: None, replace });
+        self.loading = Some(Load { prog: http::fetch_with(&url, insecure), url, fallback, earlier: None, replace });
     }
 
     fn cancel(&mut self) {
@@ -200,6 +201,9 @@ impl Browser {
         if t == "about:home" {
             return self.home();
         }
+        if let Some(u) = t.strip_prefix("about:insecure?") {
+            return self.start(u.to_string(), None, false, true);
+        }
         let (url, fallback) = if t.contains("://") {
             (t.to_string(), None)
         } else if !t.contains(' ') && (t.contains('.') || t.starts_with("localhost")) {
@@ -208,7 +212,7 @@ impl Browser {
             (format!("{}{}", SEARCH, encode(t)), None)
         };
         let replace = self.entries.get(self.idx).map(|e| e.error && e.url == url).unwrap_or(false);
-        self.start(url, fallback, replace);
+        self.start(url, fallback, replace, false);
     }
 
     fn reload(&mut self) {
@@ -218,7 +222,8 @@ impl Browser {
         }
         let u = e.url.clone();
         self.entries[self.idx].scroll = self.scroll;
-        self.start(u, None, true);
+        let insecure = self.entries[self.idx].url.starts_with("https://") && !self.entries[self.idx].verified;
+        self.start(u, None, true, insecure);
     }
 
     fn back(&mut self) {
@@ -247,6 +252,7 @@ impl Browser {
 
     fn finish(&mut self, url: String, res: Result<http::Response, String>, replace: bool, earlier: Option<String>) {
         let mut error = false;
+        let mut verified = false;
         let doc = match res {
             Err(e) => {
                 if e == http::CANCELLED {
@@ -256,6 +262,7 @@ impl Browser {
                 html::parse(&errpage::page(&url, &e, earlier.as_deref(), SEARCH), "about:error")
             }
             Ok(r) => {
+                verified = r.verified;
                 let ct = r.header("content-type").unwrap_or("").to_lowercase();
                 let status_note = if r.status >= 400 { Some(format!("The server answered {} {}", r.status, r.reason)) } else { None };
                 let is_html = ct.contains("html") || (ct.is_empty() && r.body.starts_with(b"<"));
@@ -266,6 +273,7 @@ impl Browser {
                     d.images.push(html::ImgRef { url: r.url.clone(), w: 0, h: 0 });
                     d.blocks.push(html::Block { kind: Kind::Image(0), spans: alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None }], indent: 0, bullet: String::new() });
                     self.place(r.url.clone(), Rc::new(d), false, replace);
+                    self.entries[self.idx].verified = verified;
                     self.entries[self.idx].imgs[0] = Img::Ready(bm);
                     self.status.clear();
                     return;
@@ -296,6 +304,7 @@ impl Browser {
             }
         };
         self.place(url, Rc::new(doc), error, replace);
+        self.entries[self.idx].verified = verified;
         self.status.clear();
     }
 
@@ -498,7 +507,7 @@ impl App for Browser {
                 if let (Err(e), Some(fb)) = (&res, l.fallback.take()) {
                     if errpage::offers_http_fallback(e) {
                         let first = e.clone();
-                        self.start(fb, None, l.replace);
+                        self.start(fb, None, l.replace, false);
                         if let Some(n) = self.loading.as_mut() {
                             n.earlier = Some(first);
                         }
@@ -804,16 +813,16 @@ impl App for Browser {
         } else {
             self.status.clone()
         };
-        let secure = self.entries.get(self.idx).map(|e| e.url.starts_with("https://") && !e.error).unwrap_or(false);
+        let secure = self.entries.get(self.idx).filter(|e| e.url.starts_with("https://") && !e.error).map(|e| e.verified);
         let mut st = st;
         while gfx::text_width_sz(&st, 12, false) > c.w - 24 && st.len() > 4 {
             st.pop();
         }
         c.text_sz(12, sy + 5, &st, col::dim(), 12, false);
-        if secure {
-            let n = "encrypted - server identity not verified";
+        if let Some(v) = secure {
+            let n = if v { "secure - certificate verified" } else { "encrypted - certificate NOT verified" };
             let nw = gfx::text_width_sz(n, 12, false);
-            c.text_sz(c.w - nw - 14, sy + 5, n, col::dim(), 12, false);
+            c.text_sz(c.w - nw - 14, sy + 5, n, if v { col::dim() } else { col::danger() }, 12, false);
         }
     }
 }

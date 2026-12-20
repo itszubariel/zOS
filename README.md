@@ -25,7 +25,7 @@ all in one freestanding kernel image.
 - **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel).
-- **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates not verified yet); `curl`, `ping`, `nslookup`.
+- **Network:** Intel e1000 driver, DHCP, DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `ping`, `nslookup`.
 - **Browser (experimental):** text-and-image reader with links and history; no JavaScript or CSS yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
@@ -72,7 +72,7 @@ Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > f
 ## Networking
 
 zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `nslookup`, `curl <url>`.
-HTTPS uses TLS 1.3 but does **not** verify server certificates yet, and some servers fail the handshake.
+HTTPS uses TLS 1.3 and checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Servers that only speak TLS 1.2 still fail the handshake, and certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
 
 `browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images. There is no JavaScript or CSS, so most modern sites look wrong or empty.
 
@@ -82,13 +82,14 @@ A Cargo workspace. Dependencies point downwards only (`zos` -> `browser`/`apps` 
 boot/boot.s   Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
 src/          the `zos` crate: kernel_main, boot splash, panic screen; ties everything together
 kernel/       arch (GDT/IDT/PIC/CPUID), drivers (PIT, keyboard, mouse, RTC, ATA, PCI), mem (heap, Multiboot2), fs
-net/          Intel e1000 driver, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3
+net/          Intel e1000 driver, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3 with certificate verification
 gfx/          canvas, shapes, fonts (Liberation, SIL OFL), icons
 wm/           window manager and desktop shell, the `App` trait, widgets, launcher
 apps/         terminal, files, notes, monitor, snake, paint, about, and the shell
 browser/      the experimental browser: HTML parser, PNG/JPEG decoding, page layout
 docs/         architecture notes
-tools/        gen_font.rs, regenerates the panic-screen font (rustc -O tools/gen_font.rs)
+tools/        gen_font.rs (panic-screen font), gen_roots.rs (root certificate store), smoke.sh (boot test)
+vendor/       embedded-tls with one patch (see vendor/embedded-tls/PATCHES.md)
 ```
 See `docs/ARCHITECTURE.md` for how the pieces fit together.
 

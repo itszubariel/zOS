@@ -7,6 +7,7 @@ pub mod e1000;
 pub mod http;
 pub mod tls;
 pub mod url;
+pub mod verify;
 
 use crate::e1000::E1000;
 use kernel::drivers::pit;

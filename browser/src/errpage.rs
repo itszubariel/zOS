@@ -8,6 +8,7 @@ pub enum Failure {
     Timeout,
     Refused,
     Tls,
+    Certificate,
     Redirects,
     TooLarge,
     BadUrl,
@@ -20,6 +21,8 @@ pub fn classify(err: &str) -> Failure {
         Failure::Offline
     } else if e.starts_with("dns:") {
         Failure::Dns
+    } else if e.starts_with("tls certificate:") {
+        Failure::Certificate
     } else if e.contains("tls") {
         Failure::Tls
     } else if e.contains("timed out") {
@@ -70,6 +73,7 @@ pub fn page(url: &str, err: &str, earlier: Option<&str>, search: &str) -> String
         Failure::Timeout => ("The site took too long to answer", format!("{} did not respond in time. It may be down, slow, or blocking this kind of client.", host)),
         Failure::Refused => ("The site closed the connection", format!("{} refused or dropped the connection before answering.", host)),
         Failure::Tls => ("Couldn't make a secure connection", format!("The secure handshake with {} failed. zOS speaks TLS 1.3 only, so servers that need another version or cipher can't be reached.", host)),
+        Failure::Certificate => ("This site's identity can't be verified", format!("The secure connection to {} was refused because {}.", host, err.trim_start_matches("TLS certificate: "))),
         Failure::Redirects => ("Too many redirects", format!("{} keeps sending the browser somewhere else.", host)),
         Failure::TooLarge => ("That page is too big", "zOS stops at 8 MB per page to protect its memory.".to_string()),
         Failure::BadUrl => ("That address doesn't look right", "Check the address for typos.".to_string()),
@@ -84,6 +88,9 @@ pub fn page(url: &str, err: &str, earlier: Option<&str>, search: &str) -> String
     }
     if !matches!(kind, Failure::Offline | Failure::BadUrl | Failure::Redirects | Failure::TooLarge) {
         h.push_str(&format!("<li><a href=\"{}\">Try again</a></li>", escape(url)));
+    }
+    if https && kind == Failure::Certificate {
+        h.push_str(&format!("<li><a href=\"about:insecure?{}\">Continue anyway</a> (the connection is encrypted but you cannot be sure who is on the other end)</li>", escape(url)));
     }
     if https && matches!(kind, Failure::Tls | Failure::Refused | Failure::Timeout) {
         let plain = format!("http://{}", &url["https://".len()..]);

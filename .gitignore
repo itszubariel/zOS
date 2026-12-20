@@ -6,5 +6,6 @@ target/
 *.bin
 *.t
 !gfx/src/font.bin
+!net/src/roots.bin
 zos.img
 smoke/

@@ -49,6 +49,10 @@ pub fn on_irq() {
     }
 }
 
+pub fn inject(sc: u8) {
+    feed(sc);
+}
+
 fn feed(sc: u8) {
     unsafe {
         if sc == 0xE0 {

@@ -717,3 +717,42 @@ fn wait_hub_reset(h: &mut Xhci, slot: u8, port: u8) -> bool {
     false
 }
 
+#[derive(Clone, Copy)]
+struct Ep {
+    addr: u8,
+    mps: u16,
+    interval: u8,
+}
+
+struct Found {
+    class: u8,
+    subclass: u8,
+    protocol: u8,
+    interface: u8,
+    ep: Option<Ep>,
+}
+
+fn parse_config(cfg: &[u8]) -> Vec<Found> {
+    let mut v: Vec<Found> = Vec::new();
+    let mut i = 0;
+    while i + 2 <= cfg.len() {
+        let l = cfg[i] as usize;
+        if l < 2 || i + l > cfg.len() {
+            break;
+        }
+        match cfg[i + 1] {
+            4 if l >= 9 => v.push(Found { interface: cfg[i + 2], class: cfg[i + 5], subclass: cfg[i + 6], protocol: cfg[i + 7], ep: None }),
+            5 if l >= 7 => {
+                if let Some(f) = v.last_mut() {
+                    let addr = cfg[i + 2];
+                    if addr & 0x80 != 0 && cfg[i + 3] & 3 == 3 && f.ep.is_none() {
+                        f.ep = Some(Ep { addr, mps: u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]), interval: cfg[i + 6] });
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += l;
+    }
+    v
+}

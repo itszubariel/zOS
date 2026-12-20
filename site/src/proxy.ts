@@ -12,7 +12,7 @@ function subdomain(host: string) {
 
 export function proxy(req: NextRequest) {
   const sub = subdomain(req.headers.get("host") ?? "");
-  const { pathname } = req.nextUrl;
+  const { pathname, search } = req.nextUrl;
   const url = req.nextUrl.clone();
 
   if (sub === "wiki") {
@@ -20,7 +20,13 @@ export function proxy(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
   if (sub === "dl") {
-    url.pathname = pathname === "/" ? "/download" : pathname;
+    url.pathname = pathname === "/" ? "/download" : pathname === "/latest" ? "/download/latest" : pathname;
+    return NextResponse.rewrite(url);
+  }
+  if (sub === "pkg") {
+    if (pathname === "/") url.pathname = "/packages";
+    else if (!pathname.startsWith("/pkg/") && !pathname.startsWith("/_next")) url.pathname = `/pkg${pathname}`;
+    url.search = search;
     return NextResponse.rewrite(url);
   }
   return NextResponse.next();

@@ -167,7 +167,7 @@ impl E1000 {
             self.w(TDH, 0);
             self.w(TDT, 0);
         }
-        self.w(RCTL, (1 << 1) | (1 << 15) | (1 << 26));
+        self.w(RCTL, (1 << 1) | (1 << 4) | (1 << 15) | (1 << 26));
         self.w(TCTL, (1 << 1) | (1 << 3) | (0x0F << 4) | (0x40 << 12));
         self.w(TIPG, 0x0060_200A);
     }
@@ -178,6 +178,13 @@ impl E1000 {
 }
 
 pub struct RxTok(Vec<u8>);
+
+impl RxTok {
+    pub fn into_inner(self) -> Vec<u8> {
+        self.0
+    }
+}
+
 pub struct TxTok(*mut E1000);
 
 impl RxToken for RxTok {

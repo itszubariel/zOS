@@ -5,11 +5,14 @@ extern crate alloc;
 
 pub mod e1000;
 pub mod http;
+pub mod nic;
+pub mod rtl8139;
+pub mod virtio;
 pub mod tls;
 pub mod url;
 pub mod verify;
 
-use crate::e1000::E1000;
+use crate::nic::Nic;
 use kernel::drivers::pit;
 use kernel::util::Global;
 use alloc::boxed::Box;
@@ -24,10 +27,11 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
-use smoltcp::socket::{dhcpv4, dns, icmp, tcp};
+use smoltcp::socket::{dhcpv4, dns, icmp, raw, tcp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{
-    EthernetAddress, HardwareAddress, Icmpv4Packet, Icmpv4Repr, IpAddress, IpCidr, IpEndpoint, Ipv4Address,
+    EthernetAddress, HardwareAddress, Icmpv4Packet, Icmpv4Repr, Icmpv6Packet, Icmpv6Message, IpAddress, IpCidr, IpEndpoint,
+    IpProtocol, IpVersion, Ipv4Address, Ipv6Address,
 };
 
 #[derive(Clone)]
@@ -38,14 +42,26 @@ pub struct Cfg {
     pub dns: Vec<Ipv4Address>,
 }
 
+#[derive(Clone, Copy)]
+pub struct V6 {
+    pub addr: Ipv6Address,
+    pub prefix: u8,
+    pub router: Ipv6Address,
+}
+
 pub struct Net {
-    dev: E1000,
+    pub dev: Nic,
     iface: Interface,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
     dns: SocketHandle,
     pub mac: [u8; 6],
     pub cfg: Option<Cfg>,
+    pub link_local: Ipv6Address,
+    pub v6: Option<V6>,
+    raw6: SocketHandle,
+    rs_sent: u8,
+    rs_at: u64,
     next_port: u16,
 }
 
@@ -58,17 +74,27 @@ pub fn now() -> Instant {
 
 pub fn init() -> bool {
     TASKS.set(Vec::new());
-    let Some(mut dev) = E1000::probe() else { return false };
-    let mac = dev.mac;
+    let Some(mut dev) = Nic::probe() else { return false };
+    let mac = dev.mac();
     let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
     cfg.random_seed = kernel::arch::rdtsc() ^ 0x9E37_79B9_7F4A_7C15;
-    let iface = Interface::new(cfg, &mut dev, now());
+    let mut iface = Interface::new(cfg, &mut dev, now());
     let mut sockets = SocketSet::new(Vec::new());
     let dhcp = sockets.add(dhcpv4::Socket::new());
     let mut q = Vec::new();
     q.resize_with(6, || None);
     let dns = sockets.add(dns::Socket::new(&[], q));
-    NET.set(Net { dev, iface, sockets, dhcp, dns, mac, cfg: None, next_port: 49200 });
+    let link_local = eui64(&Ipv6Address::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), &mac);
+    iface.update_ip_addrs(|a| {
+        let _ = a.push(IpCidr::new(IpAddress::Ipv6(link_local), 64));
+    });
+    let raw6 = sockets.add(raw::Socket::new(
+        IpVersion::Ipv6,
+        IpProtocol::Icmpv6,
+        raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 4], vec![0u8; 2048]),
+        raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 2], vec![0u8; 256]),
+    ));
+    NET.set(Net { dev, iface, sockets, dhcp, dns, mac, cfg: None, link_local, v6: None, raw6, rs_sent: 0, rs_at: 0, next_port: 49200 });
     true
 }
 
@@ -106,7 +132,11 @@ pub fn poll() {
     match ev {
         Some(Some(c)) => {
             n.iface.update_ip_addrs(|a| {
+                let keep: Vec<IpCidr> = a.iter().copied().filter(|c| matches!(c.address(), IpAddress::Ipv6(_))).collect();
                 a.clear();
+                for k in keep {
+                    let _ = a.push(k);
+                }
                 let _ = a.push(IpCidr::new(IpAddress::Ipv4(c.ip), c.prefix));
             });
             match c.gw {
@@ -127,12 +157,120 @@ pub fn poll() {
         }
         Some(None) => {
             n.cfg = None;
-            n.iface.update_ip_addrs(|a| a.clear());
+            n.iface.update_ip_addrs(|a| {
+                let keep: Vec<IpCidr> = a.iter().copied().filter(|c| matches!(c.address(), IpAddress::Ipv6(_))).collect();
+                a.clear();
+                for k in keep {
+                    let _ = a.push(k);
+                }
+            });
         }
         None => {}
     }
+    poll_v6(n);
     run_tasks();
     n.iface.poll(now(), &mut n.dev, &mut n.sockets);
+}
+
+pub fn eui64(prefix: &Ipv6Address, mac: &[u8; 6]) -> Ipv6Address {
+    let p = prefix.octets();
+    let mut o = [0u8; 16];
+    o[..8].copy_from_slice(&p[..8]);
+    o[8] = mac[0] ^ 2;
+    o[9] = mac[1];
+    o[10] = mac[2];
+    o[11] = 0xff;
+    o[12] = 0xfe;
+    o[13] = mac[3];
+    o[14] = mac[4];
+    o[15] = mac[5];
+    Ipv6Address::from(o)
+}
+
+fn icmp6_checksum(src: &Ipv6Address, dst: &Ipv6Address, msg: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    let mut add = |b: &[u8]| {
+        for c in b.chunks(2) {
+            let w = if c.len() == 2 { u16::from_be_bytes([c[0], c[1]]) } else { (c[0] as u16) << 8 };
+            sum += w as u32;
+        }
+    };
+    add(&src.octets());
+    add(&dst.octets());
+    add(&(msg.len() as u32).to_be_bytes());
+    add(&[0, 0, 0, 58]);
+    add(msg);
+    while sum >> 16 != 0 {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+fn send_router_solicit(n: &mut Net) {
+    let src = n.link_local;
+    let dst = Ipv6Address::new(0xff02, 0, 0, 0, 0, 0, 0, 2);
+    let mut msg = vec![133u8, 0, 0, 0, 0, 0, 0, 0, 1, 1];
+    msg.extend_from_slice(&n.mac);
+    let ck = icmp6_checksum(&src, &dst, &msg);
+    msg[2..4].copy_from_slice(&ck.to_be_bytes());
+    let mut pkt = vec![0x60u8, 0, 0, 0];
+    pkt.extend_from_slice(&(msg.len() as u16).to_be_bytes());
+    pkt.push(58);
+    pkt.push(255);
+    pkt.extend_from_slice(&src.octets());
+    pkt.extend_from_slice(&dst.octets());
+    pkt.extend_from_slice(&msg);
+    let _ = n.sockets.get_mut::<raw::Socket>(n.raw6).send_slice(&pkt);
+}
+
+fn poll_v6(n: &mut Net) {
+    let t = pit::ms();
+    if n.v6.is_none() && n.rs_sent < 6 && t >= n.rs_at {
+        send_router_solicit(n);
+        n.rs_sent += 1;
+        n.rs_at = t + 2000;
+    }
+    let mut ras: Vec<Vec<u8>> = Vec::new();
+    {
+        let s = n.sockets.get_mut::<raw::Socket>(n.raw6);
+        while s.can_recv() {
+            if let Ok(p) = s.recv() {
+                ras.push(p.to_vec());
+            }
+        }
+    }
+    for p in ras {
+        if p.len() < 56 || p[0] >> 4 != 6 || p[6] != 58 || p[40] != 134 {
+            continue;
+        }
+        let mut router = [0u8; 16];
+        router.copy_from_slice(&p[8..24]);
+        let router = Ipv6Address::from(router);
+        let lifetime = u16::from_be_bytes([p[46], p[47]]);
+        let mut i = 56;
+        while i + 2 <= p.len() {
+            let (ty, len) = (p[i], p[i + 1] as usize * 8);
+            if len == 0 || i + len > p.len() {
+                break;
+            }
+            if ty == 3 && len >= 32 && p[i + 3] & 0x40 != 0 && p[i + 2] == 64 {
+                let mut pre = [0u8; 16];
+                pre.copy_from_slice(&p[i + 16..i + 32]);
+                let addr = eui64(&Ipv6Address::from(pre), &n.mac);
+                if n.v6.map(|v| v.addr) != Some(addr) {
+                    n.iface.update_ip_addrs(|a| {
+                        let _ = a.push(IpCidr::new(IpAddress::Ipv6(addr), 64));
+                    });
+                    if lifetime > 0 {
+                        let _ = n.iface.routes_mut().add_default_ipv6_route(router);
+                    }
+                    kernel::arch::dbg(&format!("slaac: {}\n", addr));
+                    n.v6 = Some(V6 { addr, prefix: 64, router });
+                }
+            }
+            i += len;
+        }
+    }
 }
 
 pub fn spawn(f: impl Future<Output = ()> + 'static) {
@@ -178,10 +316,27 @@ pub fn say(j: &Job, role: u8, s: impl Into<String>) {
     j.borrow_mut().out.push_back((role, s.into()));
 }
 
-pub async fn resolve(host: &str) -> Result<Ipv4Address, String> {
+pub async fn resolve(host: &str) -> Result<IpAddress, String> {
     if let Some(ip) = url::parse_ipv4(host) {
-        return Ok(ip);
+        return Ok(IpAddress::Ipv4(ip));
     }
+    if let Ok(ip) = host.parse::<Ipv6Address>() {
+        return Ok(IpAddress::Ipv6(ip));
+    }
+    match resolve_kind(host, smoltcp::wire::DnsQueryType::A).await {
+        Ok(ip) => Ok(ip),
+        Err(e) => {
+            if net().v6.is_some() {
+                if let Ok(ip) = resolve_kind(host, smoltcp::wire::DnsQueryType::Aaaa).await {
+                    return Ok(ip);
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+async fn resolve_kind(host: &str, kind: smoltcp::wire::DnsQueryType) -> Result<IpAddress, String> {
     if !present() {
         return Err("no network adapter".into());
     }
@@ -193,7 +348,7 @@ pub async fn resolve(host: &str) -> Result<Ipv4Address, String> {
         let cx = n.iface.context();
         n.sockets
             .get_mut::<dns::Socket>(n.dns)
-            .start_query(cx, host, smoltcp::wire::DnsQueryType::A)
+            .start_query(cx, host, kind)
             .map_err(|e| format!("dns: {}", e))?
     };
     let deadline = pit::ms() + 8000;
@@ -201,12 +356,10 @@ pub async fn resolve(host: &str) -> Result<Ipv4Address, String> {
         let n = net();
         match n.sockets.get_mut::<dns::Socket>(n.dns).get_query_result(q) {
             Ok(v) => {
-                for a in v.iter() {
-                    if let IpAddress::Ipv4(ip) = a {
-                        return Ok(*ip);
-                    }
+                if let Some(a) = v.iter().next() {
+                    return Ok(*a);
                 }
-                return Err("dns: no IPv4 address".into());
+                return Err("dns: no address".into());
             }
             Err(dns::GetQueryResultError::Pending) => {}
             Err(_) => return Err(format!("dns: could not resolve {}", host)),
@@ -224,7 +377,7 @@ pub struct Tcp {
 }
 
 impl Tcp {
-    pub async fn connect(ip: Ipv4Address, port: u16) -> Result<Tcp, String> {
+    pub async fn connect(ip: IpAddress, port: u16) -> Result<Tcp, String> {
         let n = net();
         let rx = tcp::SocketBuffer::new(vec![0u8; 64 * 1024]);
         let tx = tcp::SocketBuffer::new(vec![0u8; 16 * 1024]);
@@ -232,7 +385,7 @@ impl Tcp {
         n.next_port = if n.next_port >= 65000 { 49200 } else { n.next_port + 1 };
         let lp = n.next_port;
         let cx = n.iface.context();
-        if let Err(e) = n.sockets.get_mut::<tcp::Socket>(h).connect(cx, IpEndpoint::new(IpAddress::Ipv4(ip), port), lp) {
+        if let Err(e) = n.sockets.get_mut::<tcp::Socket>(h).connect(cx, IpEndpoint::new(ip, port), lp) {
             n.sockets.remove(h);
             return Err(format!("connect: {:?}", e));
         }
@@ -303,7 +456,7 @@ impl Drop for Tcp {
     }
 }
 
-pub async fn ping(ip: Ipv4Address, count: u16, job: &Job) -> Vec<Option<u32>> {
+pub async fn ping(ip: IpAddress, count: u16, job: &Job) -> Vec<Option<u32>> {
     let n = net();
     let rx = icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]);
     let tx = icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]);
@@ -316,12 +469,26 @@ pub async fn ping(ip: Ipv4Address, count: u16, job: &Job) -> Vec<Option<u32>> {
         if job.borrow().cancelled {
             break;
         }
-        let repr = Icmpv4Repr::EchoRequest { ident, seq_no: seq, data: b"zOS ping payload.........." };
         {
-            let s = net().sockets.get_mut::<icmp::Socket>(h);
-            if let Ok(buf) = s.send(repr.buffer_len(), IpAddress::Ipv4(ip)) {
-                let mut pkt = Icmpv4Packet::new_unchecked(buf);
-                repr.emit(&mut pkt, &caps);
+            let n = net();
+            match ip {
+                IpAddress::Ipv4(_) => {
+                    let repr = Icmpv4Repr::EchoRequest { ident, seq_no: seq, data: b"zOS ping payload.........." };
+                    let s = n.sockets.get_mut::<icmp::Socket>(h);
+                    if let Ok(buf) = s.send(repr.buffer_len(), ip) {
+                        let mut pkt = Icmpv4Packet::new_unchecked(buf);
+                        repr.emit(&mut pkt, &caps);
+                    }
+                }
+                IpAddress::Ipv6(d) => {
+                    let src = n.iface.get_source_address_ipv6(&d);
+                    let repr = smoltcp::wire::Icmpv6Repr::EchoRequest { ident, seq_no: seq, data: b"zOS ping payload.........." };
+                    let s = n.sockets.get_mut::<icmp::Socket>(h);
+                    if let Ok(buf) = s.send(repr.buffer_len(), ip) {
+                        let mut pkt = Icmpv6Packet::new_unchecked(buf);
+                        repr.emit(&src, &d, &mut pkt, &caps);
+                    }
+                }
             }
         }
         let t0 = pit::ms();
@@ -330,13 +497,21 @@ pub async fn ping(ip: Ipv4Address, count: u16, job: &Job) -> Vec<Option<u32>> {
             let s = net().sockets.get_mut::<icmp::Socket>(h);
             if s.can_recv() {
                 if let Ok((data, _)) = s.recv() {
-                    if let Ok(p) = Icmpv4Packet::new_checked(data) {
-                        if let Ok(Icmpv4Repr::EchoReply { seq_no, .. }) = Icmpv4Repr::parse(&p, &caps) {
-                            if seq_no == seq {
-                                rtt = Some((pit::ms() - t0) as u32);
-                                break;
-                            }
-                        }
+                    let got = match ip {
+                        IpAddress::Ipv4(_) => Icmpv4Packet::new_checked(data)
+                            .ok()
+                            .and_then(|p| match Icmpv4Repr::parse(&p, &caps) {
+                                Ok(Icmpv4Repr::EchoReply { seq_no, .. }) => Some(seq_no),
+                                _ => None,
+                            }),
+                        IpAddress::Ipv6(_) => Icmpv6Packet::new_checked(data)
+                            .ok()
+                            .filter(|p| p.msg_type() == Icmpv6Message::EchoReply)
+                            .map(|p| p.echo_seq_no()),
+                    };
+                    if got == Some(seq) {
+                        rtt = Some((pit::ms() - t0) as u32);
+                        break;
                     }
                 }
             }

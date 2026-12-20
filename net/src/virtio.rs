@@ -1,0 +1,185 @@
+use alloc::alloc::{alloc_zeroed, Layout};
+use alloc::vec::Vec;
+use core::ptr::{read_volatile, write_volatile};
+use core::sync::atomic::{fence, Ordering};
+use kernel::arch::{inb, inl, inw, outb, outl, outw};
+use kernel::drivers::pci;
+
+const HOST_FEATURES: u16 = 0x00;
+const GUEST_FEATURES: u16 = 0x04;
+const QUEUE_ADDR: u16 = 0x08;
+const QUEUE_SIZE: u16 = 0x0C;
+const QUEUE_SEL: u16 = 0x0E;
+const QUEUE_NOTIFY: u16 = 0x10;
+const STATUS: u16 = 0x12;
+const CONFIG: u16 = 0x14;
+
+const F_MAC: u32 = 1 << 5;
+const F_STATUS: u32 = 1 << 16;
+
+const HDR: usize = 10;
+const BUF: usize = 2048;
+const MAX_Q: usize = 64;
+
+struct Queue {
+    size: usize,
+    desc: *mut u8,
+    avail: *mut u8,
+    used: *mut u8,
+    last_used: u16,
+    avail_idx: u16,
+    bufs: *mut u8,
+}
+
+fn dma(size: usize) -> *mut u8 {
+    unsafe { alloc_zeroed(Layout::from_size_align_unchecked(size, 4096)) }
+}
+
+impl Queue {
+    fn new(io: u16, index: u16) -> Option<Queue> {
+        outw(io + QUEUE_SEL, index);
+        let hw = inw(io + QUEUE_SIZE) as usize;
+        if hw == 0 {
+            return None;
+        }
+        let avail_off = 16 * hw;
+        let used_off = (avail_off + 6 + 2 * hw + 4095) & !4095;
+        let total = used_off + 6 + 8 * hw;
+        let mem = dma(total);
+        if mem.is_null() {
+            return None;
+        }
+        outl(io + QUEUE_ADDR, (mem as usize >> 12) as u32);
+        let size = hw.min(MAX_Q);
+        let bufs = dma(size * BUF);
+        if bufs.is_null() {
+            return None;
+        }
+        Some(Queue { size: hw, desc: mem, avail: unsafe { mem.add(avail_off) }, used: unsafe { mem.add(used_off) }, last_used: 0, avail_idx: 0, bufs })
+    }
+
+    fn buf(&self, i: usize) -> *mut u8 {
+        unsafe { self.bufs.add(i * BUF) }
+    }
+
+    fn set_desc(&self, i: usize, addr: u64, len: u32, flags: u16) {
+        unsafe {
+            let d = self.desc.add(16 * i);
+            write_volatile(d as *mut u64, addr);
+            write_volatile(d.add(8) as *mut u32, len);
+            write_volatile(d.add(12) as *mut u16, flags);
+            write_volatile(d.add(14) as *mut u16, 0);
+        }
+    }
+
+    fn push_avail(&mut self, desc: u16) {
+        unsafe {
+            let slot = (self.avail_idx as usize) % self.size;
+            write_volatile(self.avail.add(4 + 2 * slot) as *mut u16, desc);
+            fence(Ordering::SeqCst);
+            self.avail_idx = self.avail_idx.wrapping_add(1);
+            write_volatile(self.avail.add(2) as *mut u16, self.avail_idx);
+            fence(Ordering::SeqCst);
+        }
+    }
+
+    fn pop_used(&mut self) -> Option<(u16, u32)> {
+        unsafe {
+            fence(Ordering::SeqCst);
+            let idx = read_volatile(self.used.add(2) as *const u16);
+            if idx == self.last_used {
+                return None;
+            }
+            let slot = (self.last_used as usize) % self.size;
+            let e = self.used.add(4 + 8 * slot);
+            let id = read_volatile(e as *const u32) as u16;
+            let len = read_volatile(e.add(4) as *const u32);
+            self.last_used = self.last_used.wrapping_add(1);
+            Some((id, len))
+        }
+    }
+}
+
+pub struct VirtioNet {
+    io: u16,
+    pub mac: [u8; 6],
+    status_ok: bool,
+    rx: Queue,
+    tx: Queue,
+    tx_free: Vec<u16>,
+}
+
+impl VirtioNet {
+    pub fn probe() -> Option<VirtioNet> {
+        let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;
+        pci::enable(&d);
+        let bar = pci::read32(&d, 0x10);
+        if bar & 1 == 0 {
+            return None;
+        }
+        let io = (bar & !3) as u16;
+        outb(io + STATUS, 0);
+        outb(io + STATUS, 1);
+        outb(io + STATUS, 3);
+        let host = inl(io + HOST_FEATURES);
+        let want = host & (F_MAC | F_STATUS);
+        outl(io + GUEST_FEATURES, want);
+        let mut rx = Queue::new(io, 0)?;
+        let tx = Queue::new(io, 1)?;
+        let n = rx.size.min(MAX_Q);
+        for i in 0..n {
+            rx.set_desc(i, rx.buf(i) as u64, BUF as u32, 2);
+            rx.push_avail(i as u16);
+        }
+        let mut mac = [0u8; 6];
+        if want & F_MAC != 0 {
+            for (i, m) in mac.iter_mut().enumerate() {
+                *m = inb(io + CONFIG + i as u16);
+            }
+        } else {
+            mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x57];
+        }
+        outb(io + STATUS, 7);
+        outw(io + QUEUE_NOTIFY, 0);
+        let ntx = tx.size.min(MAX_Q);
+        let tx_free = (0..ntx as u16).collect();
+        Some(VirtioNet { io, mac, status_ok: want & F_STATUS != 0, rx, tx, tx_free })
+    }
+
+    pub fn link_up(&self) -> bool {
+        if self.status_ok { inw(self.io + CONFIG + 6) & 1 != 0 } else { true }
+    }
+
+    pub fn recv(&mut self) -> Option<Vec<u8>> {
+        let (id, len) = self.rx.pop_used()?;
+        let len = len as usize;
+        let pkt = if len > HDR && len <= BUF {
+            Some(unsafe { core::slice::from_raw_parts(self.rx.buf(id as usize).add(HDR), len - HDR).to_vec() })
+        } else {
+            None
+        };
+        self.rx.push_avail(id);
+        outw(self.io + QUEUE_NOTIFY, 0);
+        pkt.or_else(|| Some(Vec::new())).filter(|p| !p.is_empty())
+    }
+
+    fn reclaim(&mut self) {
+        while let Some((id, _)) = self.tx.pop_used() {
+            self.tx_free.push(id);
+        }
+    }
+
+    pub fn send(&mut self, data: &[u8]) {
+        self.reclaim();
+        let Some(id) = self.tx_free.pop() else { return };
+        let len = data.len().min(BUF - HDR);
+        unsafe {
+            let b = self.tx.buf(id as usize);
+            core::ptr::write_bytes(b, 0, HDR);
+            core::ptr::copy_nonoverlapping(data.as_ptr(), b.add(HDR), len);
+        }
+        self.tx.set_desc(id as usize, self.tx.buf(id as usize) as u64, (HDR + len) as u32, 0);
+        self.tx.push_avail(id);
+        outw(self.io + QUEUE_NOTIFY, 1);
+    }
+}

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.15.0] - 2026-12-21
+More network cards, IPv6 and `wget`.
+
+### Added
+- Realtek RTL8139 and virtio-net (legacy PCI interface) drivers next to the Intel e1000; the first card found is used
+  (`ifconfig` now names it). The PCI helper also enables I/O space for cards that use port I/O.
+- IPv6: a link-local address from the MAC, router solicitation and advertisement handling (SLAAC with /64
+  prefixes), a default route through the advertising router, `ping` for IPv6 addresses, AAAA lookups when a name has
+  no A record, and `[::1]:8080` style addresses in URLs. `ifconfig` shows the IPv6 addresses and router.
+- `wget <url> [file]` downloads into a file (default name from the URL) with the same HTTPS checks as `curl`.
+- The e1000 now receives multicast traffic (needed for neighbour discovery).
+
+### Known issues
+- virtio-net needs the legacy interface (QEMU's default); modern-only devices (`disable-legacy=on`) are not found.
+- IPv6 is address and router only: no DHCPv6, no DNS servers from router advertisements (names resolve over IPv4
+  DNS), no privacy addresses, no prefix lifetimes. Not done from the plan: `traceroute` and a TCP chat tool.
+- Tested in QEMU only.
+
 ## [0.14.0] - 2026-12-21
 User mode: programs run in ring 3 in their own address spaces.
 

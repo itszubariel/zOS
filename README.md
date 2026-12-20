@@ -22,9 +22,10 @@ all in one freestanding kernel image.
 
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
   window snapping, an Alt+Space launcher, and dark/light modes.
-- **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser.
+- **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser, Player.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot. SATA (AHCI) and NVMe disks with FAT32 partitions (MBR or GPT) are mounted under `/mnt/<name>` and can be read and written from the terminal and the Files app (`lsblk`, `mount`, `df`).
 - **User mode:** programs run in ring 3 with their own page tables, preemptive scheduling and a small syscall interface; ELF programs in `/bin` (`hello`, `counter`, `zcalc`, ...) start from the terminal (`run`, `ps`, `kill`). The `user/` crate is the tiny standard library for writing more.
+- **Sound:** an Intel AC'97 driver and a WAV player (Player app, `play`, `beep`, `volume`) with a startup chime.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel), and USB keyboards and mice through an xHCI controller, including behind hubs and hot-plugged (`lsusb` lists them).
 - **Network:** Intel e1000, Realtek RTL8139 and virtio-net drivers, DHCP, IPv6 (SLAAC), DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `wget`, `ping`, `nslookup`.
 - **Browser (experimental):** text-and-image reader with links, history and basic CSS (colours, backgrounds, sizes, alignment); no JavaScript yet.

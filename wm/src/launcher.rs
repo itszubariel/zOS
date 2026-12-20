@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 pub const W: i32 = 360;
-pub const H: i32 = 534;
+pub const H: i32 = 648;
 
 pub enum Act {
     Open(AppKind),
@@ -70,7 +70,7 @@ impl Launcher {
     }
 
     fn row_rect(r: Rect, i: usize) -> Rect {
-        Rect::new(r.x + 10, r.y + 96 + i as i32 * 46, r.w - 20, 42)
+        Rect::new(r.x + 10, r.y + 96 + i as i32 * 40, r.w - 20, 37)
     }
     fn footer_btn(r: Rect, i: i32) -> Rect {
         Rect::new(r.x + 10 + i * 112, r.y + r.h - 46, 108, 34)
@@ -154,9 +154,9 @@ impl Launcher {
             if active || hov {
                 c.fill_round(rr.x, rr.y, rr.w, rr.h, 8, col::accent(), if active { 60 } else { 28 });
             }
-            icons::draw(c, k.icon(), rr.x + 10, rr.y + 9, 24, k.color(), if active { gfx::blend(col::win(), col::accent(), 60) } else if hov { gfx::blend(col::win(), col::accent(), 28) } else { col::win() });
-            c.text(rr.x + 48, rr.y + 4, k.label(), col::fg());
-            c.text_small(rr.x + 48, rr.y + 23, k.blurb(), col::dim());
+            icons::draw(c, k.icon(), rr.x + 10, rr.y + 6, 24, k.color(), if active { gfx::blend(col::win(), col::accent(), 60) } else if hov { gfx::blend(col::win(), col::accent(), 28) } else { col::win() });
+            c.text(rr.x + 48, rr.y + 2, k.label(), col::fg());
+            c.text_small(rr.x + 48, rr.y + 20, k.blurb(), col::dim());
         }
         if m.is_empty() {
             c.text(r.x + 20, r.y + 104, "No matching applications", col::dim());

@@ -493,3 +493,215 @@ impl Vol {
         self.read_chain(e.cluster, e.size as usize).ok()
     }
 
+    fn dir_chain(&mut self, e: &Ent) -> R<Vec<u32>> {
+        self.chain(if e.cluster == 0 { self.root } else { e.cluster })
+    }
+
+    fn patch(&mut self, chain: &[u32], off: usize, bytes: &[u8]) -> R<()> {
+        let cb = self.cluster_bytes();
+        let mut done = 0;
+        while done < bytes.len() {
+            let pos = off + done;
+            let ci = pos / cb;
+            let within = pos % cb;
+            let n = (cb - within).min(bytes.len() - done);
+            let c = *chain.get(ci).ok_or("directory overflow")?;
+            let sec_off = within / 512 * 512;
+            let last = (within + n).div_ceil(512) * 512;
+            let mut buf = alloc::vec![0u8; last - sec_off];
+            self.rd(self.cluster_lba(c) + (sec_off / 512) as u64, &mut buf)?;
+            buf[within - sec_off..within - sec_off + n].copy_from_slice(&bytes[done..done + n]);
+            self.wr(self.cluster_lba(c) + (sec_off / 512) as u64, &buf)?;
+            done += n;
+        }
+        Ok(())
+    }
+
+    fn short_for(&self, name: &str, taken: &[[u8; 11]]) -> ([u8; 11], bool, u8) {
+        let (base, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => (&name[..i], &name[i + 1..]),
+            _ => (name, ""),
+        };
+        let exact = base.chars().count() <= 8 && ext.chars().count() <= 3 && base.chars().all(short_char_ok) && ext.chars().all(short_char_ok) && !ext.contains('.');
+        let has_lower = |s: &str| s.chars().any(|c| c.is_ascii_lowercase());
+        let has_upper = |s: &str| s.chars().any(|c| c.is_ascii_uppercase());
+        let mixed = (has_lower(base) && has_upper(base)) || (has_lower(ext) && has_upper(ext));
+        let clean = |s: &str, max: usize| -> String { s.chars().filter(|c| *c != ' ' && *c != '.').map(|c| if short_char_ok(c) { c.to_ascii_uppercase() } else { '_' }).take(max).collect() };
+        let mut flags = 0u8;
+        let make = |b: &str, e: &str| {
+            let mut s = [b' '; 11];
+            for (i, c) in b.bytes().take(8).enumerate() {
+                s[i] = c;
+            }
+            for (i, c) in e.bytes().take(3).enumerate() {
+                s[8 + i] = c;
+            }
+            s
+        };
+        if exact && !mixed {
+            if has_lower(base) {
+                flags |= 0x08;
+            }
+            if has_lower(ext) {
+                flags |= 0x10;
+            }
+            let s = make(&clean(base, 8), &clean(ext, 3));
+            if !taken.contains(&s) {
+                return (s, false, flags);
+            }
+        }
+        let cb = clean(base, 8);
+        let ce = clean(ext, 3);
+        if exact && cb.len() == base.len() && !taken.contains(&make(&cb, &ce)) {
+            return (make(&cb, &ce), true, 0);
+        }
+        for n in 1..1_000_000u32 {
+            let tail = alloc::format!("~{}", n);
+            let keep = 8usize.saturating_sub(tail.len()).min(cb.len().max(1));
+            let b: String = cb.chars().take(keep).collect::<String>() + &tail;
+            let s = make(&b, &ce);
+            if !taken.contains(&s) {
+                return (s, true, 0);
+            }
+        }
+        (make("ZOSFILE~1", &ce), true, 0)
+    }
+
+    fn add_entry(&mut self, dir: &Ent, name: &str, attr: u8, cluster: u32, size: u32) -> R<Ent> {
+        if !valid_name(name) {
+            return Err("invalid file name");
+        }
+        let chain = self.dir_chain(dir)?;
+        let data = self.read_chain(if dir.cluster == 0 { self.root } else { dir.cluster }, usize::MAX)?;
+        let existing = self.parse_dir(&data);
+        let taken: Vec<[u8; 11]> = existing.iter().map(|e| e.short).collect();
+        let (short, lfn, flags) = self.short_for(name, &taken);
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let n_lfn = if lfn { units.len().div_ceil(13) } else { 0 };
+        let needed = n_lfn + 1;
+        let total_slots = data.len() / 32;
+        let mut start = None;
+        let mut run = 0;
+        for i in 0..total_slots {
+            let b = data[i * 32];
+            if b == 0 || b == 0xE5 {
+                if run == 0 {
+                    start = Some(i);
+                }
+                run += 1;
+                if run == needed {
+                    break;
+                }
+            } else {
+                run = 0;
+                start = None;
+            }
+        }
+        let mut chain = chain;
+        let slot = if run >= needed {
+            start.unwrap()
+        } else {
+            let first_free = start.unwrap_or(total_slots);
+            let have_free_tail = if run > 0 { run } else { 0 };
+            let missing = needed - have_free_tail;
+            let per_cluster = self.cluster_bytes() / 32;
+            let extra = missing.div_ceil(per_cluster);
+            let new = self.alloc(extra)?;
+            let last = *chain.last().ok_or("bad directory")?;
+            self.fat_set(last, new[0])?;
+            let zero = alloc::vec![0u8; self.cluster_bytes()];
+            for &c in &new {
+                self.write_chain(&[c], &zero)?;
+            }
+            chain.extend_from_slice(&new);
+            first_free
+        };
+        let mut bytes = Vec::with_capacity(needed * 32);
+        let sum = checksum(&short);
+        for k in (1..=n_lfn).rev() {
+            let mut e = [0u8; 32];
+            e[0] = k as u8 | if k == n_lfn { 0x40 } else { 0 };
+            e[11] = ATTR_LFN;
+            e[13] = sum;
+            let mut chars = [0xFFFFu16; 13];
+            for (j, ch) in chars.iter_mut().enumerate() {
+                let idx = (k - 1) * 13 + j;
+                if idx < units.len() {
+                    *ch = units[idx];
+                } else if idx == units.len() {
+                    *ch = 0;
+                }
+            }
+            let mut j = 0;
+            for r in [1..11usize, 14..26, 28..32] {
+                for p in r.step_by(2) {
+                    e[p..p + 2].copy_from_slice(&chars[j].to_le_bytes());
+                    j += 1;
+                }
+            }
+            bytes.extend_from_slice(&e);
+        }
+        let (date, time) = dos_stamp();
+        let mut e = [0u8; 32];
+        e[0..11].copy_from_slice(&short);
+        e[11] = attr;
+        e[12] = flags;
+        e[14..16].copy_from_slice(&time.to_le_bytes());
+        e[16..18].copy_from_slice(&date.to_le_bytes());
+        e[18..20].copy_from_slice(&date.to_le_bytes());
+        e[20..22].copy_from_slice(&((cluster >> 16) as u16).to_le_bytes());
+        e[22..24].copy_from_slice(&time.to_le_bytes());
+        e[24..26].copy_from_slice(&date.to_le_bytes());
+        e[26..28].copy_from_slice(&(cluster as u16).to_le_bytes());
+        e[28..32].copy_from_slice(&size.to_le_bytes());
+        bytes.extend_from_slice(&e);
+        self.patch(&chain, slot * 32, &bytes)?;
+        Ok(Ent { name: name.into(), short, attr, cluster, size, off: (slot + n_lfn) * 32, lfn_off: slot * 32 })
+    }
+
+    fn update_entry(&mut self, dir: &Ent, e: &Ent, cluster: u32, size: u32) -> R<()> {
+        let chain = self.dir_chain(dir)?;
+        let cb = self.cluster_bytes();
+        let ci = e.off / cb;
+        let within = e.off % cb;
+        let c = *chain.get(ci).ok_or("directory overflow")?;
+        let mut sec = [0u8; 512];
+        let lba = self.cluster_lba(c) + (within / 512) as u64;
+        self.rd(lba, &mut sec)?;
+        let o = within % 512;
+        let (date, time) = dos_stamp();
+        sec[o + 20..o + 22].copy_from_slice(&((cluster >> 16) as u16).to_le_bytes());
+        sec[o + 26..o + 28].copy_from_slice(&(cluster as u16).to_le_bytes());
+        sec[o + 28..o + 32].copy_from_slice(&size.to_le_bytes());
+        sec[o + 22..o + 24].copy_from_slice(&time.to_le_bytes());
+        sec[o + 24..o + 26].copy_from_slice(&date.to_le_bytes());
+        self.wr(lba, &sec)
+    }
+
+    fn delete_entry(&mut self, dir: &Ent, e: &Ent) -> R<()> {
+        let chain = self.dir_chain(dir)?;
+        let mut off = e.lfn_off;
+        while off <= e.off {
+            self.patch(&chain, off, &[0xE5])?;
+            off += 32;
+        }
+        Ok(())
+    }
+
+    fn parent_dir(&mut self, path: &str) -> R<(Ent, String)> {
+        let (dir, name) = Self::split(path);
+        if name.is_empty() {
+            return Err("invalid path");
+        }
+        let parent = self.walk(dir)?.ok_or("no such directory")?;
+        if !parent.is_dir() {
+            return Err("not a directory");
+        }
+        Ok((parent, name.into()))
+    }
+
+    fn find_in(&mut self, dir: &Ent, name: &str) -> R<Option<Ent>> {
+        let want = fold(name);
+        Ok(self.read_dir(if dir.cluster == 0 { self.root } else { dir.cluster })?.into_iter().find(|e| fold(&e.name) == want))
+    }
+

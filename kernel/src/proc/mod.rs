@@ -278,3 +278,126 @@ fn cleanup(p: &mut Process) {
     p.kstack = None;
 }
 
+pub fn schedule() {
+    if procs().is_empty() {
+        return;
+    }
+    let now = pit::ms();
+    let pids: Vec<u32> = procs().iter().map(|p| p.pid).collect();
+    for pid in pids {
+        let Some(p) = get(pid) else { continue };
+        match p.state {
+            State::Sleeping(t) if now >= t => p.state = State::Ready,
+            State::WaitInput if !p.input.is_empty() || p.eof => p.state = State::Ready,
+            _ => {}
+        }
+        if p.state == State::Ready {
+            run(pid);
+        }
+        if let Some(p) = get(pid) {
+            if let State::Exited(_) = p.state {
+                if p.space.is_some() {
+                    cleanup(p);
+                }
+            }
+        }
+    }
+    procs().retain(|p| !(matches!(p.state, State::Exited(_)) && p.out.is_empty() && now.saturating_sub(p.ended) > 5000));
+}
+
+pub fn kill(pid: u32) -> bool {
+    let Some(p) = get(pid) else { return false };
+    if let State::Exited(_) = p.state {
+        return false;
+    }
+    flush_files(p);
+    p.state = State::Exited(130);
+    p.ended = pit::ms();
+    cleanup(p);
+    true
+}
+
+pub fn take_output(pid: u32) -> Vec<u8> {
+    match get(pid) {
+        Some(p) => core::mem::take(&mut p.out),
+        None => Vec::new(),
+    }
+}
+
+pub fn send_input(pid: u32, data: &[u8]) {
+    if let Some(p) = get(pid) {
+        p.input.extend(data.iter().copied());
+    }
+}
+
+pub fn close_input(pid: u32) {
+    if let Some(p) = get(pid) {
+        p.eof = true;
+    }
+}
+
+pub fn exit_code(pid: u32) -> Option<Option<i32>> {
+    let p = get(pid)?;
+    Some(match p.state {
+        State::Exited(c) => Some(c),
+        _ => None,
+    })
+}
+
+pub struct Info {
+    pub pid: u32,
+    pub name: String,
+    pub state: &'static str,
+    pub pages: usize,
+    pub slices: u64,
+    pub age_ms: u64,
+}
+
+pub fn list() -> Vec<Info> {
+    let now = pit::ms();
+    procs()
+        .iter()
+        .map(|p| Info {
+            pid: p.pid,
+            name: p.name.clone(),
+            state: match p.state {
+                State::Ready => "ready",
+                State::Running => "running",
+                State::Sleeping(_) => "sleeping",
+                State::WaitInput => "input",
+                State::Exited(_) => "exited",
+            },
+            pages: p.space.as_ref().map(|s| s.pages()).unwrap_or(0) + KSTACK / vm::PAGE,
+            slices: p.slices,
+            age_ms: now.saturating_sub(p.started),
+        })
+        .collect()
+}
+
+pub fn output_pending() -> bool {
+    out_limit_hit()
+}
+
+fn out_limit_hit() -> bool {
+    current().map(|p| p.out.len() > OUT_LIMIT).unwrap_or(false)
+}
+
+pub fn grow_brk(p: &mut Process, to: usize) -> bool {
+    if to < p.brk_start || to - p.brk_start > BRK_MAX || to >= vm::USER_TOP - elf::STACK_SIZE - vm::PAGE {
+        return false;
+    }
+    let Some(space) = p.space.as_mut() else { return false };
+    let mut a = (p.brk + vm::PAGE - 1) & !(vm::PAGE - 1);
+    while a < to {
+        if !space.map(a, true) {
+            return false;
+        }
+        a += vm::PAGE;
+    }
+    p.brk = to;
+    true
+}
+
+pub fn space_of(p: &mut Process) -> Option<&mut Space> {
+    p.space.as_mut()
+}

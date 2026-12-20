@@ -43,7 +43,22 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 using `linker.ld`, and makes a GRUB ISO. `.cargo/config.toml` holds the target, the linker script and the
 software-crypto cfg flags (the target has no SSE).
 
+## TLS and certificates
+`net/src/http.rs` opens TLS 1.3 connections with `embedded-tls` (AES-128-GCM, P-256 key exchange). The library's own
+verifier checks one fixed CA and never looks at the CA flag of intermediates, so it is not used. `net/src/verify.rs`
+is zOS's own `TlsVerifier`: it builds a path from the server's leaf through the intermediates it sent to a root in
+`net/src/roots.bin`, and checks on the way that every issuer is a CA allowed to sign (basic constraints, path length,
+key usage), the dates, the server-auth usage, and that the leaf's subject alternative names match the host (wildcards
+only for one leading label, IP addresses against IP entries). Signatures: RSA PKCS#1 v1.5, ECDSA P-256 and P-384 for
+certificates; ECDSA and RSA-PSS for the handshake. Not implemented: name constraints, revocation (CRL/OCSP),
+fetching missing intermediates, RSA-PSS certificate signatures, TLS 1.2.
+`embedded-tls` lives in `vendor/` with a one-line patch that makes the certificate types nameable (see `PATCHES.md`).
+`roots.bin` is regenerated from a PEM bundle with `tools/gen_roots.rs`.
+
 ## Tools
+`tools/gen_roots.rs` turns a PEM CA bundle into `net/src/roots.bin`:
+`rustc -O tools/gen_roots.rs -o /tmp/gen_roots && /tmp/gen_roots /etc/ssl/certs/ca-certificates.crt net/src/roots.bin`.
+The checked-in file came from Arch's `ca-certificates-mozilla` 3.135 (113 roots).
 `tools/gen_font.rs` rebuilds `gfx/src/font.bin`, the 8x16 bitmap font the panic screen draws with (it must work
 without the heap, so it avoids `fontdue`). Compile and run it with the host toolchain:
 `rustc -O tools/gen_font.rs -o /tmp/gen_font && /tmp/gen_font [font.psfu.gz] [output]`. It needs `gzip` on the PATH.

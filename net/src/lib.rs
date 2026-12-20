@@ -5,11 +5,14 @@ extern crate alloc;
 
 pub mod e1000;
 pub mod http;
+pub mod nic;
+pub mod rtl8139;
+pub mod virtio;
 pub mod tls;
 pub mod url;
 pub mod verify;
 
-use crate::e1000::E1000;
+use crate::nic::Nic;
 use kernel::drivers::pit;
 use kernel::util::Global;
 use alloc::boxed::Box;
@@ -39,7 +42,7 @@ pub struct Cfg {
 }
 
 pub struct Net {
-    dev: E1000,
+    pub dev: Nic,
     iface: Interface,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
@@ -58,8 +61,8 @@ pub fn now() -> Instant {
 
 pub fn init() -> bool {
     TASKS.set(Vec::new());
-    let Some(mut dev) = E1000::probe() else { return false };
-    let mac = dev.mac;
+    let Some(mut dev) = Nic::probe() else { return false };
+    let mac = dev.mac();
     let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
     cfg.random_seed = kernel::arch::rdtsc() ^ 0x9E37_79B9_7F4A_7C15;
     let iface = Interface::new(cfg, &mut dev, now());

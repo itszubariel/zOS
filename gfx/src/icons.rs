@@ -14,6 +14,7 @@ pub enum Icon {
     Settings,
     Clock,
     Viewer,
+    Player,
     Moon,
     Sun,
     Power,
@@ -107,6 +108,13 @@ pub fn draw(c: &Canvas, icon: Icon, x: i32, y: i32, s: i32, fg: u32, bg: u32) {
             c.circle(x + f(68), y + f(70), f(15), fg, 255);
             c.circle(x + f(68), y + f(70), f(9), bg, 255);
             c.thick_line(x + f(78), y + f(80), x + f(90), y + f(92), t.max(2), fg);
+        }
+        Icon::Player => {
+            outline(c, x + f(10), y + f(14), f(80), f(72), f(14), t, fg, bg);
+            let (ax, ay, bx, by, cx, cy) = (x + f(40), y + f(32), x + f(40), y + f(68), x + f(68), y + f(50));
+            c.thick_line(ax, ay, bx, by, t.max(1), fg);
+            c.thick_line(bx, by, cx, cy, t.max(1), fg);
+            c.thick_line(cx, cy, ax, ay, t.max(1), fg);
         }
         Icon::Moon => {
             c.circle(x + f(46), y + f(50), f(34), fg, 255);

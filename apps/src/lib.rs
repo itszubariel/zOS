@@ -16,6 +16,7 @@ pub mod shell;
 pub mod snake;
 pub mod terminal;
 pub mod viewer;
+pub mod player;
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -34,6 +35,7 @@ pub fn create(kind: AppKind, arg: Option<String>) -> Option<Box<dyn App>> {
         AppKind::Settings => Box::new(settings::Settings::new()),
         AppKind::Clock => Box::new(clock::Clock::new()),
         AppKind::Viewer => Box::new(viewer::Viewer::new(arg)),
+        AppKind::Player => Box::new(player::Player::new(arg)),
         _ => return None,
     })
 }

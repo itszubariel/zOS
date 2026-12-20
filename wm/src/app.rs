@@ -17,16 +17,18 @@ pub enum AppKind {
     Settings,
     Clock,
     Viewer,
+    Player,
 }
 
 impl AppKind {
-    pub fn all() -> [AppKind; 12] {
+    pub fn all() -> [AppKind; 13] {
         [
             AppKind::Browser,
             AppKind::Terminal,
             AppKind::Files,
             AppKind::Notes,
             AppKind::Viewer,
+            AppKind::Player,
             AppKind::Calculator,
             AppKind::Clock,
             AppKind::Monitor,
@@ -50,6 +52,7 @@ impl AppKind {
             AppKind::Settings => "Theme and system info",
             AppKind::Clock => "Time and calendar",
             AppKind::Viewer => "Read large files",
+            AppKind::Player => "Play WAV sounds",
         }
     }
     pub fn icon(self) -> Icon {
@@ -66,6 +69,7 @@ impl AppKind {
             AppKind::Settings => Icon::Settings,
             AppKind::Clock => Icon::Clock,
             AppKind::Viewer => Icon::Viewer,
+            AppKind::Player => Icon::Player,
         }
     }
     pub fn color(self) -> u32 {
@@ -82,7 +86,7 @@ impl AppKind {
             AppKind::Snake => if d { rgb(130, 226, 100) } else { rgb(60, 164, 44) },
             AppKind::Paint => if d { rgb(210, 130, 255) } else { rgb(150, 64, 220) },
             AppKind::About => if d { rgb(255, 120, 150) } else { rgb(226, 50, 100) },
-            AppKind::Browser | AppKind::Calculator | AppKind::Settings | AppKind::Clock | AppKind::Viewer => if d { rgb(80, 160, 255) } else { rgb(10, 105, 230) },
+            AppKind::Browser | AppKind::Calculator | AppKind::Settings | AppKind::Clock | AppKind::Viewer | AppKind::Player => if d { rgb(80, 160, 255) } else { rgb(10, 105, 230) },
         }
     }
     pub fn label(self) -> &'static str {
@@ -99,6 +103,7 @@ impl AppKind {
             AppKind::Settings => "Settings",
             AppKind::Clock => "Clock",
             AppKind::Viewer => "Viewer",
+            AppKind::Player => "Player",
         }
     }
     pub fn default_size(self) -> (i32, i32) {
@@ -115,6 +120,7 @@ impl AppKind {
             AppKind::Settings => (460, 420),
             AppKind::Clock => (360, 580),
             AppKind::Viewer => (680, 460),
+            AppKind::Player => (520, 400),
         }
     }
 }

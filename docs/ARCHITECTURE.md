@@ -50,6 +50,9 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 ## Network cards and IPv6
 `net/src/nic.rs` wraps the three drivers (`e1000.rs`, `rtl8139.rs`, `virtio.rs`) in one `Nic` enum that implements smoltcp's `Device`, so the rest of the stack does not care which card it got; the first card found wins (e1000, then virtio-net, then RTL8139). The RTL8139 and virtio-net drivers are polled, copy every frame, and allocate their rings and buffers from the (identity-mapped) heap. IPv6 is handled in `net/src/lib.rs`: the interface gets a link-local address from the MAC, a raw ICMPv6 socket sends router solicitations and receives router advertisements, and a /64 prefix with the autonomous flag becomes a global address plus a default route through the router. `resolve` returns an `IpAddress` (A first, then AAAA), and `Tcp::connect` and `ping` take either family.
 
+## Sound
+`kernel/src/drivers/ac97.rs` drives an Intel AC'97 controller (mixer on BAR0, bus master on BAR1): it releases the codec from cold reset, sets the volume registers and plays through the PCM-out channel's buffer descriptor list, 32 entries of 8192 samples each. `poll()` (called from the window manager's poll hook) tracks the current buffer index, refills buffers the hardware has finished with from a queue of 48 kHz stereo samples, advances the last-valid index, and restarts the channel if it ran dry. `drivers/audio.rs` sits on top: integer sine synthesis, tone and chime helpers, and a WAV decoder with linear-interpolation resampling. There are no interrupts and no HD Audio support.
+
 ## Building
 `./build.sh build` first builds the user programs (`user/`), then runs `cargo build --release --target x86_64-unknown-none`, links `libzos.a` with the boot stub
 using `linker.ld`, and makes a GRUB ISO. `.cargo/config.toml` holds the target, the linker script and the

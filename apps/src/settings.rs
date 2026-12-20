@@ -31,6 +31,11 @@ fn collect() -> Vec<(String, String)> {
     } else {
         r.push((String::from("USB"), String::from("no controller found")));
     }
+    if kernel::drivers::audio::present() {
+        r.push((String::from("Sound"), format!("{}, volume {}%", kernel::drivers::audio::device_name(), kernel::drivers::audio::volume())));
+    } else {
+        r.push((String::from("Sound"), String::from("no sound card found")));
+    }
     let disks = kernel::drivers::block::disks().len();
     let vols = kernel::fs::mount::mounts().len();
     r.push((String::from("Storage"), if disks == 0 { String::from("no SATA or NVMe disks") } else { format!("{} disk{}, {} volume{} mounted under /mnt", disks, if disks == 1 { "" } else { "s" }, vols, if vols == 1 { "" } else { "s" }) }));

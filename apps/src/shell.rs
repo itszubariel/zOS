@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -119,6 +119,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "ping nslookup ifconfig", "network tools (IPv4 and IPv6)");
             row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
             row(t, "ps  kill <pid>", "list and stop user processes");
+            row(t, "beep [hz] [ms]", "play a tone    play <file.wav> | play stop    volume [0-100]");
             row(t, "lsusb", "list USB devices");
             row(t, "lsblk mount", "disks and volumes (/mnt)");
             row(t, "free df cpu", "memory, disk and CPU info");
@@ -314,8 +315,9 @@ fn run(t: &mut Terminal, a: &[String]) {
             Some("settings") => wm::request(Action::Open(AppKind::Settings, None)),
             Some("clock") => wm::request(Action::Open(AppKind::Clock, None)),
             Some("viewer") => wm::request(Action::Open(AppKind::Viewer, None)),
+            Some("player") | Some("music") => wm::request(Action::Open(AppKind::Player, None)),
             Some("browser") => wm::request(Action::Open(AppKind::Browser, if rest.len() > 1 { Some(rest[1..].join(" ")) } else { None })),
-            _ => err(t, "usage: open <terminal|files|notes|monitor|snake|paint|about|browser|calculator|settings|clock|viewer>"),
+            _ => err(t, "usage: open <terminal|files|notes|monitor|snake|paint|about|browser|calculator|settings|clock|viewer|player>"),
         },
         "uptime" => {
             let s = pit::ms() / 1000;
@@ -449,6 +451,37 @@ fn run(t: &mut Terminal, a: &[String]) {
                 t.print_c("########  ", r);
             }
             t.print("\n");
+        }
+        "beep" => {
+            let hz = rest.first().and_then(|s| s.parse().ok()).unwrap_or(880);
+            let ms = rest.get(1).and_then(|s| s.parse().ok()).unwrap_or(300);
+            if !kernel::drivers::audio::beep(hz, ms) {
+                err(t, "no sound card (try QEMU with -device AC97)");
+            }
+        }
+        "play" => match rest.first().map(|s| s.as_str()) {
+            None => err(t, "usage: play <file.wav> | play stop"),
+            Some("stop") => kernel::drivers::audio::stop(),
+            Some(f) => {
+                let p = fs::resolve(&t.cwd, f);
+                match FS().read(&p) {
+                    None => err(t, &alloc::format!("play: {}: no such file", f)),
+                    Some(d) => match kernel::drivers::audio::play_wav(&d.clone()) {
+                        Ok(ms) => t.println(&alloc::format!("playing {} ({}.{:02} s)", f, ms / 1000, ms % 1000 / 10)),
+                        Err(e) => err(t, &alloc::format!("play: {}", e)),
+                    },
+                }
+            }
+        },
+        "volume" => {
+            if !kernel::drivers::audio::present() {
+                err(t, "no sound card");
+            } else if let Some(v) = rest.first().and_then(|s| s.parse::<u8>().ok()) {
+                kernel::drivers::audio::set_volume(v);
+                t.println(&alloc::format!("volume {}%", kernel::drivers::audio::volume()));
+            } else {
+                t.println(&alloc::format!("volume {}%", kernel::drivers::audio::volume()));
+            }
         }
         "run" => {
             if rest.is_empty() {

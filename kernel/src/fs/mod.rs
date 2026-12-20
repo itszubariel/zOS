@@ -46,6 +46,12 @@ pub fn init() -> &'static str {
     };
     f.map.entry("/mnt".to_string()).or_insert(Entry { dir: true, data: Vec::new() });
     f.map.entry("/bin".to_string()).or_insert(Entry { dir: true, data: Vec::new() });
+    if !f.map.contains_key("/home/guest/Music") && f.map.contains_key("/home/guest") {
+        let _ = f.mkdir("/home/guest/Music");
+        for (name, data) in crate::drivers::audio::demo_files() {
+            let _ = f.write(&alloc::format!("/home/guest/Music/{}", name), &data);
+        }
+    }
     for (name, data) in crate::proc::builtin::BINS {
         f.map.insert(alloc::format!("/bin/{}", name), Entry { dir: false, data: data.to_vec() });
     }

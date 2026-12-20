@@ -44,6 +44,7 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     mem::heap::ALLOCATOR.init();
     let info = mem::multiboot::parse(mbi);
     mem::set_ram_bytes(info.ram_bytes);
+    mem::set_acpi(info.rsdt, info.xsdt);
     arch::dbg("multiboot parsed\n");
     let fb = match info.fb {
         Some(fb) if fb.bpp == 32 || fb.bpp == 24 => fb,
@@ -67,8 +68,9 @@ pub extern "C" fn kernel_main(mbi: usize) -> ! {
     drivers::pit::init();
     drivers::mouse::init();
     arch::wait_for_interrupt();
+    let cores = arch::smp::init();
     splash.step("Starting kernel", 14, 140);
-    splash.step("Memory manager ready", 30, 120);
+    splash.step(&if cores > 1 { alloc::format!("Memory manager ready ({} CPU cores)", cores) } else { String::from("Memory manager ready") }, 30, 120);
     splash.step("Display initialised", 46, 120);
     let usb_n = drivers::usb::init();
     splash.step(&if usb_n > 0 { alloc::format!("Input devices online (USB: {})", usb_n) } else { String::from("Input devices online") }, 62, 120);

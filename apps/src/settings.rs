@@ -25,6 +25,12 @@ fn collect() -> Vec<(String, String)> {
     r.push((String::from("Memory"), format!("{} MiB", kernel::mem::ram_bytes() / (1024 * 1024))));
     let cpu = kernel::arch::cpu_info();
     r.push((String::from("Processor"), String::from(cpu.brand_str().trim())));
+    if kernel::drivers::usb::present() {
+        let n = kernel::drivers::usb::devices();
+        r.push((String::from("USB"), format!("xHCI, {} input device{}", n, if n == 1 { "" } else { "s" })));
+    } else {
+        r.push((String::from("USB"), String::from("no controller found")));
+    }
     if net::present() {
         let m = net::net().mac;
         r.push((String::from("Link"), String::from(if net::link_up() { "up" } else { "down" })));

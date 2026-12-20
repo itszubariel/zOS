@@ -123,6 +123,14 @@ fn keyboard_report(d: &[u8]) {
     }
 }
 
+fn mouse_report(d: &[u8]) {
+    if d.len() < 3 {
+        return;
+    }
+    let wheel = if d.len() >= 4 { -(d[3] as i8 as i32) } else { 0 };
+    mouse::inject(d[1] as i8 as i32, d[2] as i8 as i32, wheel, d[0] & 7);
+}
+
 pub fn tick() {
     unsafe {
         if let Some((c, e)) = HELD {

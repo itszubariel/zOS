@@ -18,6 +18,9 @@ all in one freestanding kernel image.
 
 > zOS is a one-person project that grew up a bit. It runs happily in QEMU; real hardware is a work in progress.
 
+<p align="center"><img src="docs/screenshots/desk.png" alt="the zOS desktop" width="49%"> <img src="docs/screenshots/term.png" alt="the terminal running a ring-3 program and the multi-core benchmark" width="49%"></p>
+<p align="center"><img src="docs/screenshots/launch.png" alt="the launcher and Settings" width="49%"> <img src="docs/screenshots/settings.png" alt="Settings with the hardware summary" width="49%"></p>
+
 ### What's inside
 
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
@@ -91,11 +94,22 @@ gfx/          canvas, shapes, fonts (Liberation, SIL OFL), icons
 wm/           window manager and desktop shell, the `App` trait, widgets, launcher
 apps/         terminal, files, notes, monitor, snake, paint, about, and the shell
 browser/      the experimental browser: HTML parser, CSS subset, PNG/JPEG decoding, page layout
-docs/         architecture notes
+docs/         architecture notes and screenshots
 tools/        gen_font.rs (panic-screen font), gen_roots.rs (root certificate store), smoke.sh (boot test)
 vendor/       embedded-tls with one patch (see vendor/embedded-tls/PATCHES.md)
 ```
 See `docs/ARCHITECTURE.md` for how the pieces fit together.
+
+## Roadmap
+Done so far is in [CHANGELOG.md](CHANGELOG.md). What is planned, roughly in order:
+
+- **User space:** run the existing apps (Terminal, Notes, Snake) as programs instead of inside the kernel, `fork`/`exec`, pipes, and a per-core scheduler so user programs can use the other CPU cores.
+- **Hardware:** Intel HD Audio, USB mass storage and tablets, exFAT/NTFS/FAT16, interrupt-driven USB and disk drivers, and testing on real machines.
+- **Network and web:** TLS 1.2, external stylesheets, tables and flexbox in the browser, forms, images in more formats, and eventually a JavaScript engine.
+- **Project:** a landing site with ISO downloads and a package index served from a custom domain.
+
+## Contributing
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and write commits.
 
 ## License
 See `LICENSE`.

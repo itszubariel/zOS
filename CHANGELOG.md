@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0] - 2026-12-21
+Project docs.
+
+### Added
+- Screenshots in the README (`docs/screenshots/`), a roadmap section and a link to the new `CONTRIBUTING.md`, which
+  covers building, testing with QEMU for each kind of hardware, and the commit and pull request style used here.
+
 ## [0.17.0] - 2026-12-21
 More than one CPU core.
 

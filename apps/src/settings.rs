@@ -82,12 +82,51 @@ impl App for Settings {
     fn tick(&mut self, now_ms: u64) -> bool {
         if now_ms.saturating_sub(self.last) >= 2000 {
             self.last = now_ms;
-            self.rows = collect();
+            if self.editing.is_none() {
+                self.rows = collect();
+            }
             return true;
         }
         false
     }
-    fn key(&mut self, _e: KeyEvent) {}
+    fn key(&mut self, e: KeyEvent) {
+        let Some(buf) = self.editing.as_mut() else { return };
+        match e.key {
+            Key::Char(c) if !e.ctrl && !e.alt => {
+                if self.replace {
+                    buf.clear();
+                    self.replace = false;
+                }
+                if buf.len() < 32 {
+                    buf.push(c.to_ascii_lowercase());
+                }
+            }
+            Key::Backspace => {
+                if self.replace {
+                    buf.clear();
+                    self.replace = false;
+                } else {
+                    buf.pop();
+                }
+            }
+            Key::Esc => {
+                self.editing = None;
+                self.note.clear();
+            }
+            Key::Enter => {
+                let name = buf.clone();
+                match fs::set_hostname(&name) {
+                    Ok(()) => {
+                        self.note = alloc::format!("Hostname saved as {}. New terminals use it.", name);
+                        self.editing = None;
+                        self.rows = collect();
+                    }
+                    Err(e) => self.note = String::from(e),
+                }
+            }
+            _ => {}
+        }
+    }
     fn mouse(&mut self, e: MouseEv) {
         self.mx = e.x;
         self.my = e.y;

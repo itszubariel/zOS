@@ -63,20 +63,15 @@ impl<CS: TlsCipherSuite> TlsVerifier<CS> for Verifier {
         if !self.enforce {
             return Ok(());
         }
-        let mut chain: Vec<Certificate> = Vec::new();
+        let mut ders: Vec<&[u8]> = Vec::new();
         for e in cert.entries.iter() {
             match e {
-                CertificateEntryRef::X509(der) => chain.push(Certificate::from_der(der).map_err(|_| self.fail("a certificate in the chain is malformed".to_string()))?),
+                CertificateEntryRef::X509(der) => ders.push(der),
                 CertificateEntryRef::RawPublicKey(_) => return Err(self.fail("the server sent a raw public key instead of a certificate".to_string())),
             }
         }
-        if chain.is_empty() {
-            return Err(self.fail("the server sent no certificate".to_string()));
-        }
-        check_leaf(&chain[0], &self.host, self.now).map_err(|e| self.fail(e))?;
-        let anchors = roots();
-        build_path(&chain, 0, &anchors, self.now, 0, &mut alloc::vec![0]).map_err(|e| self.fail(e))?;
-        self.leaf_key = Some(chain[0].tbs_certificate.subject_public_key_info.clone());
+        let key = verify_chain(&ders, &self.host, self.now).map_err(|e| self.fail(e))?;
+        self.leaf_key = Some(key);
         self.transcript = Some(transcript.clone().finalize().to_vec());
         Ok(())
     }

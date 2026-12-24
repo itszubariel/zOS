@@ -320,12 +320,32 @@ impl App for Terminal {
             }
             return;
         }
-        if self.job.is_some() {
+        if let Some(j) = self.job.clone() {
             if e.ctrl && e.key == Key::Char('c') {
-                if let Some(j) = self.job.take() {
-                    j.borrow_mut().cancelled = true;
-                }
+                self.job = None;
+                j.borrow_mut().cancelled = true;
+                self.input.clear();
+                self.cursor = 0;
                 self.print_c("^C\n", R_DIM);
+            } else if j.borrow().wants_input {
+                match e.key {
+                    Key::Char(c) if !e.ctrl => {
+                        self.input.push(c);
+                        self.cursor = self.input.chars().count();
+                    }
+                    Key::Backspace => {
+                        self.input.pop();
+                        self.cursor = self.input.chars().count();
+                    }
+                    Key::Enter => {
+                        let line = core::mem::take(&mut self.input);
+                        self.cursor = 0;
+                        if !line.is_empty() {
+                            j.borrow_mut().input.push_back(line);
+                        }
+                    }
+                    _ => {}
+                }
             }
             return;
         }

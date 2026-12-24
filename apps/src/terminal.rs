@@ -118,7 +118,7 @@ impl Terminal {
                 v.push(Cell { ch: b, role: r });
             }
         };
-        add("guest@zos", R_ACC);
+        add(&alloc::format!("guest@{}", fs::hostname()), R_ACC);
         add(" ", R_DIM);
         let shown = if self.cwd.starts_with("/home/guest") { alloc::format!("~{}", &self.cwd[11..]) } else { self.cwd.clone() };
         add(&shown, R_DIM);
@@ -320,12 +320,32 @@ impl App for Terminal {
             }
             return;
         }
-        if self.job.is_some() {
+        if let Some(j) = self.job.clone() {
             if e.ctrl && e.key == Key::Char('c') {
-                if let Some(j) = self.job.take() {
-                    j.borrow_mut().cancelled = true;
-                }
+                self.job = None;
+                j.borrow_mut().cancelled = true;
+                self.input.clear();
+                self.cursor = 0;
                 self.print_c("^C\n", R_DIM);
+            } else if j.borrow().wants_input {
+                match e.key {
+                    Key::Char(c) if !e.ctrl => {
+                        self.input.push(c);
+                        self.cursor = self.input.chars().count();
+                    }
+                    Key::Backspace => {
+                        self.input.pop();
+                        self.cursor = self.input.chars().count();
+                    }
+                    Key::Enter => {
+                        let line = core::mem::take(&mut self.input);
+                        self.cursor = 0;
+                        if !line.is_empty() {
+                            j.borrow_mut().input.push_back(line);
+                        }
+                    }
+                    _ => {}
+                }
             }
             return;
         }
@@ -410,9 +430,16 @@ impl App for Terminal {
             crate::shell::exec(self, &cmd);
         }
 
-        let mut live = if self.job.is_some() || self.proc.is_some() { Vec::new() } else { self.prompt() };
+        let typing = self.job.as_ref().map(|j| j.borrow().wants_input).unwrap_or(false);
+        let mut live = if typing {
+            alloc::vec![Cell { ch: b'>', role: R_ACC }, Cell { ch: b' ', role: R_DIM }]
+        } else if self.job.is_some() || self.proc.is_some() {
+            Vec::new()
+        } else {
+            self.prompt()
+        };
         let prompt_len = live.len();
-        if self.job.is_none() {
+        if self.job.is_none() || typing {
             live.extend(self.input.bytes().map(|b| Cell { ch: b, role: R_FG }));
         }
         let live_idx = self.lines.len() - 1;

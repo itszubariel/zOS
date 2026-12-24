@@ -85,6 +85,109 @@ pub fn ping(t: &mut Terminal, args: &[String]) {
     });
 }
 
+pub fn traceroute(t: &mut Terminal, args: &[String]) {
+    let Some(host) = args.iter().find(|a| !a.starts_with('-')).cloned() else {
+        return t.print_c("usage: traceroute <host>\n", R_BAD);
+    };
+    let j = start(t);
+    spawn(async move {
+        match net::resolve(&host).await {
+            Ok(net::IpAddress::Ipv4(ip)) => {
+                say(&j, R_DIM, format!("traceroute to {} ({}), 16 hops max", host, ip));
+                if net::traceroute(ip, 16, &j).await {
+                    say(&j, R_GOOD, "reached the destination");
+                } else if !j.borrow().cancelled {
+                    say(&j, R_BAD, "did not reach the destination");
+                }
+            }
+            Ok(_) => say(&j, R_BAD, "traceroute: only IPv4 addresses are supported"),
+            Err(e) => say(&j, R_BAD, e),
+        }
+        finish(&j);
+    });
+}
+
+pub fn chat(t: &mut Terminal, args: &[String]) {
+    let usage = "usage: chat listen <port>  |  chat connect <host> <port>\n";
+    let mode = args.first().map(|s| s.as_str()).unwrap_or("");
+    let port = |s: Option<&String>| s.and_then(|p| p.parse::<u16>().ok()).filter(|p| *p > 0);
+    let (host, port) = match (mode, port(args.get(1)), port(args.get(2))) {
+        ("listen", Some(p), _) => (None, p),
+        ("connect", _, Some(p)) if args.len() == 3 => (Some(args[1].clone()), p),
+        _ => return t.print_c(usage, R_BAD),
+    };
+    if !net::present() {
+        return t.print_c("chat: no network adapter found\n", R_BAD);
+    }
+    let j = start(t);
+    spawn(async move {
+        let conn = match &host {
+            Some(h) => match net::resolve(h).await {
+                Ok(ip) => {
+                    say(&j, R_DIM, format!("connecting to {} port {}...", ip, port));
+                    net::Tcp::connect(ip, port).await
+                }
+                Err(e) => Err(e),
+            },
+            None => {
+                say(&j, R_DIM, format!("waiting for someone to connect to port {}... (Ctrl+C to stop)", port));
+                net::Tcp::listen(port, &j).await
+            }
+        };
+        let mut tcp = match conn {
+            Ok(c) => c,
+            Err(e) => {
+                if !j.borrow().cancelled {
+                    say(&j, R_BAD, format!("chat: {}", e));
+                }
+                return finish(&j);
+            }
+        };
+        match tcp.peer() {
+            Some(p) => say(&j, R_GOOD, format!("connected to {}. Type a line and press Enter. Ctrl+C leaves.", p)),
+            None => say(&j, R_GOOD, "connected. Type a line and press Enter. Ctrl+C leaves."),
+        }
+        j.borrow_mut().wants_input = true;
+        let mut pending: alloc::vec::Vec<u8> = alloc::vec::Vec::new();
+        let mut buf = [0u8; 512];
+        'chat: loop {
+            if j.borrow().cancelled {
+                break;
+            }
+            loop {
+                let line = j.borrow_mut().input.pop_front();
+                let Some(line) = line else { break };
+                let mut data = line.clone().into_bytes();
+                data.push(b'\n');
+                if tcp.write_all(&data).await.is_err() {
+                    say(&j, R_BAD, "chat: the other side is gone");
+                    break 'chat;
+                }
+                say(&j, R_ACC, format!("you:  {}", line));
+            }
+            match tcp.try_read(&mut buf) {
+                Ok(Some(0)) | Err(_) => {
+                    say(&j, R_DIM, "the other side closed the connection");
+                    break;
+                }
+                Ok(Some(n)) => {
+                    pending.extend_from_slice(&buf[..n]);
+                    while let Some(i) = pending.iter().position(|b| *b == b'\n') {
+                        let line: alloc::vec::Vec<u8> = pending.drain(..=i).collect();
+                        let text = String::from_utf8_lossy(&line[..line.len() - 1]).replace('\r', "");
+                        say(&j, R_FG, format!("them: {}", text));
+                    }
+                }
+                Ok(None) => {}
+            }
+            net::yield_now().await;
+        }
+        j.borrow_mut().wants_input = false;
+        tcp.close().await;
+        finish(&j);
+    });
+}
+
 pub fn wget(t: &mut Terminal, args: &[String]) {
     let mut insecure = false;
     let mut url: Option<String> = None;

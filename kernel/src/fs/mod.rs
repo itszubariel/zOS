@@ -59,6 +59,33 @@ pub fn init() -> &'static str {
     status
 }
 
+pub const HOSTNAME_FILE: &str = "/etc/hostname";
+pub const DEFAULT_HOSTNAME: &str = "zos";
+
+pub fn valid_hostname(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+pub fn hostname() -> String {
+    match fs().read(HOSTNAME_FILE).and_then(|d| core::str::from_utf8(d).ok().map(|s| s.trim().to_string())) {
+        Some(s) if valid_hostname(&s) => s,
+        _ => DEFAULT_HOSTNAME.to_string(),
+    }
+}
+
+pub fn set_hostname(name: &str) -> Result<(), &'static str> {
+    if !valid_hostname(name) {
+        return Err("a hostname is 1-32 letters (a-z), digits or dashes");
+    }
+    let mut line = name.to_string();
+    line.push('\n');
+    fs().write(HOSTNAME_FILE, line.as_bytes())
+}
+
 pub fn resolve(cwd: &str, path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let full = if path.starts_with('/') { path.to_string() } else { alloc::format!("{}/{}", cwd, path) };

@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest", "pkg", "update", "motd",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "traceroute", "chat", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest", "pkg", "update", "motd",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -142,6 +142,9 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "pkg <command>", "install programs and files from zosrs.com (pkg help)");
             row(t, "update  motd", "check for a newer zOS    message of the day");
             row(t, "ping nslookup ifconfig", "network tools (IPv4 and IPv6)");
+            row(t, "traceroute <host>", "show the routers on the way to a host (IPv4)");
+            row(t, "chat listen <port>", "talk over TCP:  chat connect <host> <port>");
+            row(t, "hostname [name]", "show or change the computer name");
             row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
             row(t, "ps  kill <pid>", "list and stop user processes");
             row(t, "beep [hz] [ms]", "play a tone    play <file.wav> | play stop    volume [0-100]");
@@ -166,7 +169,16 @@ fn run(t: &mut Terminal, a: &[String]) {
             t.println(&c);
         }
         "whoami" => t.println("guest"),
-        "hostname" => t.println("zos"),
+        "hostname" => match rest.first() {
+            None => {
+                let h = fs::hostname();
+                t.println(&h)
+            }
+            Some(n) => match fs::set_hostname(n) {
+                Ok(()) => t.print_c(&alloc::format!("hostname is now {}\n", n), R_GOOD),
+                Err(e) => err(t, &alloc::format!("hostname: {}", e)),
+            },
+        },
         "uname" => t.println(&alloc::format!("zOS {} x86_64 zkernel (Rust)", kernel::VERSION)),
         "cd" => {
             let target = rest.first().map(|s| s.as_str()).unwrap_or("/home/guest");
@@ -458,6 +470,8 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "browse" | "browser" | "www" => wm::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
         "ping" => crate::netcmds::ping(t, &rest),
+        "traceroute" | "tracert" => crate::netcmds::traceroute(t, &rest),
+        "chat" => crate::netcmds::chat(t, &rest),
         "nslookup" | "dig" | "host" => crate::netcmds::nslookup(t, &rest),
         "curl" => crate::netcmds::curl(t, &rest),
         "wget" => crate::netcmds::wget(t, &rest),

@@ -13,6 +13,7 @@ pub mod tls;
 pub mod url;
 pub mod verify;
 
+pub use smoltcp::wire::IpAddress;
 use crate::nic::Nic;
 use kernel::drivers::pit;
 use kernel::util::Global;
@@ -31,7 +32,7 @@ use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::socket::{dhcpv4, dns, icmp, raw, tcp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{
-    EthernetAddress, HardwareAddress, Icmpv4Packet, Icmpv4Repr, Icmpv6Packet, Icmpv6Message, IpAddress, IpCidr, IpEndpoint,
+    EthernetAddress, HardwareAddress, Icmpv4Packet, Icmpv4Repr, Icmpv6Packet, Icmpv6Message, IpCidr, IpEndpoint,
     IpProtocol, IpVersion, Ipv4Address, Ipv6Address,
 };
 
@@ -317,11 +318,13 @@ pub struct JobState {
     pub out: VecDeque<(u8, String)>,
     pub done: bool,
     pub cancelled: bool,
+    pub input: VecDeque<String>,
+    pub wants_input: bool,
 }
 pub type Job = Rc<RefCell<JobState>>;
 
 pub fn new_job() -> Job {
-    Rc::new(RefCell::new(JobState { out: VecDeque::new(), done: false, cancelled: false }))
+    Rc::new(RefCell::new(JobState { out: VecDeque::new(), done: false, cancelled: false, input: VecDeque::new(), wants_input: false }))
 }
 pub fn say(j: &Job, role: u8, s: impl Into<String>) {
     j.borrow_mut().out.push_back((role, s.into()));
@@ -412,6 +415,50 @@ impl Tcp {
             if pit::ms() > deadline {
                 return Err("connection timed out".into());
             }
+            yield_now().await;
+        }
+    }
+
+    pub async fn listen(port: u16, job: &Job) -> Result<Tcp, String> {
+        let n = net();
+        let rx = tcp::SocketBuffer::new(vec![0u8; 16 * 1024]);
+        let tx = tcp::SocketBuffer::new(vec![0u8; 16 * 1024]);
+        let h = n.sockets.add(tcp::Socket::new(rx, tx));
+        if let Err(e) = n.sockets.get_mut::<tcp::Socket>(h).listen(port) {
+            n.sockets.remove(h);
+            return Err(format!("listen: {:?}", e));
+        }
+        let t = Tcp { h };
+        loop {
+            if t.sock().state() == tcp::State::Established {
+                return Ok(t);
+            }
+            if job.borrow().cancelled {
+                return Err("cancelled".into());
+            }
+            yield_now().await;
+        }
+    }
+
+    pub fn peer(&self) -> Option<IpEndpoint> {
+        self.sock().remote_endpoint()
+    }
+
+    pub fn try_read(&mut self, buf: &mut [u8]) -> Result<Option<usize>, String> {
+        let s = self.sock();
+        if s.can_recv() {
+            return s.recv_slice(buf).map(Some).map_err(|_| "recv error".into());
+        }
+        if !s.may_recv() {
+            return Ok(Some(0));
+        }
+        Ok(None)
+    }
+
+    pub async fn close(&mut self) {
+        self.sock().close();
+        let until = pit::ms() + 400;
+        while pit::ms() < until {
             yield_now().await;
         }
     }
@@ -540,4 +587,103 @@ pub async fn ping(ip: IpAddress, count: u16, job: &Job) -> Vec<Option<u32>> {
     }
     net().sockets.remove(h);
     out
+}
+
+pub async fn traceroute(dst: Ipv4Address, max_hops: u8, job: &Job) -> bool {
+    let n = net();
+    let rx = icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]);
+    let tx = icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]);
+    let h = n.sockets.add(icmp::Socket::new(rx, tx));
+    let ident = 0x2606;
+    let _ = n.sockets.get_mut::<icmp::Socket>(h).bind(icmp::Endpoint::Ident(ident));
+    let raw = n.sockets.add(raw::Socket::new(
+        IpVersion::Ipv4,
+        IpProtocol::Icmp,
+        raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 8], vec![0u8; 4096]),
+        raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 1], vec![0u8; 64]),
+    ));
+    let caps = smoltcp::phy::ChecksumCapabilities::default();
+    let ip = IpAddress::Ipv4(dst);
+    let mut reached = false;
+    'hops: for ttl in 1..=max_hops {
+        let mut hop: Option<Ipv4Address> = None;
+        let mut times = String::new();
+        for probe in 0..3u16 {
+            if job.borrow().cancelled {
+                break 'hops;
+            }
+            let seq = ttl as u16 * 3 + probe;
+            {
+                let s = net().sockets.get_mut::<icmp::Socket>(h);
+                s.set_hop_limit(Some(ttl));
+                let repr = Icmpv4Repr::EchoRequest { ident, seq_no: seq, data: b"zOS traceroute payload" };
+                if let Ok(buf) = s.send(repr.buffer_len(), ip) {
+                    let mut pkt = Icmpv4Packet::new_unchecked(buf);
+                    repr.emit(&mut pkt, &caps);
+                }
+            }
+            let t0 = pit::ms();
+            let mut rtt = None;
+            while pit::ms() - t0 < 1500 && !job.borrow().cancelled && rtt.is_none() {
+                let s = net().sockets.get_mut::<raw::Socket>(raw);
+                while s.can_recv() {
+                    let Ok(p) = s.recv() else { break };
+                    if p.len() < 56 || p[0] >> 4 != 4 || p[9] != 1 {
+                        continue;
+                    }
+                    let ihl = (p[0] & 15) as usize * 4;
+                    let ty = p[ihl];
+                    if ty != 11 && ty != 3 {
+                        continue;
+                    }
+                    let inner = ihl + 8;
+                    if p.len() < inner + 20 {
+                        continue;
+                    }
+                    let iihl = (p[inner] & 15) as usize * 4;
+                    let e = inner + iihl;
+                    if p.len() < e + 8 || p[e] != 8 || u16::from_be_bytes([p[e + 4], p[e + 5]]) != ident || u16::from_be_bytes([p[e + 6], p[e + 7]]) != seq {
+                        continue;
+                    }
+                    hop = Some(Ipv4Address::new(p[12], p[13], p[14], p[15]));
+                    rtt = Some((pit::ms() - t0) as u32);
+                    if ty == 3 {
+                        reached = true;
+                    }
+                }
+                let s = net().sockets.get_mut::<icmp::Socket>(h);
+                while s.can_recv() {
+                    let Ok((data, from)) = s.recv() else { break };
+                    let ok = Icmpv4Packet::new_checked(data)
+                        .ok()
+                        .map(|p| matches!(Icmpv4Repr::parse(&p, &caps), Ok(Icmpv4Repr::EchoReply { seq_no, .. }) if seq_no == seq))
+                        .unwrap_or(false);
+                    if ok {
+                        if let IpAddress::Ipv4(a) = from {
+                            hop = Some(a);
+                        }
+                        rtt = Some((pit::ms() - t0) as u32);
+                        reached = true;
+                    }
+                }
+                yield_now().await;
+            }
+            match rtt {
+                Some(r) => times.push_str(&format!("  {} ms", r)),
+                None => times.push_str("  *"),
+            }
+        }
+        let who = match hop {
+            Some(a) => format!("{}", a),
+            None => String::new(),
+        };
+        say(job, if hop.is_some() { 0 } else { 1 }, format!("{:>2}  {:<15}{}", ttl, who, times));
+        if reached {
+            break;
+        }
+    }
+    let n = net();
+    n.sockets.remove(h);
+    n.sockets.remove(raw);
+    reached
 }

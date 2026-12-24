@@ -1,5 +1,6 @@
 use gfx::{self, Canvas};
-use kernel::drivers::keyboard::KeyEvent;
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use kernel::fs;
 use wm::app::{Action, App, MouseEv, MouseKind};
 use wm::{col, widgets};
 use alloc::format;
@@ -14,12 +15,16 @@ pub struct Settings {
     my: i32,
     seg_w: i32,
     last: u64,
+    editing: Option<String>,
+    replace: bool,
+    note: String,
+    width: i32,
 }
 
 fn collect() -> Vec<(String, String)> {
     let fb = &gfx::screen().fb;
     let mut r = Vec::new();
-    r.push((String::from("Hostname"), String::from("zos")));
+    r.push((String::from("Hostname"), fs::hostname()));
     r.push((String::from("Version"), format!("zOS {}", kernel::VERSION)));
     r.push((String::from("Display"), format!("{} x {}", fb.width, fb.height)));
     r.push((String::from("Memory"), format!("{} MiB", kernel::mem::ram_bytes() / (1024 * 1024))));
@@ -56,7 +61,10 @@ fn collect() -> Vec<(String, String)> {
 
 impl Settings {
     pub fn new() -> Settings {
-        Settings { rows: collect(), mx: -1, my: -1, seg_w: 480, last: 0 }
+        Settings { rows: collect(), mx: -1, my: -1, seg_w: 480, last: 0, editing: None, replace: false, note: String::new(), width: 480 }
+    }
+    fn host_box(w: i32) -> (i32, i32, i32, i32) {
+        (PAD + 104, 176, w - PAD * 2 - 104, 28)
     }
     fn seg(c_w: i32) -> [(i32, i32, i32, i32); 2] {
         let w = (c_w - PAD * 2 - 8) / 2;
@@ -74,16 +82,68 @@ impl App for Settings {
     fn tick(&mut self, now_ms: u64) -> bool {
         if now_ms.saturating_sub(self.last) >= 2000 {
             self.last = now_ms;
-            self.rows = collect();
+            if self.editing.is_none() {
+                self.rows = collect();
+            }
             return true;
         }
         false
     }
-    fn key(&mut self, _e: KeyEvent) {}
+    fn key(&mut self, e: KeyEvent) {
+        let Some(buf) = self.editing.as_mut() else { return };
+        match e.key {
+            Key::Char(c) if !e.ctrl && !e.alt => {
+                if self.replace {
+                    buf.clear();
+                    self.replace = false;
+                }
+                if buf.len() < 32 {
+                    buf.push(c.to_ascii_lowercase());
+                }
+            }
+            Key::Backspace => {
+                if self.replace {
+                    buf.clear();
+                    self.replace = false;
+                } else {
+                    buf.pop();
+                }
+            }
+            Key::Esc => {
+                self.editing = None;
+                self.note.clear();
+            }
+            Key::Enter => {
+                let name = buf.clone();
+                match fs::set_hostname(&name) {
+                    Ok(()) => {
+                        self.note = alloc::format!("Hostname saved as {}. New terminals use it.", name);
+                        self.editing = None;
+                        self.rows = collect();
+                    }
+                    Err(e) => self.note = String::from(e),
+                }
+            }
+            _ => {}
+        }
+    }
     fn mouse(&mut self, e: MouseEv) {
         self.mx = e.x;
         self.my = e.y;
         if let MouseKind::Down(1) = e.kind {
+            let hb = Self::host_box(self.width);
+            if widgets::hit(e.x, e.y, hb.0, hb.1, hb.2, hb.3) {
+                if self.editing.is_none() {
+                    self.editing = Some(fs::hostname());
+                    self.replace = true;
+                    self.note.clear();
+                }
+                return;
+            }
+            if self.editing.is_some() {
+                self.editing = None;
+                self.note.clear();
+            }
             let w = self.seg_w;
             let s = Self::seg(w);
             if widgets::hit(e.x, e.y, s[0].0, s[0].1, s[0].2, s[0].3) {
@@ -95,6 +155,7 @@ impl App for Settings {
     }
     fn draw(&mut self, c: &Canvas, _focused: bool) {
         self.seg_w = c.w;
+        self.width = c.w;
         c.fill(col::win());
         c.text_sz(PAD, 18, "Appearance", col::fg(), 18, true);
         c.text_small(PAD, 50, "THEME", col::faint());
@@ -111,11 +172,33 @@ impl App for Settings {
         for (i, (k, v)) in self.rows.iter().enumerate() {
             let y = 180 + i as i32 * 28;
             c.text(PAD, y, k, col::dim());
+            if i == 0 {
+                let hb = Self::host_box(c.w);
+                match &self.editing {
+                    Some(buf) => {
+                        c.fill_round(hb.0 - 6, hb.1 - 2, hb.2 + 6, hb.3, 6, col::raised(), 255);
+                        c.rect_outline(hb.0 - 6, hb.1 - 2, hb.2 + 6, hb.3, col::accent(), 255);
+                        c.text(hb.0, y, buf, col::fg());
+                        let cx = hb.0 + gfx::text_width(buf);
+                        c.fill_rect(cx + 1, y + 1, 2, 18, col::fg());
+                    }
+                    None => {
+                        let hov = widgets::hit(self.mx, self.my, hb.0, hb.1, hb.2, hb.3);
+                        c.text(PAD + 110, y, v, if hov { col::accent() } else { col::fg() });
+                        c.text_small(c.w - PAD - 36, y + 3, "edit", if hov { col::accent() } else { col::faint() });
+                    }
+                }
+                continue;
+            }
             let mut v = v.clone();
             while gfx::text_width(&v) > c.w - PAD * 2 - 110 && v.len() > 4 {
                 v.pop();
             }
             c.text(PAD + 110, y, &v, col::fg());
+        }
+        if self.editing.is_some() || !self.note.is_empty() {
+            let msg = if self.editing.is_some() && self.note.is_empty() { "Type a name (a-z, 0-9, -), Enter saves, Esc cancels." } else { self.note.as_str() };
+            c.text_small(PAD, c.h - 28, msg, col::dim());
         }
     }
 }

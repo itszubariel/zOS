@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.21.0] - 2026-12-25
+Small fixes: a hostname you can change, traceroute, a chat tool and pkg upgrade.
+
+### Added
+- `traceroute <host>` shows the routers on the way to an IPv4 host: three probes per hop, up to 16 hops.
+- `chat listen <port>` and `chat connect <host> <port>` talk over one TCP connection. A line typed in the terminal is
+  sent when you press Enter; Ctrl+C leaves.
+- `pkg upgrade [name]...` installs newer versions of installed packages and removes files the new version no longer has.
+- `hostname <name>` changes the computer name. Settings has an editable Hostname row too. The name is saved in
+  `/etc/hostname` and used by the shell prompt of new terminals.
+
+### Changed
+- Terminal jobs can read typed lines (used by `chat`).
+
+### Known issues
+- `traceroute` is IPv4 only. `chat` is plain text with no encryption and no name check, so use it on a network you trust.
+- The hostname is not announced over DHCP or mDNS.
+
 ## [0.20.0] - 2026-12-21
 Domain services: a package manager and update check that talk to zosrs.com.
 

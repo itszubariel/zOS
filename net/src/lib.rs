@@ -10,6 +10,7 @@ pub mod nic;
 pub mod rtl8139;
 pub mod virtio;
 pub mod tls;
+pub mod tls12;
 pub mod url;
 pub mod verify;
 

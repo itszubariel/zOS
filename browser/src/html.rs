@@ -260,7 +260,49 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
 }
 
 impl B {
+    fn add_field(&mut self, mut f: Field) {
+        if self.doc.fields.len() >= MAX_FIELDS {
+            return;
+        }
+        f.form = self.form.unwrap_or(NO_FORM);
+        f.value.truncate(MAX_VALUE);
+        let id = self.doc.fields.len() as u16;
+        if f.kind == FieldKind::Hidden {
+            self.doc.fields.push(f);
+            return;
+        }
+        let continues = !self.since_field && self.doc.blocks.last().map(|b| matches!(b.kind, Kind::Field(_)) || b.label).unwrap_or(false);
+        f.inline = continues && (self.cur.is_empty() || self.after_toggle());
+        self.flush();
+        self.doc.fields.push(f);
+        let indent = (self.lists.len() as u8).min(6) + self.quote.min(3) as u8;
+        self.doc.blocks.push(Block::plain(Kind::Field(id), Vec::new(), indent, String::new()));
+        self.since_field = false;
+    }
+
+    fn end_option(&mut self) {
+        let (Some((value, selected, text)), Some(si)) = (self.opt.take(), self.sel) else { return };
+        let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let value = value.unwrap_or_else(|| label.clone());
+        let f = &mut self.doc.fields[si];
+        if selected || f.options.is_empty() && f.value.is_empty() {
+            f.value = value.clone();
+        }
+        if f.options.len() < 200 {
+            f.options.push((value, label));
+        }
+    }
+
+    fn after_toggle(&self) -> bool {
+        match self.doc.blocks.last().map(|b| b.kind) {
+            Some(Kind::Field(id)) => matches!(self.doc.fields[id as usize].kind, FieldKind::Checkbox | FieldKind::Radio),
+            _ => false,
+        }
+    }
+
     fn flush(&mut self) {
+        let label = !self.since_field && self.after_toggle() && self.heading.is_none() && self.pre == 0 && self.item.is_none();
+        self.since_field = true;
         while self.cur.first().map(|s| s.text.trim().is_empty() && !s.text.contains('\n')).unwrap_or(false) {
             self.cur.remove(0);
         }
@@ -297,6 +339,10 @@ impl B {
         };
         let mut blk = Block::plain(kind, spans, (self.lists.len() as u8).min(6) + self.quote.min(3) as u8, item.unwrap_or_default());
         self.style_block(&mut blk);
+        if label && kind == Kind::Para {
+            blk.label = true;
+            self.since_field = false;
+        }
         self.doc.blocks.push(blk);
     }
 
@@ -350,6 +396,17 @@ impl B {
             return;
         }
         let t = ascii(&decode_entities(raw));
+        if let Some(o) = self.opt.as_mut() {
+            o.2.push_str(&t);
+            return;
+        }
+        if let Some(bi) = self.btn {
+            let f = &mut self.doc.fields[bi];
+            if f.placeholder.len() < 80 {
+                f.placeholder.push_str(&t);
+            }
+            return;
+        }
         if self.in_title {
             self.doc.title.push_str(&t.split_whitespace().collect::<Vec<_>>().join(" "));
             self.doc.title.push(' ');

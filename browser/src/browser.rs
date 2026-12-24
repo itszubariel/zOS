@@ -1027,6 +1027,14 @@ impl App for Browser {
             }
             return;
         }
+        if let Some(fid) = self.focus {
+            if !e.ctrl && !e.alt {
+                let handled = self.field_key(e, fid);
+                if handled || matches!(e.key, Key::Char(_)) {
+                    return;
+                }
+            }
+        }
         match e.key {
             Key::Char('l') if e.ctrl => {
                 self.editing = true;
@@ -1034,6 +1042,15 @@ impl App for Browser {
                 self.cursor = self.input.len();
             }
             Key::Esc => self.cancel(),
+            Key::Tab => {
+                let first = self.entries.get(self.idx).and_then(|en| {
+                    en.doc.fields.iter().position(|f| matches!(f.kind, FieldKind::Text | FieldKind::Password | FieldKind::TextArea)).or_else(|| en.doc.fields.iter().position(|f| f.kind != FieldKind::Hidden))
+                });
+                if let Some(i) = first {
+                    self.focus = Some(i as u16);
+                    self.reveal(i as u16);
+                }
+            }
             Key::Char('r') if e.ctrl => self.reload(),
             Key::Char('h') if e.ctrl => self.home(),
             Key::Backspace => self.back(),

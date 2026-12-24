@@ -1,5 +1,6 @@
 use gfx::{self, Canvas};
-use kernel::drivers::keyboard::KeyEvent;
+use kernel::drivers::keyboard::{Key, KeyEvent};
+use kernel::fs;
 use wm::app::{Action, App, MouseEv, MouseKind};
 use wm::{col, widgets};
 use alloc::format;
@@ -14,12 +15,16 @@ pub struct Settings {
     my: i32,
     seg_w: i32,
     last: u64,
+    editing: Option<String>,
+    replace: bool,
+    note: String,
+    width: i32,
 }
 
 fn collect() -> Vec<(String, String)> {
     let fb = &gfx::screen().fb;
     let mut r = Vec::new();
-    r.push((String::from("Hostname"), String::from("zos")));
+    r.push((String::from("Hostname"), fs::hostname()));
     r.push((String::from("Version"), format!("zOS {}", kernel::VERSION)));
     r.push((String::from("Display"), format!("{} x {}", fb.width, fb.height)));
     r.push((String::from("Memory"), format!("{} MiB", kernel::mem::ram_bytes() / (1024 * 1024))));

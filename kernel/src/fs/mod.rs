@@ -59,6 +59,17 @@ pub fn init() -> &'static str {
     status
 }
 
+pub const HOSTNAME_FILE: &str = "/etc/hostname";
+pub const DEFAULT_HOSTNAME: &str = "zos";
+
+pub fn valid_hostname(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 pub fn resolve(cwd: &str, path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let full = if path.starts_with('/') { path.to_string() } else { alloc::format!("{}/{}", cwd, path) };

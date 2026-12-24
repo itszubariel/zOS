@@ -108,6 +108,15 @@ impl Io for Tcp {
     }
 }
 
+impl Io for super::tls12::Tls12 {
+    async fn read(&mut self, b: &mut [u8]) -> Result<usize, String> {
+        super::tls12::Tls12::read(self, b).await
+    }
+    async fn write_all(&mut self, b: &[u8]) -> Result<(), String> {
+        super::tls12::Tls12::write_all(self, b).await
+    }
+}
+
 type TlsConn<'a> = embedded_tls::TlsConnection<'a, super::tls::TcpIo, embedded_tls::Aes128GcmSha256>;
 struct TlsIo<'a>(TlsConn<'a>);
 impl Io for TlsIo<'_> {

@@ -23,6 +23,7 @@ pub enum Kind {
     Item,
     Quote,
     Image(u16),
+    Field(u16),
 }
 
 #[derive(Clone)]
@@ -36,13 +37,56 @@ pub struct Block {
     pub mt: Option<i16>,
     pub mb: Option<i16>,
     pub ml: i16,
+    pub label: bool,
 }
 
 impl Block {
     pub fn plain(kind: Kind, spans: Vec<Span>, indent: u8, bullet: String) -> Block {
-        Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0 }
+        Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0, label: false }
     }
 }
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum FieldKind {
+    Text,
+    Password,
+    TextArea,
+    Checkbox,
+    Radio,
+    Submit,
+    Select,
+    Hidden,
+}
+
+#[derive(Clone)]
+pub struct Field {
+    pub form: u16,
+    pub kind: FieldKind,
+    pub name: String,
+    pub value: String,
+    pub placeholder: String,
+    pub checked: bool,
+    pub options: Vec<(String, String)>,
+    pub size: u16,
+    pub rows: u16,
+    pub inline: bool,
+}
+
+impl Field {
+    fn new(kind: FieldKind) -> Field {
+        Field { form: NO_FORM, kind, name: String::new(), value: String::new(), placeholder: String::new(), checked: false, options: Vec::new(), size: 0, rows: 0, inline: false }
+    }
+}
+
+#[derive(Clone)]
+pub struct Form {
+    pub action: String,
+    pub post: bool,
+}
+
+pub const NO_FORM: u16 = u16::MAX;
+const MAX_FIELDS: usize = 200;
+const MAX_VALUE: usize = 8192;
 
 #[derive(Default)]
 pub struct Doc {
@@ -52,6 +96,9 @@ pub struct Doc {
     pub blocks: Vec<Block>,
     pub links: Vec<String>,
     pub images: Vec<ImgRef>,
+    pub forms: Vec<Form>,
+    pub fields: Vec<Field>,
+    pub sheets: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -177,6 +224,15 @@ struct B {
     base: String,
     rules: Vec<Rule>,
     stack: Vec<El>,
+    form: Option<u16>,
+    since_field: bool,
+    sel: Option<usize>,
+    opt: Option<(Option<String>, bool, String)>,
+    btn: Option<usize>,
+}
+
+fn flag(attrs: &str, name: &str) -> bool {
+    attrs.split_whitespace().any(|t| t.split('=').next().map(|n| n.eq_ignore_ascii_case(name)).unwrap_or(false))
 }
 
 fn attr(attrs: &str, name: &str) -> Option<String> {
@@ -204,7 +260,49 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
 }
 
 impl B {
+    fn add_field(&mut self, mut f: Field) {
+        if self.doc.fields.len() >= MAX_FIELDS {
+            return;
+        }
+        f.form = self.form.unwrap_or(NO_FORM);
+        f.value.truncate(MAX_VALUE);
+        let id = self.doc.fields.len() as u16;
+        if f.kind == FieldKind::Hidden {
+            self.doc.fields.push(f);
+            return;
+        }
+        let continues = !self.since_field && self.doc.blocks.last().map(|b| matches!(b.kind, Kind::Field(_)) || b.label).unwrap_or(false);
+        f.inline = continues && (self.cur.is_empty() || self.after_toggle());
+        self.flush();
+        self.doc.fields.push(f);
+        let indent = (self.lists.len() as u8).min(6) + self.quote.min(3) as u8;
+        self.doc.blocks.push(Block::plain(Kind::Field(id), Vec::new(), indent, String::new()));
+        self.since_field = false;
+    }
+
+    fn end_option(&mut self) {
+        let (Some((value, selected, text)), Some(si)) = (self.opt.take(), self.sel) else { return };
+        let label = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let value = value.unwrap_or_else(|| label.clone());
+        let f = &mut self.doc.fields[si];
+        if selected || f.options.is_empty() && f.value.is_empty() {
+            f.value = value.clone();
+        }
+        if f.options.len() < 200 {
+            f.options.push((value, label));
+        }
+    }
+
+    fn after_toggle(&self) -> bool {
+        match self.doc.blocks.last().map(|b| b.kind) {
+            Some(Kind::Field(id)) => matches!(self.doc.fields[id as usize].kind, FieldKind::Checkbox | FieldKind::Radio),
+            _ => false,
+        }
+    }
+
     fn flush(&mut self) {
+        let label = !self.since_field && self.after_toggle() && self.heading.is_none() && self.pre == 0 && self.item.is_none();
+        self.since_field = true;
         while self.cur.first().map(|s| s.text.trim().is_empty() && !s.text.contains('\n')).unwrap_or(false) {
             self.cur.remove(0);
         }
@@ -241,6 +339,10 @@ impl B {
         };
         let mut blk = Block::plain(kind, spans, (self.lists.len() as u8).min(6) + self.quote.min(3) as u8, item.unwrap_or_default());
         self.style_block(&mut blk);
+        if label && kind == Kind::Para {
+            blk.label = true;
+            self.since_field = false;
+        }
         self.doc.blocks.push(blk);
     }
 
@@ -294,6 +396,17 @@ impl B {
             return;
         }
         let t = ascii(&decode_entities(raw));
+        if let Some(o) = self.opt.as_mut() {
+            o.2.push_str(&t);
+            return;
+        }
+        if let Some(bi) = self.btn {
+            let f = &mut self.doc.fields[bi];
+            if f.placeholder.len() < 80 {
+                f.placeholder.push_str(&t);
+            }
+            return;
+        }
         if self.in_title {
             self.doc.title.push_str(&t.split_whitespace().collect::<Vec<_>>().join(" "));
             self.doc.title.push(' ');
@@ -354,13 +467,101 @@ impl B {
             pending = Some(el);
         }
         match name {
-            "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "select" | "textarea" | "button" => {
+            "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "textarea" => {
+                if name == "textarea" {
+                    let mut f = Field::new(FieldKind::TextArea);
+                    f.name = attr(attrs, "name").unwrap_or_default();
+                    f.placeholder = ascii(&attr(attrs, "placeholder").unwrap_or_default());
+                    f.rows = attr(attrs, "rows").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    f.size = attr(attrs, "cols").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    self.add_field(f);
+                }
                 if name != "head" {
                     self.skip = Some((name.to_string(), 1));
                 }
             }
+            "form" => {
+                self.flush();
+                if self.doc.forms.len() < 50 {
+                    let action = attr(attrs, "action").map(|a| a.trim().to_string()).unwrap_or_default();
+                    let action = if action.is_empty() { self.base.clone() } else { net::url::join(&self.base, &action) };
+                    let post = attr(attrs, "method").map(|m| m.trim().eq_ignore_ascii_case("post")).unwrap_or(false);
+                    self.doc.forms.push(Form { action, post });
+                    self.form = Some((self.doc.forms.len() - 1) as u16);
+                }
+            }
+            "input" => {
+                let ty = attr(attrs, "type").unwrap_or_default().trim().to_ascii_lowercase();
+                let kind = match ty.as_str() {
+                    "hidden" => Some(FieldKind::Hidden),
+                    "password" => Some(FieldKind::Password),
+                    "checkbox" => Some(FieldKind::Checkbox),
+                    "radio" => Some(FieldKind::Radio),
+                    "submit" | "image" => Some(FieldKind::Submit),
+                    "button" | "reset" | "file" => None,
+                    _ => Some(FieldKind::Text),
+                };
+                if let Some(kind) = kind {
+                    let mut f = Field::new(kind);
+                    f.name = attr(attrs, "name").unwrap_or_default();
+                    f.value = ascii(&attr(attrs, "value").unwrap_or_default());
+                    f.placeholder = ascii(&attr(attrs, "placeholder").unwrap_or_default());
+                    f.size = attr(attrs, "size").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    f.checked = flag(attrs, "checked");
+                    if kind == FieldKind::Submit {
+                        f.placeholder = if !f.value.is_empty() { f.value.clone() } else { ascii(&attr(attrs, "alt").unwrap_or_default()) };
+                        if f.placeholder.trim().is_empty() {
+                            f.placeholder = "Submit".to_string();
+                        }
+                    }
+                    if matches!(kind, FieldKind::Checkbox | FieldKind::Radio) && f.value.is_empty() {
+                        f.value = "on".to_string();
+                    }
+                    self.add_field(f);
+                }
+            }
+            "select" => {
+                self.end_option();
+                let mut f = Field::new(FieldKind::Select);
+                f.name = attr(attrs, "name").unwrap_or_default();
+                self.add_field(f);
+                self.sel = Some(self.doc.fields.len() - 1);
+            }
+            "option" => {
+                self.end_option();
+                if self.sel.is_some() {
+                    self.opt = Some((attr(attrs, "value"), flag(attrs, "selected"), String::new()));
+                }
+            }
+            "button" => {
+                let ty = attr(attrs, "type").unwrap_or_default().trim().to_ascii_lowercase();
+                if ty == "submit" || ty.is_empty() {
+                    let mut f = Field::new(FieldKind::Submit);
+                    f.name = attr(attrs, "name").unwrap_or_default();
+                    f.value = ascii(&attr(attrs, "value").unwrap_or_default());
+                    self.add_field(f);
+                    self.btn = Some(self.doc.fields.len() - 1);
+                } else {
+                    self.skip = Some(("button".to_string(), 1));
+                }
+            }
+            "link" => {
+                let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
+                let media_ok = attr(attrs, "media").map(|m| {
+                    let m = m.to_ascii_lowercase();
+                    m.trim().is_empty() || m.contains("screen") || m.contains("all")
+                }).unwrap_or(true);
+                if rel.split_whitespace().any(|r| r == "stylesheet") && !rel.contains("alternate") && media_ok && self.doc.sheets.len() < 4 {
+                    if let Some(h) = attr(attrs, "href") {
+                        let h = h.trim();
+                        if !h.is_empty() && !h.starts_with("data:") {
+                            self.doc.sheets.push(net::url::join(&self.base, h));
+                        }
+                    }
+                }
+            }
             "title" => self.in_title = true,
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "form" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = Some(name.as_bytes()[1] - b'0');
@@ -460,7 +661,23 @@ impl B {
         }
         match name {
             "title" => self.in_title = false,
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "form" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
+            "form" => {
+                self.flush();
+                self.form = None;
+            }
+            "option" => self.end_option(),
+            "select" => {
+                self.end_option();
+                self.sel = None;
+            }
+            "button" => {
+                if let Some(bi) = self.btn.take() {
+                    let f = &mut self.doc.fields[bi];
+                    let label = f.placeholder.split_whitespace().collect::<Vec<_>>().join(" ");
+                    f.placeholder = if !label.is_empty() { label } else if !f.value.is_empty() { f.value.clone() } else { "Submit".to_string() };
+                }
+            }
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = None;
@@ -496,7 +713,14 @@ fn find_ci(h: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 }
 
 pub fn parse(html: &str, base: &str) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new() };
+    parse_with(html, base, &[])
+}
+
+pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None };
+    for sheet in sheets {
+        css::parse_sheet(sheet, &mut b.rules);
+    }
     let s = html.as_bytes();
     let mut i = 0;
     while i < s.len() {
@@ -538,6 +762,15 @@ pub fn parse(html: &str, base: &str) -> Doc {
                     if matches!(name.as_str(), "script" | "style" | "textarea") && b.skip.is_some() {
                         let end_tag = format!("</{}", name);
                         let end = find_ci(s, i, end_tag.as_bytes()).unwrap_or(s.len());
+                        if name == "textarea" {
+                            if let Ok(t) = core::str::from_utf8(&s[i..end]) {
+                                let t = t.strip_prefix("\r\n").or_else(|| t.strip_prefix('\n')).unwrap_or(t);
+                                if let Some(f) = b.doc.fields.last_mut() {
+                                    f.value = ascii(&decode_entities(t));
+                                    f.value.truncate(MAX_VALUE);
+                                }
+                            }
+                        }
                         if name == "style" {
                             let media_ok = attr(attrs, "media").map(|m| { let m = m.to_ascii_lowercase(); m.is_empty() || m.contains("screen") || m.contains("all") }).unwrap_or(true);
                             if media_ok {

@@ -63,20 +63,15 @@ impl<CS: TlsCipherSuite> TlsVerifier<CS> for Verifier {
         if !self.enforce {
             return Ok(());
         }
-        let mut chain: Vec<Certificate> = Vec::new();
+        let mut ders: Vec<&[u8]> = Vec::new();
         for e in cert.entries.iter() {
             match e {
-                CertificateEntryRef::X509(der) => chain.push(Certificate::from_der(der).map_err(|_| self.fail("a certificate in the chain is malformed".to_string()))?),
+                CertificateEntryRef::X509(der) => ders.push(der),
                 CertificateEntryRef::RawPublicKey(_) => return Err(self.fail("the server sent a raw public key instead of a certificate".to_string())),
             }
         }
-        if chain.is_empty() {
-            return Err(self.fail("the server sent no certificate".to_string()));
-        }
-        check_leaf(&chain[0], &self.host, self.now).map_err(|e| self.fail(e))?;
-        let anchors = roots();
-        build_path(&chain, 0, &anchors, self.now, 0, &mut alloc::vec![0]).map_err(|e| self.fail(e))?;
-        self.leaf_key = Some(chain[0].tbs_certificate.subject_public_key_info.clone());
+        let key = verify_chain(&ders, &self.host, self.now).map_err(|e| self.fail(e))?;
+        self.leaf_key = Some(key);
         self.transcript = Some(transcript.clone().finalize().to_vec());
         Ok(())
     }
@@ -101,6 +96,34 @@ impl<CS: TlsCipherSuite> TlsVerifier<CS> for Verifier {
         };
         if ok { Ok(()) } else { Err(self.fail("the server could not prove it owns the certificate (bad handshake signature)".to_string())) }
     }
+}
+
+pub fn verify_chain(ders: &[&[u8]], host: &str, now: Option<u64>) -> Result<SubjectPublicKeyInfoOwned, String> {
+    let mut chain: Vec<Certificate> = Vec::new();
+    for der in ders {
+        chain.push(Certificate::from_der(der).map_err(|_| "a certificate in the chain is malformed".to_string())?);
+    }
+    if chain.is_empty() {
+        return Err("the server sent no certificate".to_string());
+    }
+    check_leaf(&chain[0], host, now)?;
+    let anchors = roots();
+    build_path(&chain, 0, &anchors, now, 0, &mut alloc::vec![0])?;
+    Ok(chain[0].tbs_certificate.subject_public_key_info.clone())
+}
+
+pub fn verify_scheme(key: &SubjectPublicKeyInfoOwned, scheme: u16, msg: &[u8], sig: &[u8]) -> Option<bool> {
+    Some(match scheme {
+        0x0401 => pkcs1(key, Hash::Sha256, msg, sig),
+        0x0501 => pkcs1(key, Hash::Sha384, msg, sig),
+        0x0601 => pkcs1(key, Hash::Sha512, msg, sig),
+        0x0403 => ecdsa(key, Hash::Sha256, msg, sig),
+        0x0503 => ecdsa(key, Hash::Sha384, msg, sig),
+        0x0804 => pss(key, Hash::Sha256, msg, sig),
+        0x0805 => pss(key, Hash::Sha384, msg, sig),
+        0x0806 => pss(key, Hash::Sha512, msg, sig),
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Copy)]

@@ -137,7 +137,7 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "sync", "save the filesystem to disk");
             row(t, "zfetch", "system information");
             row(t, "browse [url]", "open the web browser");
-            row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check)");
+            row(t, "curl <url>", "fetch a page (-I headers, -o file, -k skip cert check, --tlsv1.2)");
             row(t, "wget <url> [file]", "download a file (saves it in the current folder)");
             row(t, "pkg <command>", "install programs and files from zosrs.com (pkg help)");
             row(t, "update  motd", "check for a newer zOS    message of the day");

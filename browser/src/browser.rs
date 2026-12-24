@@ -1,5 +1,5 @@
 use super::errpage;
-use super::html::{self, Doc, Kind};
+use super::html::{self, Doc, FieldKind, Kind, NO_FORM};
 use super::imgdec::{self, Bitmap};
 use kernel::drivers::keyboard::{Key, KeyEvent};
 use gfx::{self, font, Canvas};
@@ -22,6 +22,12 @@ enum Img {
     Failed,
 }
 
+#[derive(Clone)]
+struct FieldVal {
+    text: String,
+    checked: bool,
+}
+
 struct Entry {
     url: String,
     doc: Rc<Doc>,
@@ -29,6 +35,34 @@ struct Entry {
     imgs: Vec<Img>,
     error: bool,
     verified: bool,
+    tls: &'static str,
+    vals: Vec<FieldVal>,
+    post: Option<Vec<u8>>,
+}
+
+fn initial_vals(doc: &Doc) -> Vec<FieldVal> {
+    doc.fields.iter().map(|f| FieldVal { text: f.value.clone(), checked: f.checked }).collect()
+}
+
+struct Styles {
+    url: String,
+    text: String,
+    note: Option<String>,
+    verified: bool,
+    tls: &'static str,
+    replace: bool,
+    post: Option<Vec<u8>>,
+    progs: Vec<Progress>,
+    texts: Vec<Option<String>>,
+    started: u64,
+}
+
+impl Drop for Styles {
+    fn drop(&mut self) {
+        for p in &self.progs {
+            http::cancel(p);
+        }
+    }
 }
 
 struct Run {
@@ -54,6 +88,13 @@ struct Line {
     bullet: Option<(i32, String)>,
     image: Option<(Vec<u32>, i32, i32, i32)>,
     bgbox: Option<(i32, i32, u32)>,
+    fields: Vec<FieldBox>,
+}
+struct FieldBox {
+    id: u16,
+    x: i32,
+    w: i32,
+    h: i32,
 }
 struct Layout {
     page_bg: Option<u32>,
@@ -81,6 +122,7 @@ fn align_line(l: &mut Line, x0: i32, xmax: i32, a: crate::css::Align, kind: Kind
 
 struct Load {
     prog: Progress,
+    post: Option<Vec<u8>>,
     url: String,
     fallback: Option<String>,
     earlier: Option<String>,
@@ -109,6 +151,9 @@ pub struct Browser {
     hover: Option<u16>,
     view_h: i32,
     now: u64,
+    focus: Option<u16>,
+    styles: Option<Styles>,
+    pending_post: Option<Vec<u8>>,
 }
 
 const HOME: &str = "<h1>zOS Browser</h1>\
@@ -122,7 +167,7 @@ const HOME: &str = "<h1>zOS Browser</h1>\
 <li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
 <li><a href=\"http://example.com\">example.com</a> - the classic example page</li>\
 <li><a href=\"https://zosrs.com/start\">zosrs.com/start</a> - the zOS project start page</li></ul>\
-<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. It applies a small part of CSS (colours, backgrounds, sizes, alignment) but has no JavaScript and does not load external stylesheets. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3 and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page, and a few servers that only speak TLS 1.2 will not connect.</p>";
+<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. It applies a small part of CSS (colours, backgrounds, sizes, alignment, including linked stylesheets) and fills in simple forms, but it has no JavaScript. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3, or TLS 1.2 for servers that do not speak 1.3, and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page.</p>";
 
 fn encode(q: &str) -> String {
     let mut o = String::new();
@@ -154,6 +199,9 @@ impl Browser {
             hover: None,
             view_h: 400,
             now: 0,
+            focus: None,
+            styles: None,
+            pending_post: None,
         };
         b.home();
         if let Some(a) = arg {
@@ -178,17 +226,21 @@ impl Browser {
             self.entries.truncate(self.idx + 1);
         }
         let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false });
+        let vals = initial_vals(&doc);
+        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false, tls: "", vals, post: self.pending_post.take() });
         self.idx = self.entries.len() - 1;
         self.scroll = 0;
         self.layout = None;
+        self.focus = None;
     }
 
     fn place(&mut self, url: String, doc: Rc<Doc>, error: bool, replace: bool) {
         if replace && !self.entries.is_empty() {
             let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false };
+            let vals = initial_vals(&doc);
+            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false, tls: "", vals, post: self.pending_post.take() };
             self.layout = None;
+            self.focus = None;
         } else {
             self.push_entry(url, doc);
             self.entries[self.idx].error = error;
@@ -196,15 +248,25 @@ impl Browser {
     }
 
     fn start(&mut self, url: String, fallback: Option<String>, replace: bool, insecure: bool) {
+        self.start_req(url, fallback, replace, insecure, None);
+    }
+
+    fn start_req(&mut self, url: String, fallback: Option<String>, replace: bool, insecure: bool, post: Option<Vec<u8>>) {
         self.input = url.clone();
         self.cursor = self.input.len();
         self.editing = false;
+        self.styles = None;
         self.status = "Loading".to_string();
-        self.loading = Some(Load { prog: http::fetch_with(&url, insecure), url, fallback, earlier: None, replace });
+        let prog = match &post {
+            Some(body) => http::post_form(&url, insecure, body.clone()),
+            None => http::fetch_with(&url, insecure),
+        };
+        self.loading = Some(Load { prog, post, url, fallback, earlier: None, replace });
     }
 
     fn cancel(&mut self) {
-        if self.loading.take().is_none() {
+        let styling = self.styles.take().is_some();
+        if self.loading.take().is_none() && !styling {
             return;
         }
         self.input = match self.entries.get(self.idx) {
@@ -245,7 +307,8 @@ impl Browser {
         let u = e.url.clone();
         self.entries[self.idx].scroll = self.scroll;
         let insecure = self.entries[self.idx].url.starts_with("https://") && !self.entries[self.idx].verified;
-        self.start(u, None, true, insecure);
+        let post = self.entries[self.idx].post.clone();
+        self.start_req(u, None, true, insecure, post);
     }
 
     fn back(&mut self) {
@@ -264,6 +327,8 @@ impl Browser {
     }
     fn show_current(&mut self) {
         self.loading = None;
+        self.styles = None;
+        self.focus = None;
         self.scroll = self.entries[self.idx].scroll;
         self.layout = None;
         let u = &self.entries[self.idx].url;
@@ -275,6 +340,7 @@ impl Browser {
     fn finish(&mut self, url: String, res: Result<http::Response, String>, replace: bool, earlier: Option<String>) {
         let mut error = false;
         let mut verified = false;
+        let mut tls = "";
         let doc = match res {
             Err(e) => {
                 if e == http::CANCELLED {
@@ -285,6 +351,7 @@ impl Browser {
             }
             Ok(r) => {
                 verified = r.verified;
+                tls = r.tls;
                 let ct = r.header("content-type").unwrap_or("").to_lowercase();
                 let status_note = if r.status >= 400 { Some(format!("The server answered {} {}", r.status, r.reason)) } else { None };
                 let is_html = ct.contains("html") || (ct.is_empty() && r.body.starts_with(b"<"));
@@ -296,20 +363,22 @@ impl Browser {
                     d.blocks.push(html::Block::plain(Kind::Image(0), alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None, color: None, size: None }], 0, String::new()));
                     self.place(r.url.clone(), Rc::new(d), false, replace);
                     self.entries[self.idx].verified = verified;
+                    self.entries[self.idx].tls = tls;
                     self.entries[self.idx].imgs[0] = Img::Ready(bm);
                     self.status.clear();
                     return;
                 }
                 if is_html {
                     let text = String::from_utf8_lossy(&r.body).to_string();
-                    let mut d = html::parse(&text, &r.url);
-                    if d.blocks.is_empty() {
-                        d = Doc::simple("Empty page", &[(Kind::Para, "This page has no readable text.")]);
+                    let d = html::parse(&text, &r.url);
+                    if !d.sheets.is_empty() {
+                        let progs: Vec<Progress> = d.sheets.iter().map(|u| http::fetch(u)).collect();
+                        let texts = alloc::vec![None; progs.len()];
+                        self.styles = Some(Styles { url: url.clone(), text, note: status_note, verified, tls, replace, post: self.pending_post.take(), progs, texts, started: self.now });
+                        self.status = "Loading styles".to_string();
+                        return;
                     }
-                    if let Some(n) = status_note {
-                        d.blocks.insert(0, html::Block::plain(Kind::Para, alloc::vec![html::Span { text: n, bold: true, mono: false, link: None, color: None, size: None }], 0, String::new()));
-                    }
-                    d
+                    Self::html_doc(d, status_note)
                 } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") {
                     let text = html::ascii(&String::from_utf8_lossy(&r.body));
                     Doc::simple(&r.url, &[(Kind::Pre, &text)])
@@ -327,7 +396,18 @@ impl Browser {
         };
         self.place(url, Rc::new(doc), error, replace);
         self.entries[self.idx].verified = verified;
+        self.entries[self.idx].tls = tls;
         self.status.clear();
+    }
+
+    fn html_doc(mut d: Doc, note: Option<String>) -> Doc {
+        if d.blocks.is_empty() {
+            d = Doc::simple("Empty page", &[(Kind::Para, "This page has no readable text.")]);
+        }
+        if let Some(n) = note {
+            d.blocks.insert(0, html::Block::plain(Kind::Para, alloc::vec![html::Span { text: n, bold: true, mono: false, link: None, color: None, size: None }], 0, String::new()));
+        }
+        d
     }
 
     fn do_layout(doc: &Doc, width: i32, imgs: &[Img]) -> Layout {
@@ -336,7 +416,63 @@ impl Browser {
         let xmax_all = left + cw;
         let mut lines: Vec<Line> = Vec::new();
         let mut y = 18;
+        let mut field_row: Option<usize> = None;
         for (bi, b) in doc.blocks.iter().enumerate() {
+            if !matches!(b.kind, Kind::Field(_)) && !b.label {
+                field_row = None;
+            }
+            if b.label {
+                if let Some(li) = field_row {
+                    let text: String = b.spans.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("");
+                    let text = text.trim().to_string();
+                    let first = b.spans.first();
+                    let bold = first.map(|s| s.bold).unwrap_or(false);
+                    let tw = gfx::text_width_sz(&text, 16, bold);
+                    let ln = &mut lines[li];
+                    let right = ln.fields.iter().map(|f| f.x + f.w).chain(ln.runs.iter().map(|r| r.x + r.w)).max().unwrap_or(left);
+                    if !text.is_empty() && right + 8 + tw <= xmax_all {
+                        ln.runs.push(Run { x: right + 8, w: tw, text, bold, mono: false, size: 16, link: first.and_then(|s| s.link), dim: false, color: first.and_then(|s| s.color), bg: b.bg });
+                        let nh = ln.h.max(22);
+                        y += nh - ln.h;
+                        ln.h = nh;
+                        continue;
+                    }
+                }
+            }
+            if let Kind::Field(id) = b.kind {
+                let f = &doc.fields[id as usize];
+                let x0 = left + b.indent as i32 * 22;
+                let room = (xmax_all - x0).max(160);
+                let (w, h) = match f.kind {
+                    FieldKind::Text | FieldKind::Password => (((if f.size > 0 { f.size as i32 } else { 22 }) * 9 + 24).clamp(120, room), 30),
+                    FieldKind::TextArea => ((if f.size > 0 { f.size as i32 * 9 + 24 } else { 480 }).clamp(160, room), (if f.rows > 0 { f.rows as i32 } else { 4 }).clamp(2, 12) * 20 + 14),
+                    FieldKind::Select => {
+                        let mw = f.options.iter().map(|o| gfx::text_width_sz(&o.1, 14, false)).max().unwrap_or(60);
+                        ((mw + 48).clamp(120, room), 30)
+                    }
+                    FieldKind::Checkbox | FieldKind::Radio => (20, 20),
+                    FieldKind::Submit => ((gfx::text_width_sz(&f.placeholder, 14, true) + 32).clamp(70, room), 30),
+                    FieldKind::Hidden => continue,
+                };
+                if f.inline {
+                    if let Some(li) = field_row {
+                        let ln = &mut lines[li];
+                        let lastx = ln.fields.iter().map(|fb| fb.x + fb.w).chain(ln.runs.iter().map(|r| r.x + r.w)).max().unwrap_or(x0);
+                        if lastx + 10 + w <= xmax_all {
+                            ln.fields.push(FieldBox { id, x: lastx + 10, w, h });
+                            if h > ln.h {
+                                y += h - ln.h;
+                                ln.h = h;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                lines.push(Line { y, h, fields: alloc::vec![FieldBox { id, x: x0, w, h }], ..Default::default() });
+                field_row = Some(lines.len() - 1);
+                y += h + 10;
+                continue;
+            }
             if let Kind::Image(id) = b.kind {
                 let alt = b.spans.first().map(|s| s.text.clone()).unwrap_or_default();
                 let link = b.spans.first().and_then(|s| s.link);
@@ -512,8 +648,251 @@ impl Browser {
         None
     }
 
+    fn field_at(&self, x: i32, y: i32) -> Option<u16> {
+        let l = self.layout.as_ref()?;
+        let py = y - TOOL_H + self.scroll;
+        for line in &l.lines {
+            if py >= line.y && py < line.y + line.h {
+                for fb in &line.fields {
+                    let fy = line.y + (line.h - fb.h) / 2;
+                    if x >= fb.x && x < fb.x + fb.w && py >= fy && py < fy + fb.h {
+                        return Some(fb.id);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn cycle_select(&mut self, fid: u16, dir: i32) {
+        let doc = self.entries[self.idx].doc.clone();
+        let opts = &doc.fields[fid as usize].options;
+        if opts.is_empty() {
+            return;
+        }
+        let v = &mut self.entries[self.idx].vals[fid as usize];
+        let cur = opts.iter().position(|o| o.0 == v.text).unwrap_or(0) as i32;
+        let next = (cur + dir).rem_euclid(opts.len() as i32) as usize;
+        v.text = opts[next].0.clone();
+    }
+
+    fn pick_radio(&mut self, fid: u16) {
+        let doc = self.entries[self.idx].doc.clone();
+        let f = &doc.fields[fid as usize];
+        let vals = &mut self.entries[self.idx].vals;
+        for (i, o) in doc.fields.iter().enumerate() {
+            if o.kind == FieldKind::Radio && o.form == f.form && o.name == f.name {
+                vals[i].checked = i == fid as usize;
+            }
+        }
+    }
+
+    fn click_field(&mut self, fid: u16) {
+        let doc = self.entries[self.idx].doc.clone();
+        let f = &doc.fields[fid as usize];
+        self.focus = Some(fid);
+        match f.kind {
+            FieldKind::Checkbox => {
+                let v = &mut self.entries[self.idx].vals[fid as usize];
+                v.checked = !v.checked;
+            }
+            FieldKind::Radio => self.pick_radio(fid),
+            FieldKind::Select => self.cycle_select(fid, 1),
+            FieldKind::Submit => self.submit(f.form, Some(fid)),
+            _ => {}
+        }
+    }
+
+    fn reveal(&mut self, fid: u16) {
+        let Some(l) = self.layout.as_ref() else { return };
+        for line in &l.lines {
+            if line.fields.iter().any(|f| f.id == fid) {
+                if line.y - self.scroll < 0 || line.y + line.h - self.scroll > self.view_h {
+                    self.scroll = line.y - self.view_h / 3;
+                }
+                break;
+            }
+        }
+        self.clamp_scroll();
+    }
+
+    fn field_key(&mut self, e: KeyEvent, fid: u16) -> bool {
+        let doc = self.entries[self.idx].doc.clone();
+        let f = &doc.fields[fid as usize];
+        let kind = f.kind;
+        match e.key {
+            Key::Esc => {
+                self.focus = None;
+                return true;
+            }
+            Key::Tab => {
+                let n = doc.fields.len() as i32;
+                let step = if e.shift { -1 } else { 1 };
+                let mut i = fid as i32;
+                for _ in 0..n {
+                    i = (i + step).rem_euclid(n);
+                    if doc.fields[i as usize].kind != FieldKind::Hidden {
+                        break;
+                    }
+                }
+                self.focus = Some(i as u16);
+                self.reveal(i as u16);
+                return true;
+            }
+            _ => {}
+        }
+        let text_like = matches!(kind, FieldKind::Text | FieldKind::Password | FieldKind::TextArea);
+        let v = &mut self.entries[self.idx].vals[fid as usize];
+        match e.key {
+            Key::Char(c) if text_like && !e.ctrl && !e.alt && (c.is_ascii_graphic() || c == ' ') => {
+                if v.text.len() < 8192 {
+                    v.text.push(c);
+                }
+            }
+            Key::Backspace if text_like => {
+                v.text.pop();
+            }
+            Key::Enter if kind == FieldKind::TextArea => v.text.push('\n'),
+            Key::Enter if matches!(kind, FieldKind::Text | FieldKind::Password) => {
+                let first = doc.fields.iter().position(|o| o.form == f.form && o.kind == FieldKind::Submit).map(|i| i as u16);
+                self.submit(f.form, first);
+            }
+            Key::Up | Key::Left if kind == FieldKind::Select => self.cycle_select(fid, -1),
+            Key::Down | Key::Right | Key::Enter | Key::Char(' ') if kind == FieldKind::Select => self.cycle_select(fid, 1),
+            Key::Char(' ') | Key::Enter if kind == FieldKind::Checkbox => v.checked = !v.checked,
+            Key::Char(' ') | Key::Enter if kind == FieldKind::Radio => self.pick_radio(fid),
+            Key::Char(' ') | Key::Enter if kind == FieldKind::Submit => self.submit(f.form, Some(fid)),
+            _ => return false,
+        }
+        self.reveal(fid);
+        true
+    }
+
+    fn submit(&mut self, form: u16, submitter: Option<u16>) {
+        if form == NO_FORM {
+            self.status = "This control is not inside a form".to_string();
+            return;
+        }
+        let doc = self.entries[self.idx].doc.clone();
+        let Some(fm) = doc.forms.get(form as usize) else { return };
+        let vals = self.entries[self.idx].vals.clone();
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for (i, f) in doc.fields.iter().enumerate() {
+            if f.form != form || f.name.is_empty() {
+                continue;
+            }
+            let v = &vals[i];
+            match f.kind {
+                FieldKind::Checkbox | FieldKind::Radio => {
+                    if v.checked {
+                        pairs.push((f.name.clone(), f.value.clone()));
+                    }
+                }
+                FieldKind::Submit => {
+                    if submitter == Some(i as u16) {
+                        pairs.push((f.name.clone(), if f.value.is_empty() { f.placeholder.clone() } else { f.value.clone() }));
+                    }
+                }
+                FieldKind::TextArea => pairs.push((f.name.clone(), v.text.replace('\n', "\r\n"))),
+                _ => pairs.push((f.name.clone(), v.text.clone())),
+            }
+        }
+        let body = pairs.iter().map(|(k, v)| format!("{}={}", encode(k), encode(v))).collect::<Vec<_>>().join("&");
+        let insecure = self.entries[self.idx].url.starts_with("https://") && !self.entries[self.idx].verified;
+        if fm.post {
+            self.start_req(fm.action.clone(), None, false, insecure, Some(body.into_bytes()));
+        } else {
+            let base = fm.action.split(['#', '?']).next().unwrap_or("");
+            let url = if body.is_empty() { base.to_string() } else { format!("{}?{}", base, body) };
+            self.start_req(url, None, false, insecure, None);
+        }
+    }
+
     fn addr_rect(w: i32) -> (i32, i32, i32, i32) {
         (122, 9, w - 134, 30)
+    }
+}
+
+struct Theme {
+    bg: u32,
+    border: u32,
+    text: u32,
+    faint: u32,
+}
+
+fn draw_field(page: &Canvas, x: i32, y: i32, fb: &FieldBox, f: &html::Field, v: &FieldVal, focused: bool, hover: bool, th: &Theme, caret: bool) {
+    let (w, h) = (fb.w, fb.h);
+    let ring = if focused { col::accent() } else { th.border };
+    match f.kind {
+        FieldKind::Text | FieldKind::Password | FieldKind::Select => {
+            page.fill_round(x, y, w, h, 6, th.bg, 255);
+            page.ring_round(x, y, w, h, 6, ring, if focused { 255 } else { 210 });
+            let (mut t, shade) = if f.kind == FieldKind::Select {
+                (f.options.iter().find(|o| o.0 == v.text).map(|o| o.1.clone()).unwrap_or_default(), th.text)
+            } else if v.text.is_empty() && !focused {
+                (f.placeholder.clone(), th.faint)
+            } else if f.kind == FieldKind::Password {
+                ("*".repeat(v.text.len()), th.text)
+            } else {
+                (v.text.clone(), th.text)
+            };
+            let avail = w - if f.kind == FieldKind::Select { 40 } else { 22 };
+            while gfx::text_width_sz(&t, 14, false) > avail && t.len() > 1 {
+                if f.kind == FieldKind::Select {
+                    t.pop();
+                } else {
+                    t.remove(0);
+                }
+            }
+            let cl = page.clipped(x + 4, y, w - 8, h);
+            cl.text_sz(x + 10, y + (h - 20) / 2, &t, shade, 14, false);
+            if f.kind == FieldKind::Select {
+                page.triangle((x + w - 24, y + h / 2 - 3), (x + w - 12, y + h / 2 - 3), (x + w - 18, y + h / 2 + 4), th.text);
+            } else if focused && caret {
+                let tw = if v.text.is_empty() && !focused { 0 } else { gfx::text_width_sz(&t, 14, false) };
+                page.fill_rect(x + 10 + tw, y + 7, 2, h - 14, th.text);
+            }
+        }
+        FieldKind::TextArea => {
+            page.fill_round(x, y, w, h, 6, th.bg, 255);
+            page.ring_round(x, y, w, h, 6, ring, if focused { 255 } else { 210 });
+            let rows = ((h - 14) / 20).max(1) as usize;
+            let (src, shade) = if v.text.is_empty() && !focused { (f.placeholder.clone(), th.faint) } else { (v.text.clone(), th.text) };
+            let all: Vec<&str> = src.split('\n').collect();
+            let first = all.len().saturating_sub(rows);
+            let cl = page.clipped(x + 4, y + 2, w - 8, h - 4);
+            let mut last_w = 0;
+            for (i, line) in all[first..].iter().enumerate() {
+                let mut t = line.to_string();
+                while gfx::text_width_sz(&t, 14, false) > w - 24 && t.len() > 1 {
+                    t.remove(0);
+                }
+                last_w = gfx::text_width_sz(&t, 14, false);
+                cl.text_sz(x + 10, y + 7 + i as i32 * 20, &t, shade, 14, false);
+            }
+            if focused && caret {
+                let row = (all.len() - first).saturating_sub(1) as i32;
+                let cx = if v.text.is_empty() { 0 } else { last_w };
+                page.fill_rect(x + 10 + cx, y + 8 + row * 20, 2, 16, th.text);
+            }
+        }
+        FieldKind::Checkbox => {
+            page.fill_round(x, y, w, h, 4, th.bg, 255);
+            page.ring_round(x, y, w, h, 4, ring, 230);
+            if v.checked {
+                page.thick_line(x + 4, y + 10, x + 8, y + 14, 2, col::accent());
+                page.thick_line(x + 8, y + 14, x + 15, y + 5, 2, col::accent());
+            }
+        }
+        FieldKind::Radio => {
+            page.fill_round(x, y, w, h, 10, th.bg, 255);
+            page.ring_round(x, y, w, h, 10, ring, 230);
+            if v.checked {
+                page.fill_round(x + 5, y + 5, 10, 10, 5, col::accent(), 255);
+            }
+        }
+        FieldKind::Submit => wm::widgets::button(page, x, y, w, h, &f.placeholder, hover, true),
+        FieldKind::Hidden => {}
     }
 }
 
@@ -559,10 +938,38 @@ impl App for Browser {
                 let (replace, earlier) = (l.replace, l.earlier.take());
                 self.input = url.clone();
                 self.cursor = self.input.len();
+                self.pending_post = if res.is_ok() { l.post.take() } else { None };
                 self.finish(url, res, replace, earlier);
             }
         }
-        let page_busy = self.loading.is_some();
+        if let Some(st) = self.styles.as_mut() {
+            for i in 0..st.progs.len() {
+                if st.texts[i].is_none() {
+                    let r = st.progs[i].borrow_mut().result.take();
+                    if let Some(res) = r {
+                        st.texts[i] = Some(match res {
+                            Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).to_string(),
+                            _ => String::new(),
+                        });
+                    }
+                }
+            }
+            let got = st.texts.iter().filter(|t| t.is_some()).count();
+            self.status = format!("Loading styles ({}/{})", got, st.texts.len());
+            changed = true;
+            if got == st.texts.len() || self.now.saturating_sub(st.started) > 10_000 {
+                let sheets: Vec<String> = st.texts.iter().map(|t| t.clone().unwrap_or_default()).collect();
+                let (url, text, note, replace, verified, tls) = (st.url.clone(), st.text.clone(), st.note.clone(), st.replace, st.verified, st.tls);
+                self.pending_post = st.post.clone();
+                self.styles = None;
+                let d = Self::html_doc(html::parse_with(&text, &url, &sheets), note);
+                self.place(url, Rc::new(d), false, replace);
+                self.entries[self.idx].verified = verified;
+                self.entries[self.idx].tls = tls;
+                self.status.clear();
+            }
+        }
+        let page_busy = self.loading.is_some() || self.styles.is_some();
         let mut relayout = false;
         if let Some(e) = self.entries.get_mut(self.idx) {
             let doc = e.doc.clone();
@@ -636,9 +1043,14 @@ impl App for Browser {
                     }
                 } else {
                     self.editing = false;
-                    if let Some(i) = self.link_at(e.x, e.y) {
-                        let u = self.entries[self.idx].doc.links[i as usize].clone();
-                        self.go(&u);
+                    if let Some(fid) = self.field_at(e.x, e.y) {
+                        self.click_field(fid);
+                    } else {
+                        self.focus = None;
+                        if let Some(i) = self.link_at(e.x, e.y) {
+                            let u = self.entries[self.idx].doc.links[i as usize].clone();
+                            self.go(&u);
+                        }
                     }
                 }
             }
@@ -698,6 +1110,14 @@ impl App for Browser {
             }
             return;
         }
+        if let Some(fid) = self.focus {
+            if !e.ctrl && !e.alt {
+                let handled = self.field_key(e, fid);
+                if handled || matches!(e.key, Key::Char(_)) {
+                    return;
+                }
+            }
+        }
         match e.key {
             Key::Char('l') if e.ctrl => {
                 self.editing = true;
@@ -705,6 +1125,15 @@ impl App for Browser {
                 self.cursor = self.input.len();
             }
             Key::Esc => self.cancel(),
+            Key::Tab => {
+                let first = self.entries.get(self.idx).and_then(|en| {
+                    en.doc.fields.iter().position(|f| matches!(f.kind, FieldKind::Text | FieldKind::Password | FieldKind::TextArea)).or_else(|| en.doc.fields.iter().position(|f| f.kind != FieldKind::Hidden))
+                });
+                if let Some(i) = first {
+                    self.focus = Some(i as u16);
+                    self.reveal(i as u16);
+                }
+            }
             Key::Char('r') if e.ctrl => self.reload(),
             Key::Char('h') if e.ctrl => self.home(),
             Key::Backspace => self.back(),
@@ -751,6 +1180,21 @@ impl App for Browser {
                 _ => col::fg(),
             };
             let base_dim = gfx::blend(backdrop, base_fg, 150);
+            let theme = if l.page_bg.is_some() {
+                if light {
+                    Theme { bg: 0xffffff, border: 0x8a8d93, text: 0x202124, faint: 0x80868b }
+                } else {
+                    Theme { bg: 0x2b2d31, border: 0x6b6e76, text: 0xe8eaed, faint: 0x9aa0a6 }
+                }
+            } else {
+                Theme { bg: col::raised(), border: gfx::blend(col::win(), col::fg(), 90), text: col::fg(), faint: col::faint() }
+            };
+            let caret_on = focused && (self.now / 530) % 2 == 0;
+            let hover_field = if self.my >= TOOL_H { self.field_at(self.mx, self.my) } else { None };
+            let (doc_fields, vals) = match self.entries.get(self.idx) {
+                Some(e) => (e.doc.fields.as_slice(), e.vals.as_slice()),
+                None => (&[][..], &[][..]),
+            };
             for line in &l.lines {
                 let y = line.y - self.scroll;
                 if y + line.h < 0 || y > self.view_h {
@@ -774,6 +1218,13 @@ impl App for Browser {
                 }
                 if let Some((px, w, h, x)) = &line.image {
                     page.blit(*x, sy, px, *w, *h);
+                }
+                for fb in &line.fields {
+                    let f = &doc_fields[fb.id as usize];
+                    let v = &vals[fb.id as usize];
+                    let fy = sy + (line.h - fb.h) / 2;
+                    let hov = hover_field == Some(fb.id);
+                    draw_field(&page, fb.x, fy, fb, f, v, self.focus == Some(fb.id), hov, &theme, caret_on);
                 }
                 for (ri, r) in line.runs.iter().enumerate() {
                     if r.text.is_empty() {
@@ -881,9 +1332,14 @@ impl App for Browser {
         }
         c.text_sz(12, sy + 5, &st, col::dim(), 12, false);
         if let Some(v) = secure {
-            let n = if v { "secure - certificate verified" } else { "encrypted - certificate NOT verified" };
-            let nw = gfx::text_width_sz(n, 12, false);
-            c.text_sz(c.w - nw - 14, sy + 5, n, if v { col::dim() } else { col::danger() }, 12, false);
+            let tls = self.entries.get(self.idx).map(|e| e.tls).unwrap_or("");
+            let n = if v {
+                if tls.is_empty() { String::from("secure - certificate verified") } else { format!("secure - certificate verified ({})", tls) }
+            } else {
+                String::from("encrypted - certificate NOT verified")
+            };
+            let nw = gfx::text_width_sz(&n, 12, false);
+            c.text_sz(c.w - nw - 14, sy + 5, &n, if v { col::dim() } else { col::danger() }, 12, false);
         }
     }
 }

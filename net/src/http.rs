@@ -13,6 +13,7 @@ pub struct Response {
     pub body: Vec<u8>,
     pub url: String,
     pub verified: bool,
+    pub tls: &'static str,
 }
 
 impl Response {
@@ -26,6 +27,10 @@ pub struct Prog {
     pub got: usize,
     pub cancelled: bool,
     pub insecure: bool,
+    pub force12: bool,
+    pub method: &'static str,
+    pub body: Vec<u8>,
+    pub content_type: String,
     pub result: Option<Result<Response, String>>,
 }
 pub type Progress = Rc<RefCell<Prog>>;
@@ -47,7 +52,19 @@ pub fn fetch(url: &str) -> Progress {
 }
 
 pub fn fetch_with(url: &str, insecure: bool) -> Progress {
-    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, insecure, result: None }));
+    fetch_opts(url, insecure, false)
+}
+
+pub fn fetch_opts(url: &str, insecure: bool, force12: bool) -> Progress {
+    request(url, insecure, force12, "GET", Vec::new(), String::new())
+}
+
+pub fn post_form(url: &str, insecure: bool, body: Vec<u8>) -> Progress {
+    request(url, insecure, false, "POST", body, "application/x-www-form-urlencoded".to_string())
+}
+
+fn request(url: &str, insecure: bool, force12: bool, method: &'static str, body: Vec<u8>, content_type: String) -> Progress {
+    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, insecure, force12, method, body, content_type, result: None }));
     let (p2, u) = (p.clone(), url.to_string());
     super::spawn(async move {
         let r = get(&u, &p2).await;
@@ -68,6 +85,12 @@ pub async fn get(start: &str, prog: &Progress) -> Result<Response, String> {
         let r = once(&u, prog).await?;
         if matches!(r.status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = r.header("location") {
+                if r.status != 307 && r.status != 308 {
+                    let mut p = prog.borrow_mut();
+                    p.method = "GET";
+                    p.body = Vec::new();
+                    p.content_type = String::new();
+                }
                 cur = url::join(&cur, loc);
                 set(prog, format!("Redirected to {}", cur));
                 continue;
@@ -88,6 +111,15 @@ impl Io for Tcp {
     }
     async fn write_all(&mut self, b: &[u8]) -> Result<(), String> {
         Tcp::write_all(self, b).await
+    }
+}
+
+impl Io for super::tls12::Tls12 {
+    async fn read(&mut self, b: &mut [u8]) -> Result<usize, String> {
+        super::tls12::Tls12::read(self, b).await
+    }
+    async fn write_all(&mut self, b: &[u8]) -> Result<(), String> {
+        super::tls12::Tls12::write_all(self, b).await
     }
 }
 
@@ -119,44 +151,86 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
     set(prog, format!("Resolving {}", u.host));
     let ip = resolve(&u.host).await?;
     alive(prog)?;
-    set(prog, format!("Connecting to {}", ip));
-    let tcp = Tcp::connect(ip, u.port).await?;
-    alive(prog)?;
+    let insecure = prog.borrow().insecure;
+    let mut why13 = None;
     if u.https {
-        set(prog, "Securing connection (TLS)".to_string());
-        let mut rb = alloc::vec![0u8; 16640];
-        let mut wb = alloc::vec![0u8; 16640];
-        let mut conn = embedded_tls::TlsConnection::new(super::tls::TcpIo(tcp), &mut rb, &mut wb);
-        let cfg = embedded_tls::TlsConfig::new().with_server_name(&u.host);
-        let insecure = prog.borrow().insecure;
+        if !prog.borrow().force12 {
+            set(prog, format!("Connecting to {}", ip));
+            let tcp = Tcp::connect(ip, u.port).await?;
+            alive(prog)?;
+            set(prog, "Securing connection (TLS 1.3)".to_string());
+            let mut rb = alloc::vec![0u8; 16640];
+            let mut wb = alloc::vec![0u8; 16640];
+            let mut conn = embedded_tls::TlsConnection::new(super::tls::TcpIo(tcp), &mut rb, &mut wb);
+            let cfg = embedded_tls::TlsConfig::new().with_server_name(&u.host);
+            let reason: super::verify::Reason = Rc::new(RefCell::new(None));
+            let provider = super::tls::Provider::new(!insecure, reason.clone());
+            match conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await {
+                Ok(()) => {
+                    let mut io = TlsIo(conn);
+                    let mut r = exchange(&mut io, u, prog).await;
+                    if let Ok(r) = r.as_mut() {
+                        r.verified = !insecure;
+                        r.tls = "TLS 1.3";
+                    }
+                    return r;
+                }
+                Err(e) => {
+                    if let Some(why) = reason.borrow().as_ref() {
+                        return Err(format!("TLS certificate: {}", why));
+                    }
+                    alive(prog)?;
+                    why13 = Some(format!("{:?}", e));
+                }
+            }
+        }
+        set(prog, format!("Connecting to {}", ip));
+        let tcp = Tcp::connect(ip, u.port).await?;
+        alive(prog)?;
+        set(prog, "Securing connection (TLS 1.2)".to_string());
         let reason: super::verify::Reason = Rc::new(RefCell::new(None));
-        let provider = super::tls::Provider::new(!insecure, reason.clone());
-        if let Err(e) = conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await {
-            return Err(match reason.borrow().as_ref() {
-                Some(why) => format!("TLS certificate: {}", why),
-                None => format!("TLS handshake failed: {:?}", e),
-            });
-        }
-        let mut io = TlsIo(conn);
-        let mut r = exchange(&mut io, u, prog).await;
-        if let Ok(r) = r.as_mut() {
-            r.verified = !insecure;
-        }
-        return r;
+        return match super::tls12::connect(tcp, &u.host, !insecure, super::tls::unix_now(), reason.clone()).await {
+            Ok(mut io) => {
+                let mut r = exchange(&mut io, u, prog).await;
+                if let Ok(r) = r.as_mut() {
+                    r.verified = !insecure;
+                    r.tls = "TLS 1.2";
+                }
+                r
+            }
+            Err(e) => Err(match (reason.borrow().as_ref(), why13) {
+                (Some(why), _) => format!("TLS certificate: {}", why),
+                (None, Some(w13)) => format!("TLS handshake failed: {} (TLS 1.3: {})", e, w13),
+                (None, None) => format!("TLS handshake failed: {}", e),
+            }),
+        };
     }
-    let mut tcp = tcp;
+    set(prog, format!("Connecting to {}", ip));
+    let mut tcp = Tcp::connect(ip, u.port).await?;
+    alive(prog)?;
     exchange(&mut tcp, u, prog).await
 }
 
 async fn exchange<S: Io>(tcp: &mut S, u: &Url, prog: &Progress) -> Result<Response, String> {
-    let req = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Mozilla/5.0 (compatible; zOS/{}; hobby kernel)\r\nAccept: text/html,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+    let (method, body, ctype) = {
+        let p = prog.borrow();
+        (p.method, p.body.clone(), p.content_type.clone())
+    };
+    let mut req = format!(
+        "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Mozilla/5.0 (compatible; zOS/{}; hobby kernel)\r\nAccept: text/html,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
+        method,
         u.path,
         u.host_header(),
         kernel::VERSION
     );
+    if method == "POST" {
+        req.push_str(&format!("Content-Type: {}\r\nContent-Length: {}\r\n", ctype, body.len()));
+    }
+    req.push_str("\r\n");
     set(prog, "Sending request".to_string());
-    tcp.write_all(req.as_bytes()).await?;
+    let mut out = req.into_bytes();
+    out.extend_from_slice(&body);
+    tcp.write_all(&out).await?;
     set(prog, "Waiting for response".to_string());
 
     let mut raw: Vec<u8> = Vec::new();
@@ -239,7 +313,7 @@ fn parse_response(raw: &[u8], he: usize, url: &str) -> Result<Response, String> 
             body.truncate(n);
         }
     }
-    Ok(Response { status, reason, headers, body, url: url.to_string(), verified: false })
+    Ok(Response { status, reason, headers, body, url: url.to_string(), verified: false, tls: "" })
 }
 
 fn dechunk(mut b: &[u8]) -> Vec<u8> {

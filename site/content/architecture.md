@@ -56,6 +56,19 @@ A crate may only use crates below it. `kernel` depends on nothing; `gfx` and `ne
 ## Multiple cores
 `arch/acpi.rs` finds the MADT (from the Multiboot2 ACPI tag, falling back to a BIOS-area scan for the RSDP) and lists the enabled local APICs. `arch/apic.rs` turns on the boot processor's local APIC with LINT0 as ExtINT, so the legacy PIC keeps delivering IRQs, and sends INIT and SIPI IPIs. `arch/smp.rs` copies a trampoline (16-bit real mode, then 32-bit protected mode with a temporary GDT, then long mode with the boot page tables) to 0x8000 and starts the cores one at a time, each with its own 64 KiB stack; an application processor loads the kernel GDT and IDT, enables its APIC and then spins on a generation counter, running whatever job the boot core posts and reporting a result. Interrupts stay disabled on the extra cores. The heap lock is what makes allocation from several cores safe; nothing else in the kernel is, which is why the extra cores only run self-contained jobs.
 
+## The browser
+`browser/src/html.rs` is a forgiving single-pass HTML parser that produces a flat list of blocks (paragraphs, headings, list
+items, quotes, preformatted text, rules, images and form controls) with styled spans. CSS comes from `<style>` blocks,
+`style=""` attributes and linked stylesheets: when a page has `<link rel="stylesheet">` the browser fetches up to four sheets
+(screen media only), waits for them (at most ten seconds), and parses the page again with their rules first.
+
+Forms are parsed into `Doc::forms` and `Doc::fields`; every visible control is a block of its own, and controls that follow
+each other in the source share a row. The values you type live in the history entry, not in the parsed document, so going back
+keeps them. Submitting builds an `application/x-www-form-urlencoded` body from the successful controls (text, hidden, checked
+boxes and radios, the selected option, the button that was used) and either appends it to the action URL (GET) or sends it with
+`http::post_form` (POST); redirects other than 307 and 308 turn a POST into a GET. Reloading a page that came from a POST sends
+it again.
+
 ## Packages, updates and the website
 `apps/src/pkg.rs` implements `pkg`. The index is a JSON file (`format`, `updated`, and `packages`, each with a name, a
 version, a kind, a description and a list of files with `path`, `dest`, `size` and `sha256`); `net/src/json.rs` is a
@@ -87,9 +100,17 @@ is zOS's own `TlsVerifier`: it builds a path from the server's leaf through the 
 key usage), the dates, the server-auth usage, and that the leaf's subject alternative names match the host (wildcards
 only for one leading label, IP addresses against IP entries). Signatures: RSA PKCS#1 v1.5, ECDSA P-256 and P-384 for
 certificates; ECDSA and RSA-PSS for the handshake. Not implemented: name constraints, revocation (CRL/OCSP),
-fetching missing intermediates, RSA-PSS certificate signatures, TLS 1.2.
+fetching missing intermediates, RSA-PSS certificate signatures.
 `embedded-tls` lives in `vendor/` with a one-line patch that makes the certificate types nameable (see `PATCHES.md`).
 `roots.bin` is regenerated from a PEM bundle with `tools/gen_roots.rs`.
+
+`embedded-tls` only speaks TLS 1.3, so `net/src/tls12.rs` is a small TLS 1.2 client for the servers that do not. `http.rs`
+tries TLS 1.3 first; when the handshake fails for a reason other than the certificate (or `curl --tlsv1.2` asks for it),
+it reconnects and runs the TLS 1.2 handshake instead. It offers `ECDHE-ECDSA-AES128-GCM-SHA256` and
+`ECDHE-RSA-AES128-GCM-SHA256` with the P-256 curve and the extended master secret. The key exchange parameters are signed by
+the server's certificate; `verify.rs` exposes `verify_chain` and `verify_scheme` so both TLS versions share the same chain
+building and signature checks. The PRF is HMAC-SHA-256, records are sealed with AES-128-GCM, and there is no session
+resumption, renegotiation or client certificate support.
 
 ## Tools
 `tools/gen_roots.rs` turns a PEM CA bundle into `net/src/roots.bin`:

@@ -249,3 +249,172 @@ impl Tls12 {
     }
 }
 
+pub async fn connect(tcp: Tcp, host: &str, enforce: bool, now: Option<u64>, reason: Reason) -> Result<Tls12, String> {
+    let fail = |why: String| -> String {
+        *reason.borrow_mut() = Some(why.clone());
+        why
+    };
+    let mut rng = ZRng::new();
+    let mut c = Tls12 { tcp, raw: Vec::new(), plain: Vec::new(), hs: Vec::new(), enc: None, seq_w: 0, seq_r: 0, closed: false };
+    let mut client_random = [0u8; 32];
+    rng.fill_bytes(&mut client_random);
+    let mut transcript: Vec<u8> = Vec::new();
+    let hello = client_hello(&client_random, host);
+    transcript.extend_from_slice(&hello);
+    c.send(22, &hello).await?;
+
+    let (ty, body, all) = c.handshake_msg().await?;
+    if ty != 2 {
+        return Err("the server did not answer with a ServerHello".to_string());
+    }
+    transcript.extend_from_slice(&all);
+    let mut r = Reader(&body);
+    let version = r.take(2)?;
+    if version != [3, 3] {
+        return Err("the server does not speak TLS 1.2".to_string());
+    }
+    let mut server_random = [0u8; 32];
+    server_random.copy_from_slice(r.take(32)?);
+    let sid = r.u8()?;
+    r.take(sid)?;
+    let suite = r.u16()? as u16;
+    if !SUITES.contains(&suite) {
+        return Err("the server chose a cipher suite zOS does not offer".to_string());
+    }
+    if r.u8()? != 0 {
+        return Err("the server asked for compression".to_string());
+    }
+    let mut ems = false;
+    if !r.0.is_empty() {
+        let total = r.u16()?;
+        let mut e = Reader(r.take(total)?);
+        while !e.0.is_empty() {
+            let t = e.u16()?;
+            let l = e.u16()?;
+            e.take(l)?;
+            if t == 0x17 {
+                ems = true;
+            }
+        }
+    }
+
+    let mut leaf_key = None;
+    let mut ske: Option<Vec<u8>> = None;
+    loop {
+        let (ty, body, all) = c.handshake_msg().await?;
+        transcript.extend_from_slice(&all);
+        match ty {
+            11 => {
+                let mut r = Reader(&body);
+                let total = r.u24()?;
+                let mut list = Reader(r.take(total)?);
+                let mut ders: Vec<Vec<u8>> = Vec::new();
+                while !list.0.is_empty() {
+                    let n = list.u24()?;
+                    ders.push(list.take(n)?.to_vec());
+                }
+                if enforce {
+                    let refs: Vec<&[u8]> = ders.iter().map(|d| d.as_slice()).collect();
+                    leaf_key = Some(verify::verify_chain(&refs, &host.to_ascii_lowercase(), now).map_err(&fail)?);
+                }
+            }
+            12 => ske = Some(body),
+            13 => {}
+            14 => break,
+            _ => return Err("unexpected message during the TLS handshake".to_string()),
+        }
+    }
+    let ske = ske.ok_or_else(|| "the server sent no key exchange (a cipher suite without forward secrecy?)".to_string())?;
+    let mut r = Reader(&ske);
+    let params_start = ske.len();
+    if r.u8()? != 3 || r.u16()? != 0x0017 {
+        return Err("the server chose an elliptic curve zOS does not offer".to_string());
+    }
+    let plen = r.u8()?;
+    let point = r.take(plen)?.to_vec();
+    let params_len = params_start - r.0.len();
+    let scheme = r.u16()? as u16;
+    let slen = r.u16()?;
+    let sig = r.take(slen)?;
+    if enforce {
+        let key = leaf_key.as_ref().ok_or_else(|| fail("the server sent no certificate".to_string()))?;
+        let mut signed = client_random.to_vec();
+        signed.extend_from_slice(&server_random);
+        signed.extend_from_slice(&ske[..params_len]);
+        match verify::verify_scheme(key, scheme, &signed, sig) {
+            Some(true) => {}
+            Some(false) => return Err(fail("the server could not prove it owns the certificate (bad key exchange signature)".to_string())),
+            None => return Err(fail("the server used a signature scheme zOS does not support".to_string())),
+        }
+    }
+    let server_pub = PublicKey::from_sec1_bytes(&point).map_err(|_| "the server sent an invalid key exchange point".to_string())?;
+    let secret = EphemeralSecret::random(&mut rng);
+    let mine = secret.public_key().to_encoded_point(false);
+    let premaster = secret.diffie_hellman(&server_pub);
+
+    let mut cke_body = alloc::vec![mine.as_bytes().len() as u8];
+    cke_body.extend_from_slice(mine.as_bytes());
+    let mut cke = alloc::vec![16u8];
+    put24(&mut cke, cke_body.len());
+    cke.extend_from_slice(&cke_body);
+    transcript.extend_from_slice(&cke);
+    c.send(22, &cke).await?;
+
+    let master = if ems {
+        let session_hash = Sha256::digest(&transcript);
+        prf(premaster.raw_secret_bytes().as_slice(), b"extended master secret", &session_hash, 48)
+    } else {
+        let mut seed = client_random.to_vec();
+        seed.extend_from_slice(&server_random);
+        prf(premaster.raw_secret_bytes().as_slice(), b"master secret", &seed, 48)
+    };
+    let mut seed = server_random.to_vec();
+    seed.extend_from_slice(&client_random);
+    let block = prf(&master, b"key expansion", &seed, 40);
+    let cw = Aes128Gcm::new_from_slice(&block[0..16]).map_err(|_| "bad key".to_string())?;
+    let sw = Aes128Gcm::new_from_slice(&block[16..32]).map_err(|_| "bad key".to_string())?;
+    let mut civ = [0u8; 4];
+    let mut siv = [0u8; 4];
+    civ.copy_from_slice(&block[32..36]);
+    siv.copy_from_slice(&block[36..40]);
+
+    c.send(20, &[1]).await?;
+    c.enc = Some((cw, civ, sw, siv));
+    c.seq_w = 0;
+
+    let verify_data = prf(&master, b"client finished", &Sha256::digest(&transcript), 12);
+    let mut fin = alloc::vec![20u8];
+    put24(&mut fin, 12);
+    fin.extend_from_slice(&verify_data);
+    transcript.extend_from_slice(&fin);
+    c.send(22, &fin).await?;
+
+    loop {
+        let (ty, body) = {
+            let saved = c.enc.take();
+            let r = c.record().await;
+            c.enc = saved;
+            let (ty, body) = r?;
+            if ty == 20 {
+                (ty, body)
+            } else {
+                return Err(match ty {
+                    21 => format!("the server rejected the handshake (alert {})", body.get(1).copied().unwrap_or(0)),
+                    _ => "unexpected record while finishing the TLS handshake".to_string(),
+                });
+            }
+        };
+        if ty == 20 && body == [1] {
+            break;
+        }
+    }
+    let (ty, body, _) = c.handshake_msg().await?;
+    if ty != 20 {
+        return Err("the server did not send Finished".to_string());
+    }
+    let expect = prf(&master, b"server finished", &Sha256::digest(&transcript), 12);
+    if body != expect {
+        return Err("the server's Finished message is wrong".to_string());
+    }
+    Ok(c)
+}

@@ -145,32 +145,63 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
     set(prog, format!("Resolving {}", u.host));
     let ip = resolve(&u.host).await?;
     alive(prog)?;
-    set(prog, format!("Connecting to {}", ip));
-    let tcp = Tcp::connect(ip, u.port).await?;
-    alive(prog)?;
+    let insecure = prog.borrow().insecure;
+    let mut why13 = None;
     if u.https {
-        set(prog, "Securing connection (TLS)".to_string());
-        let mut rb = alloc::vec![0u8; 16640];
-        let mut wb = alloc::vec![0u8; 16640];
-        let mut conn = embedded_tls::TlsConnection::new(super::tls::TcpIo(tcp), &mut rb, &mut wb);
-        let cfg = embedded_tls::TlsConfig::new().with_server_name(&u.host);
-        let insecure = prog.borrow().insecure;
+        if !prog.borrow().force12 {
+            set(prog, format!("Connecting to {}", ip));
+            let tcp = Tcp::connect(ip, u.port).await?;
+            alive(prog)?;
+            set(prog, "Securing connection (TLS 1.3)".to_string());
+            let mut rb = alloc::vec![0u8; 16640];
+            let mut wb = alloc::vec![0u8; 16640];
+            let mut conn = embedded_tls::TlsConnection::new(super::tls::TcpIo(tcp), &mut rb, &mut wb);
+            let cfg = embedded_tls::TlsConfig::new().with_server_name(&u.host);
+            let reason: super::verify::Reason = Rc::new(RefCell::new(None));
+            let provider = super::tls::Provider::new(!insecure, reason.clone());
+            match conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await {
+                Ok(()) => {
+                    let mut io = TlsIo(conn);
+                    let mut r = exchange(&mut io, u, prog).await;
+                    if let Ok(r) = r.as_mut() {
+                        r.verified = !insecure;
+                        r.tls = "TLS 1.3";
+                    }
+                    return r;
+                }
+                Err(e) => {
+                    if let Some(why) = reason.borrow().as_ref() {
+                        return Err(format!("TLS certificate: {}", why));
+                    }
+                    alive(prog)?;
+                    why13 = Some(format!("{:?}", e));
+                }
+            }
+        }
+        set(prog, format!("Connecting to {}", ip));
+        let tcp = Tcp::connect(ip, u.port).await?;
+        alive(prog)?;
+        set(prog, "Securing connection (TLS 1.2)".to_string());
         let reason: super::verify::Reason = Rc::new(RefCell::new(None));
-        let provider = super::tls::Provider::new(!insecure, reason.clone());
-        if let Err(e) = conn.open(embedded_tls::TlsContext::new(&cfg, provider)).await {
-            return Err(match reason.borrow().as_ref() {
-                Some(why) => format!("TLS certificate: {}", why),
-                None => format!("TLS handshake failed: {:?}", e),
-            });
-        }
-        let mut io = TlsIo(conn);
-        let mut r = exchange(&mut io, u, prog).await;
-        if let Ok(r) = r.as_mut() {
-            r.verified = !insecure;
-        }
-        return r;
+        return match super::tls12::connect(tcp, &u.host, !insecure, super::tls::unix_now(), reason.clone()).await {
+            Ok(mut io) => {
+                let mut r = exchange(&mut io, u, prog).await;
+                if let Ok(r) = r.as_mut() {
+                    r.verified = !insecure;
+                    r.tls = "TLS 1.2";
+                }
+                r
+            }
+            Err(e) => Err(match (reason.borrow().as_ref(), why13) {
+                (Some(why), _) => format!("TLS certificate: {}", why),
+                (None, Some(w13)) => format!("TLS handshake failed: {} (TLS 1.3: {})", e, w13),
+                (None, None) => format!("TLS handshake failed: {}", e),
+            }),
+        };
     }
-    let mut tcp = tcp;
+    set(prog, format!("Connecting to {}", ip));
+    let mut tcp = Tcp::connect(ip, u.port).await?;
+    alive(prog)?;
     exchange(&mut tcp, u, prog).await
 }
 

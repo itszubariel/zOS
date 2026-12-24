@@ -114,3 +114,138 @@ impl<'a> Reader<'a> {
     }
 }
 
+pub struct Tls12 {
+    tcp: Tcp,
+    raw: Vec<u8>,
+    plain: Vec<u8>,
+    hs: Vec<u8>,
+    enc: Option<(Aes128Gcm, [u8; 4], Aes128Gcm, [u8; 4])>,
+    seq_w: u64,
+    seq_r: u64,
+    closed: bool,
+}
+
+pub type Reason = Rc<RefCell<Option<String>>>;
+
+impl Tls12 {
+    async fn fill(&mut self, n: usize) -> Result<(), String> {
+        let mut buf = [0u8; 4096];
+        while self.raw.len() < n {
+            let got = self.tcp.read(&mut buf).await?;
+            if got == 0 {
+                return Err("the server closed the connection".to_string());
+            }
+            self.raw.extend_from_slice(&buf[..got]);
+        }
+        Ok(())
+    }
+
+    async fn record(&mut self) -> Result<(u8, Vec<u8>), String> {
+        self.fill(5).await?;
+        let ty = self.raw[0];
+        let len = u16::from_be_bytes([self.raw[3], self.raw[4]]) as usize;
+        if len > MAX_RECORD || self.raw[1] != 3 {
+            return Err("the server sent something that is not TLS".to_string());
+        }
+        self.fill(5 + len).await?;
+        let body: Vec<u8> = self.raw[5..5 + len].to_vec();
+        self.raw.drain(..5 + len);
+        if ty == 20 || self.enc.is_none() {
+            return Ok((ty, body));
+        }
+        let (_, _, key, iv) = self.enc.as_ref().unwrap();
+        if body.len() < 8 + 16 {
+            return Err("a TLS record is too short".to_string());
+        }
+        let mut nonce = [0u8; 12];
+        nonce[..4].copy_from_slice(iv);
+        nonce[4..].copy_from_slice(&body[..8]);
+        let mut aad = self.seq_r.to_be_bytes().to_vec();
+        aad.push(ty);
+        aad.extend_from_slice(&[3, 3]);
+        put16(&mut aad, body.len() - 8 - 16);
+        let plain = key
+            .decrypt(Nonce::from_slice(&nonce), Payload { msg: &body[8..], aad: &aad })
+            .map_err(|_| "a TLS record failed its integrity check".to_string())?;
+        self.seq_r += 1;
+        Ok((ty, plain))
+    }
+
+    async fn send(&mut self, ty: u8, data: &[u8]) -> Result<(), String> {
+        let mut out = alloc::vec![ty, 3, 3];
+        match &self.enc {
+            None => {
+                put16(&mut out, data.len());
+                out.extend_from_slice(data);
+            }
+            Some((key, iv, _, _)) => {
+                let mut nonce = [0u8; 12];
+                nonce[..4].copy_from_slice(iv);
+                nonce[4..].copy_from_slice(&self.seq_w.to_be_bytes());
+                let mut aad = self.seq_w.to_be_bytes().to_vec();
+                aad.push(ty);
+                aad.extend_from_slice(&[3, 3]);
+                put16(&mut aad, data.len());
+                let ct = key.encrypt(Nonce::from_slice(&nonce), Payload { msg: data, aad: &aad }).map_err(|_| "encryption failed".to_string())?;
+                put16(&mut out, 8 + ct.len());
+                out.extend_from_slice(&self.seq_w.to_be_bytes());
+                out.extend_from_slice(&ct);
+                self.seq_w += 1;
+            }
+        }
+        self.tcp.write_all(&out).await
+    }
+
+    async fn handshake_msg(&mut self) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
+        loop {
+            if self.hs.len() >= 4 {
+                let len = ((self.hs[1] as usize) << 16) | ((self.hs[2] as usize) << 8) | self.hs[3] as usize;
+                if self.hs.len() >= 4 + len {
+                    let all: Vec<u8> = self.hs.drain(..4 + len).collect();
+                    return Ok((all[0], all[4..].to_vec(), all));
+                }
+            }
+            let (ty, body) = self.record().await?;
+            match ty {
+                22 => self.hs.extend_from_slice(&body),
+                21 => return Err(format!("the server sent a TLS alert ({})", body.get(1).copied().unwrap_or(0))),
+                _ => return Err("unexpected record during the TLS handshake".to_string()),
+            }
+        }
+    }
+
+    pub async fn read(&mut self, out: &mut [u8]) -> Result<usize, String> {
+        while self.plain.is_empty() {
+            if self.closed {
+                return Ok(0);
+            }
+            let (ty, body) = match self.record().await {
+                Ok(r) => r,
+                Err(_) => {
+                    self.closed = true;
+                    return Ok(0);
+                }
+            };
+            match ty {
+                23 => self.plain = body,
+                21 => {
+                    self.closed = true;
+                    return Ok(0);
+                }
+                _ => {}
+            }
+        }
+        let n = out.len().min(self.plain.len());
+        out[..n].copy_from_slice(&self.plain[..n]);
+        self.plain.drain(..n);
+        Ok(n)
+    }
+
+    pub async fn write_all(&mut self, data: &[u8]) -> Result<(), String> {
+        for chunk in data.chunks(16000) {
+            self.send(23, chunk).await?;
+        }
+        Ok(())
+    }
+}
+

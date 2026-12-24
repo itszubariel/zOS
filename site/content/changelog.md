@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.22.0] - 2026-12-25
+Browser: TLS 1.2, linked stylesheets and forms.
+
+### Added
+- TLS 1.2 client (`net/src/tls12.rs`). The browser and `curl` try TLS 1.3 first and fall back to TLS 1.2
+  (ECDHE with AES-128-GCM, RSA or ECDSA certificates) for servers that do not speak 1.3, with the same certificate checks.
+  `curl --tlsv1.2` forces it, and `curl` prints which version was used.
+- The browser loads linked stylesheets (`<link rel="stylesheet">`, up to four per page, screen media only).
+- Forms in the browser: text and password fields, text areas, drop-downs, checkboxes, radio buttons and submit buttons.
+  Tab and Shift+Tab move between controls, Enter submits, and GET and POST (`application/x-www-form-urlencoded`) are supported.
+- The browser's status bar shows the TLS version of the page.
+
+### Changed
+- The home page of the browser and the docs no longer say that TLS 1.2 servers and external stylesheets are unsupported.
+
+### Known issues
+- TLS 1.2 offers only P-256 and AES-128-GCM: servers that need other curves or ciphers still fail. No session resumption.
+- Forms have no caret movement inside a field (typing appends, Backspace deletes the last character), no file uploads and no
+  `multipart/form-data`. Checkbox labels only sit on the same row when the text is short.
+- Pages that depend on JavaScript for their forms still do not work.
+
 ## [0.21.0] - 2026-12-25
 Small fixes: a hostname you can change, traceroute, a chat tool and pkg upgrade.
 

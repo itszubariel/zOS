@@ -118,7 +118,7 @@ impl Terminal {
                 v.push(Cell { ch: b, role: r });
             }
         };
-        add("guest@zos", R_ACC);
+        add(&alloc::format!("guest@{}", fs::hostname()), R_ACC);
         add(" ", R_DIM);
         let shown = if self.cwd.starts_with("/home/guest") { alloc::format!("~{}", &self.cwd[11..]) } else { self.cwd.clone() };
         add(&shown, R_DIM);

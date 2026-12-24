@@ -166,6 +166,7 @@ fn usage(t: &mut Terminal) {
         ("pkg search <word>", "find a package by name or description"),
         ("pkg info <name>", "what a package contains"),
         ("pkg install <name>...", "download, verify (SHA-256) and install"),
+        ("pkg upgrade [name]...", "install newer versions of what is installed"),
         ("pkg remove <name>...", "delete what a package installed"),
         ("pkg installed", "what is installed here"),
         ("pkg repo [url|reset]", "show or change the index address"),
@@ -227,7 +228,7 @@ pub fn pkg(t: &mut Terminal, args: &[String]) {
             }
             save_db(&db);
         }
-        "list" | "ls" | "search" | "info" | "install" | "add" => {
+        "list" | "ls" | "search" | "info" | "install" | "add" | "upgrade" => {
             if matches!(sub, "install" | "add" | "info") && rest.is_empty() {
                 return t.print_c(&format!("usage: pkg {} <name>...\n", sub), R_BAD);
             }
@@ -302,6 +303,33 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
                 }
             }
         }
+        "upgrade" => {
+            let mut db = load_db();
+            if db.is_empty() {
+                return say(j, R_DIM, "nothing installed with pkg");
+            }
+            let wanted: Vec<String> = if rest.is_empty() { db.iter().map(|e| e.name.clone()).collect() } else { rest.to_vec() };
+            let mut upgraded = 0;
+            for name in &wanted {
+                let Some(have) = db.iter().find(|e| &e.name == name).map(|e| e.version.clone()) else {
+                    say(j, R_BAD, format!("pkg: {} is not installed", name));
+                    continue;
+                };
+                let Some(p) = pkgs.iter().find(|p| &p.name == name) else {
+                    say(j, R_DIM, format!("{} is not in the index any more, leaving it", name));
+                    continue;
+                };
+                if !newer(&have, &p.version) {
+                    say(j, R_DIM, format!("{} {} is up to date", name, have));
+                    continue;
+                }
+                say(j, R_ACC, format!("upgrading {} {} -> {}", name, have, p.version));
+                if install_one(j, base, p, &mut db).await {
+                    upgraded += 1;
+                }
+            }
+            say(j, if upgraded > 0 { R_GOOD } else { R_DIM }, format!("{} package(s) upgraded", upgraded));
+        }
         _ => {
             let mut db = load_db();
             for name in rest {
@@ -310,59 +338,7 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
                     continue;
                 };
                 say(j, R_ACC, format!("installing {} {} ({} file(s))", p.name, p.version, p.files.len()));
-                let mut staged: Vec<(&File, Vec<u8>)> = Vec::new();
-                let mut failed = false;
-                for f in &p.files {
-                    let url = format!("{}/{}", base, f.path);
-                    say(j, R_DIM, format!("... {}", f.path));
-                    let body = match download(&url).await {
-                        Ok(b) => b,
-                        Err(e) => {
-                            say(j, R_BAD, format!("pkg: {}", e));
-                            failed = true;
-                            break;
-                        }
-                    };
-                    if body.len() as i64 != f.size {
-                        say(j, R_BAD, format!("pkg: {} is {} bytes, the index says {}. Nothing installed.", f.path, body.len(), f.size));
-                        failed = true;
-                        break;
-                    }
-                    let sum = net::sha256_hex(&body);
-                    if sum != f.sha256.to_lowercase() {
-                        say(j, R_BAD, format!("pkg: SHA-256 of {} does not match the index. Nothing installed.", f.path));
-                        failed = true;
-                        break;
-                    }
-                    say(j, R_GOOD, format!("    sha256 ok  {}", size_text(f.size)));
-                    staged.push((f, body));
-                }
-                if failed {
-                    continue;
-                }
-                let mut dests = Vec::new();
-                let mut write_failed = false;
-                for (f, body) in &staged {
-                    ensure_dir(&parent(&f.dest));
-                    match FS().write(&f.dest, body) {
-                        Ok(()) => dests.push(f.dest.clone()),
-                        Err(e) => {
-                            say(j, R_BAD, format!("pkg: could not write {}: {}", f.dest, e));
-                            write_failed = true;
-                            break;
-                        }
-                    }
-                }
-                if write_failed {
-                    continue;
-                }
-                db.retain(|e| e.name != p.name);
-                db.push(Installed { name: p.name.clone(), version: p.version.clone(), dests: dests.clone() });
-                save_db(&db);
-                say(j, R_GOOD, format!("installed {} {}: {}", p.name, p.version, dests.join(" ")));
-                if p.kind == "program" {
-                    say(j, R_DIM, format!("run it by typing its name: {}", p.name));
-                }
+                install_one(j, base, p, &mut db).await;
             }
         }
     }

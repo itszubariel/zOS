@@ -220,6 +220,7 @@ pub fn wget(t: &mut Terminal, args: &[String]) {
 pub fn curl(t: &mut Terminal, args: &[String]) {
     let mut headers_only = false;
     let mut insecure = false;
+    let mut force12 = false;
     let mut out_file: Option<String> = None;
     let mut url: Option<String> = None;
     let mut i = 0;
@@ -227,6 +228,7 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
         match args[i].as_str() {
             "-I" | "-i" => headers_only = true,
             "-k" => insecure = true,
+            "--tlsv1.2" => force12 = true,
             "-o" => {
                 i += 1;
                 out_file = args.get(i).cloned();
@@ -236,11 +238,11 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
         }
         i += 1;
     }
-    let Some(url) = url else { return t.print_c("usage: curl [-I] [-k] [-o file] <url>\n", R_BAD) };
+    let Some(url) = url else { return t.print_c("usage: curl [-I] [-k] [--tlsv1.2] [-o file] <url>\n", R_BAD) };
     let j = start(t);
     let cwd = t.cwd.clone();
     spawn(async move {
-        let prog = http::fetch_with(&url, insecure);
+        let prog = http::fetch_opts(&url, insecure, force12);
         let mut last = String::new();
         loop {
             {

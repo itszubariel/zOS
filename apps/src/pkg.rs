@@ -376,3 +376,54 @@ fn newer(have: &str, index: &str) -> bool {
     }
 }
 
+async fn install_one(j: &net::Job, base: &str, p: &Package, db: &mut Vec<Installed>) -> bool {
+    let mut staged: Vec<(&File, Vec<u8>)> = Vec::new();
+    for f in &p.files {
+        let url = format!("{}/{}", base, f.path);
+        say(j, R_DIM, format!("... {}", f.path));
+        let body = match download(&url).await {
+            Ok(b) => b,
+            Err(e) => {
+                say(j, R_BAD, format!("pkg: {}", e));
+                return false;
+            }
+        };
+        if body.len() as i64 != f.size {
+            say(j, R_BAD, format!("pkg: {} is {} bytes, the index says {}. Nothing installed.", f.path, body.len(), f.size));
+            return false;
+        }
+        let sum = net::sha256_hex(&body);
+        if sum != f.sha256.to_lowercase() {
+            say(j, R_BAD, format!("pkg: SHA-256 of {} does not match the index. Nothing installed.", f.path));
+            return false;
+        }
+        say(j, R_GOOD, format!("    sha256 ok  {}", size_text(f.size)));
+        staged.push((f, body));
+    }
+    let mut dests = Vec::new();
+    for (f, body) in &staged {
+        ensure_dir(&parent(&f.dest));
+        match FS().write(&f.dest, body) {
+            Ok(()) => dests.push(f.dest.clone()),
+            Err(e) => {
+                say(j, R_BAD, format!("pkg: could not write {}: {}", f.dest, e));
+                return false;
+            }
+        }
+    }
+    if let Some(old) = db.iter().find(|e| e.name == p.name) {
+        for d in &old.dests {
+            if !dests.contains(d) {
+                let _ = FS().remove(d);
+            }
+        }
+    }
+    db.retain(|e| e.name != p.name);
+    db.push(Installed { name: p.name.clone(), version: p.version.clone(), dests: dests.clone() });
+    save_db(db);
+    say(j, R_GOOD, format!("installed {} {}: {}", p.name, p.version, dests.join(" ")));
+    if p.kind == "program" {
+        say(j, R_DIM, format!("run it by typing its name: {}", p.name));
+    }
+    true
+}

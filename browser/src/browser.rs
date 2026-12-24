@@ -226,17 +226,21 @@ impl Browser {
             self.entries.truncate(self.idx + 1);
         }
         let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false });
+        let vals = initial_vals(&doc);
+        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false, tls: "", vals, post: self.pending_post.take() });
         self.idx = self.entries.len() - 1;
         self.scroll = 0;
         self.layout = None;
+        self.focus = None;
     }
 
     fn place(&mut self, url: String, doc: Rc<Doc>, error: bool, replace: bool) {
         if replace && !self.entries.is_empty() {
             let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
-            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false };
+            let vals = initial_vals(&doc);
+            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false, tls: "", vals, post: self.pending_post.take() };
             self.layout = None;
+            self.focus = None;
         } else {
             self.push_entry(url, doc);
             self.entries[self.idx].error = error;
@@ -293,7 +297,8 @@ impl Browser {
         let u = e.url.clone();
         self.entries[self.idx].scroll = self.scroll;
         let insecure = self.entries[self.idx].url.starts_with("https://") && !self.entries[self.idx].verified;
-        self.start(u, None, true, insecure);
+        let post = self.entries[self.idx].post.clone();
+        self.start_req(u, None, true, insecure, post);
     }
 
     fn back(&mut self) {
@@ -312,6 +317,8 @@ impl Browser {
     }
     fn show_current(&mut self) {
         self.loading = None;
+        self.styles = None;
+        self.focus = None;
         self.scroll = self.entries[self.idx].scroll;
         self.layout = None;
         let u = &self.entries[self.idx].url;

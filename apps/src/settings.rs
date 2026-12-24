@@ -131,6 +131,19 @@ impl App for Settings {
         self.mx = e.x;
         self.my = e.y;
         if let MouseKind::Down(1) = e.kind {
+            let hb = Self::host_box(self.width);
+            if widgets::hit(e.x, e.y, hb.0, hb.1, hb.2, hb.3) {
+                if self.editing.is_none() {
+                    self.editing = Some(fs::hostname());
+                    self.replace = true;
+                    self.note.clear();
+                }
+                return;
+            }
+            if self.editing.is_some() {
+                self.editing = None;
+                self.note.clear();
+            }
             let w = self.seg_w;
             let s = Self::seg(w);
             if widgets::hit(e.x, e.y, s[0].0, s[0].1, s[0].2, s[0].3) {
@@ -142,6 +155,7 @@ impl App for Settings {
     }
     fn draw(&mut self, c: &Canvas, _focused: bool) {
         self.seg_w = c.w;
+        self.width = c.w;
         c.fill(col::win());
         c.text_sz(PAD, 18, "Appearance", col::fg(), 18, true);
         c.text_small(PAD, 50, "THEME", col::faint());
@@ -158,11 +172,33 @@ impl App for Settings {
         for (i, (k, v)) in self.rows.iter().enumerate() {
             let y = 180 + i as i32 * 28;
             c.text(PAD, y, k, col::dim());
+            if i == 0 {
+                let hb = Self::host_box(c.w);
+                match &self.editing {
+                    Some(buf) => {
+                        c.fill_round(hb.0 - 6, hb.1 - 2, hb.2 + 6, hb.3, 6, col::raised(), 255);
+                        c.rect_outline(hb.0 - 6, hb.1 - 2, hb.2 + 6, hb.3, col::accent(), 255);
+                        c.text(hb.0, y, buf, col::fg());
+                        let cx = hb.0 + gfx::text_width(buf);
+                        c.fill_rect(cx + 1, y + 1, 2, 18, col::fg());
+                    }
+                    None => {
+                        let hov = widgets::hit(self.mx, self.my, hb.0, hb.1, hb.2, hb.3);
+                        c.text(PAD + 110, y, v, if hov { col::accent() } else { col::fg() });
+                        c.text_small(c.w - PAD - 36, y + 3, "edit", if hov { col::accent() } else { col::faint() });
+                    }
+                }
+                continue;
+            }
             let mut v = v.clone();
             while gfx::text_width(&v) > c.w - PAD * 2 - 110 && v.len() > 4 {
                 v.pop();
             }
             c.text(PAD + 110, y, &v, col::fg());
+        }
+        if self.editing.is_some() || !self.note.is_empty() {
+            let msg = if self.editing.is_some() && self.note.is_empty() { "Type a name (a-z, 0-9, -), Enter saves, Esc cancels." } else { self.note.as_str() };
+            c.text_small(PAD, c.h - 28, msg, col::dim());
         }
     }
 }

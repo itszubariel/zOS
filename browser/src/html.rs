@@ -467,13 +467,101 @@ impl B {
             pending = Some(el);
         }
         match name {
-            "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "select" | "textarea" | "button" => {
+            "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "textarea" => {
+                if name == "textarea" {
+                    let mut f = Field::new(FieldKind::TextArea);
+                    f.name = attr(attrs, "name").unwrap_or_default();
+                    f.placeholder = ascii(&attr(attrs, "placeholder").unwrap_or_default());
+                    f.rows = attr(attrs, "rows").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    f.size = attr(attrs, "cols").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    self.add_field(f);
+                }
                 if name != "head" {
                     self.skip = Some((name.to_string(), 1));
                 }
             }
+            "form" => {
+                self.flush();
+                if self.doc.forms.len() < 50 {
+                    let action = attr(attrs, "action").map(|a| a.trim().to_string()).unwrap_or_default();
+                    let action = if action.is_empty() { self.base.clone() } else { net::url::join(&self.base, &action) };
+                    let post = attr(attrs, "method").map(|m| m.trim().eq_ignore_ascii_case("post")).unwrap_or(false);
+                    self.doc.forms.push(Form { action, post });
+                    self.form = Some((self.doc.forms.len() - 1) as u16);
+                }
+            }
+            "input" => {
+                let ty = attr(attrs, "type").unwrap_or_default().trim().to_ascii_lowercase();
+                let kind = match ty.as_str() {
+                    "hidden" => Some(FieldKind::Hidden),
+                    "password" => Some(FieldKind::Password),
+                    "checkbox" => Some(FieldKind::Checkbox),
+                    "radio" => Some(FieldKind::Radio),
+                    "submit" | "image" => Some(FieldKind::Submit),
+                    "button" | "reset" | "file" => None,
+                    _ => Some(FieldKind::Text),
+                };
+                if let Some(kind) = kind {
+                    let mut f = Field::new(kind);
+                    f.name = attr(attrs, "name").unwrap_or_default();
+                    f.value = ascii(&attr(attrs, "value").unwrap_or_default());
+                    f.placeholder = ascii(&attr(attrs, "placeholder").unwrap_or_default());
+                    f.size = attr(attrs, "size").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    f.checked = flag(attrs, "checked");
+                    if kind == FieldKind::Submit {
+                        f.placeholder = if !f.value.is_empty() { f.value.clone() } else { ascii(&attr(attrs, "alt").unwrap_or_default()) };
+                        if f.placeholder.trim().is_empty() {
+                            f.placeholder = "Submit".to_string();
+                        }
+                    }
+                    if matches!(kind, FieldKind::Checkbox | FieldKind::Radio) && f.value.is_empty() {
+                        f.value = "on".to_string();
+                    }
+                    self.add_field(f);
+                }
+            }
+            "select" => {
+                self.end_option();
+                let mut f = Field::new(FieldKind::Select);
+                f.name = attr(attrs, "name").unwrap_or_default();
+                self.add_field(f);
+                self.sel = Some(self.doc.fields.len() - 1);
+            }
+            "option" => {
+                self.end_option();
+                if self.sel.is_some() {
+                    self.opt = Some((attr(attrs, "value"), flag(attrs, "selected"), String::new()));
+                }
+            }
+            "button" => {
+                let ty = attr(attrs, "type").unwrap_or_default().trim().to_ascii_lowercase();
+                if ty == "submit" || ty.is_empty() {
+                    let mut f = Field::new(FieldKind::Submit);
+                    f.name = attr(attrs, "name").unwrap_or_default();
+                    f.value = ascii(&attr(attrs, "value").unwrap_or_default());
+                    self.add_field(f);
+                    self.btn = Some(self.doc.fields.len() - 1);
+                } else {
+                    self.skip = Some(("button".to_string(), 1));
+                }
+            }
+            "link" => {
+                let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
+                let media_ok = attr(attrs, "media").map(|m| {
+                    let m = m.to_ascii_lowercase();
+                    m.trim().is_empty() || m.contains("screen") || m.contains("all")
+                }).unwrap_or(true);
+                if rel.split_whitespace().any(|r| r == "stylesheet") && !rel.contains("alternate") && media_ok && self.doc.sheets.len() < 4 {
+                    if let Some(h) = attr(attrs, "href") {
+                        let h = h.trim();
+                        if !h.is_empty() && !h.starts_with("data:") {
+                            self.doc.sheets.push(net::url::join(&self.base, h));
+                        }
+                    }
+                }
+            }
             "title" => self.in_title = true,
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "form" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = Some(name.as_bytes()[1] - b'0');
@@ -573,7 +661,23 @@ impl B {
         }
         match name {
             "title" => self.in_title = false,
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "form" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
+            "form" => {
+                self.flush();
+                self.form = None;
+            }
+            "option" => self.end_option(),
+            "select" => {
+                self.end_option();
+                self.sel = None;
+            }
+            "button" => {
+                if let Some(bi) = self.btn.take() {
+                    let f = &mut self.doc.fields[bi];
+                    let label = f.placeholder.split_whitespace().collect::<Vec<_>>().join(" ");
+                    f.placeholder = if !label.is_empty() { label } else if !f.value.is_empty() { f.value.clone() } else { "Submit".to_string() };
+                }
+            }
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = None;
@@ -609,7 +713,14 @@ fn find_ci(h: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 }
 
 pub fn parse(html: &str, base: &str) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new() };
+    parse_with(html, base, &[])
+}
+
+pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None };
+    for sheet in sheets {
+        css::parse_sheet(sheet, &mut b.rules);
+    }
     let s = html.as_bytes();
     let mut i = 0;
     while i < s.len() {
@@ -651,6 +762,15 @@ pub fn parse(html: &str, base: &str) -> Doc {
                     if matches!(name.as_str(), "script" | "style" | "textarea") && b.skip.is_some() {
                         let end_tag = format!("</{}", name);
                         let end = find_ci(s, i, end_tag.as_bytes()).unwrap_or(s.len());
+                        if name == "textarea" {
+                            if let Ok(t) = core::str::from_utf8(&s[i..end]) {
+                                let t = t.strip_prefix("\r\n").or_else(|| t.strip_prefix('\n')).unwrap_or(t);
+                                if let Some(f) = b.doc.fields.last_mut() {
+                                    f.value = ascii(&decode_entities(t));
+                                    f.value.truncate(MAX_VALUE);
+                                }
+                            }
+                        }
                         if name == "style" {
                             let media_ok = attr(attrs, "media").map(|m| { let m = m.to_ascii_lowercase(); m.is_empty() || m.contains("screen") || m.contains("all") }).unwrap_or(true);
                             if media_ok {

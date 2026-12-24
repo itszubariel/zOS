@@ -85,6 +85,12 @@ pub async fn get(start: &str, prog: &Progress) -> Result<Response, String> {
         let r = once(&u, prog).await?;
         if matches!(r.status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = r.header("location") {
+                if r.status != 307 && r.status != 308 {
+                    let mut p = prog.borrow_mut();
+                    p.method = "GET";
+                    p.body = Vec::new();
+                    p.content_type = String::new();
+                }
                 cur = url::join(&cur, loc);
                 set(prog, format!("Redirected to {}", cur));
                 continue;
@@ -206,14 +212,25 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
 }
 
 async fn exchange<S: Io>(tcp: &mut S, u: &Url, prog: &Progress) -> Result<Response, String> {
-    let req = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Mozilla/5.0 (compatible; zOS/{}; hobby kernel)\r\nAccept: text/html,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+    let (method, body, ctype) = {
+        let p = prog.borrow();
+        (p.method, p.body.clone(), p.content_type.clone())
+    };
+    let mut req = format!(
+        "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Mozilla/5.0 (compatible; zOS/{}; hobby kernel)\r\nAccept: text/html,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
+        method,
         u.path,
         u.host_header(),
         kernel::VERSION
     );
+    if method == "POST" {
+        req.push_str(&format!("Content-Type: {}\r\nContent-Length: {}\r\n", ctype, body.len()));
+    }
+    req.push_str("\r\n");
     set(prog, "Sending request".to_string());
-    tcp.write_all(req.as_bytes()).await?;
+    let mut out = req.into_bytes();
+    out.extend_from_slice(&body);
+    tcp.write_all(&out).await?;
     set(prog, "Waiting for response".to_string());
 
     let mut raw: Vec<u8> = Vec::new();

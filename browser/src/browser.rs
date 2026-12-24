@@ -1,5 +1,5 @@
 use super::errpage;
-use super::html::{self, Doc, Kind};
+use super::html::{self, Doc, FieldKind, Kind, NO_FORM};
 use super::imgdec::{self, Bitmap};
 use kernel::drivers::keyboard::{Key, KeyEvent};
 use gfx::{self, font, Canvas};
@@ -22,6 +22,12 @@ enum Img {
     Failed,
 }
 
+#[derive(Clone)]
+struct FieldVal {
+    text: String,
+    checked: bool,
+}
+
 struct Entry {
     url: String,
     doc: Rc<Doc>,
@@ -29,6 +35,34 @@ struct Entry {
     imgs: Vec<Img>,
     error: bool,
     verified: bool,
+    tls: &'static str,
+    vals: Vec<FieldVal>,
+    post: Option<Vec<u8>>,
+}
+
+fn initial_vals(doc: &Doc) -> Vec<FieldVal> {
+    doc.fields.iter().map(|f| FieldVal { text: f.value.clone(), checked: f.checked }).collect()
+}
+
+struct Styles {
+    url: String,
+    text: String,
+    note: Option<String>,
+    verified: bool,
+    tls: &'static str,
+    replace: bool,
+    post: Option<Vec<u8>>,
+    progs: Vec<Progress>,
+    texts: Vec<Option<String>>,
+    started: u64,
+}
+
+impl Drop for Styles {
+    fn drop(&mut self) {
+        for p in &self.progs {
+            http::cancel(p);
+        }
+    }
 }
 
 struct Run {
@@ -54,6 +88,13 @@ struct Line {
     bullet: Option<(i32, String)>,
     image: Option<(Vec<u32>, i32, i32, i32)>,
     bgbox: Option<(i32, i32, u32)>,
+    fields: Vec<FieldBox>,
+}
+struct FieldBox {
+    id: u16,
+    x: i32,
+    w: i32,
+    h: i32,
 }
 struct Layout {
     page_bg: Option<u32>,
@@ -81,6 +122,7 @@ fn align_line(l: &mut Line, x0: i32, xmax: i32, a: crate::css::Align, kind: Kind
 
 struct Load {
     prog: Progress,
+    post: Option<Vec<u8>>,
     url: String,
     fallback: Option<String>,
     earlier: Option<String>,
@@ -109,6 +151,9 @@ pub struct Browser {
     hover: Option<u16>,
     view_h: i32,
     now: u64,
+    focus: Option<u16>,
+    styles: Option<Styles>,
+    pending_post: Option<Vec<u8>>,
 }
 
 const HOME: &str = "<h1>zOS Browser</h1>\
@@ -154,6 +199,9 @@ impl Browser {
             hover: None,
             view_h: 400,
             now: 0,
+            focus: None,
+            styles: None,
+            pending_post: None,
         };
         b.home();
         if let Some(a) = arg {

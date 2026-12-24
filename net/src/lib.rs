@@ -443,6 +443,25 @@ impl Tcp {
         self.sock().remote_endpoint()
     }
 
+    pub fn try_read(&mut self, buf: &mut [u8]) -> Result<Option<usize>, String> {
+        let s = self.sock();
+        if s.can_recv() {
+            return s.recv_slice(buf).map(Some).map_err(|_| "recv error".into());
+        }
+        if !s.may_recv() {
+            return Ok(Some(0));
+        }
+        Ok(None)
+    }
+
+    pub async fn close(&mut self) {
+        self.sock().close();
+        let until = pit::ms() + 400;
+        while pit::ms() < until {
+            yield_now().await;
+        }
+    }
+
     fn sock(&self) -> &'static mut tcp::Socket<'static> {
         net().sockets.get_mut::<tcp::Socket>(self.h)
     }

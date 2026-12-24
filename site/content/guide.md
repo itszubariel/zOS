@@ -42,14 +42,14 @@ Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > f
 
 ## Networking
 
-zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `nslookup`, `curl <url>`.
+zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `traceroute <host>`, `nslookup`, `curl <url>`. `chat listen <port>` and `chat connect <host> <port>` talk to another machine over one TCP connection.
 HTTPS uses TLS 1.3 and checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Servers that only speak TLS 1.2 still fail the handshake, and certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
 
 `browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images, and applies a small subset of CSS from `<style>` blocks and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins and `display: none`. There is no JavaScript, no external stylesheets, no tables or flexbox layout, so most modern sites still look wrong or empty.
 
 ### Packages, updates and the website
 
-`pkg list`, `pkg search <word>`, `pkg install <name>` and `pkg remove <name>` install programs and files from the package index at `pkg.zosrs.com`. Every file is checked against the SHA-256 in the index before anything is written. `update` asks `zosrs.com` for the latest version and `motd` prints a message of the day; both only run when you type them. `pkg repo <url>` points `pkg` somewhere else, for example a local web server while testing.
+`pkg list`, `pkg search <word>`, `pkg install <name>`, `pkg upgrade` and `pkg remove <name>` install programs and files from the package index at `pkg.zosrs.com`. Every file is checked against the SHA-256 in the index before anything is written. `update` asks `zosrs.com` for the latest version and `motd` prints a message of the day; both only run when you type them. `pkg repo <url>` points `pkg` somewhere else, for example a local web server while testing.
 
 The website at [zosrs.com](https://zosrs.com) lives in `site/` (Next.js, see `CONTRIBUTING.md`). It serves the landing page, the docs, the package index and the small API the commands above talk to.
 

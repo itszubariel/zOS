@@ -27,6 +27,10 @@ pub struct Prog {
     pub got: usize,
     pub cancelled: bool,
     pub insecure: bool,
+    pub force12: bool,
+    pub method: &'static str,
+    pub body: Vec<u8>,
+    pub content_type: String,
     pub result: Option<Result<Response, String>>,
 }
 pub type Progress = Rc<RefCell<Prog>>;
@@ -48,7 +52,19 @@ pub fn fetch(url: &str) -> Progress {
 }
 
 pub fn fetch_with(url: &str, insecure: bool) -> Progress {
-    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, insecure, result: None }));
+    fetch_opts(url, insecure, false)
+}
+
+pub fn fetch_opts(url: &str, insecure: bool, force12: bool) -> Progress {
+    request(url, insecure, force12, "GET", Vec::new(), String::new())
+}
+
+pub fn post_form(url: &str, insecure: bool, body: Vec<u8>) -> Progress {
+    request(url, insecure, false, "POST", body, "application/x-www-form-urlencoded".to_string())
+}
+
+fn request(url: &str, insecure: bool, force12: bool, method: &'static str, body: Vec<u8>, content_type: String) -> Progress {
+    let p: Progress = Rc::new(RefCell::new(Prog { msg: "Starting".to_string(), got: 0, cancelled: false, insecure, force12, method, body, content_type, result: None }));
     let (p2, u) = (p.clone(), url.to_string());
     super::spawn(async move {
         let r = get(&u, &p2).await;

@@ -367,3 +367,12 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
         }
     }
 }
+
+fn newer(have: &str, index: &str) -> bool {
+    let nums = |v: &str| -> Option<Vec<u64>> { v.split('.').map(|p| p.parse::<u64>().ok()).collect() };
+    match (nums(have), nums(index)) {
+        (Some(a), Some(b)) => b > a,
+        _ => have != index,
+    }
+}
+

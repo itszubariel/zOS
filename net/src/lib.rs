@@ -317,11 +317,13 @@ pub struct JobState {
     pub out: VecDeque<(u8, String)>,
     pub done: bool,
     pub cancelled: bool,
+    pub input: VecDeque<String>,
+    pub wants_input: bool,
 }
 pub type Job = Rc<RefCell<JobState>>;
 
 pub fn new_job() -> Job {
-    Rc::new(RefCell::new(JobState { out: VecDeque::new(), done: false, cancelled: false }))
+    Rc::new(RefCell::new(JobState { out: VecDeque::new(), done: false, cancelled: false, input: VecDeque::new(), wants_input: false }))
 }
 pub fn say(j: &Job, role: u8, s: impl Into<String>) {
     j.borrow_mut().out.push_back((role, s.into()));

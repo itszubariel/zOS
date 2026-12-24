@@ -648,6 +648,166 @@ impl Browser {
         None
     }
 
+    fn field_at(&self, x: i32, y: i32) -> Option<u16> {
+        let l = self.layout.as_ref()?;
+        let py = y - TOOL_H + self.scroll;
+        for line in &l.lines {
+            if py >= line.y && py < line.y + line.h {
+                for fb in &line.fields {
+                    let fy = line.y + (line.h - fb.h) / 2;
+                    if x >= fb.x && x < fb.x + fb.w && py >= fy && py < fy + fb.h {
+                        return Some(fb.id);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn cycle_select(&mut self, fid: u16, dir: i32) {
+        let doc = self.entries[self.idx].doc.clone();
+        let opts = &doc.fields[fid as usize].options;
+        if opts.is_empty() {
+            return;
+        }
+        let v = &mut self.entries[self.idx].vals[fid as usize];
+        let cur = opts.iter().position(|o| o.0 == v.text).unwrap_or(0) as i32;
+        let next = (cur + dir).rem_euclid(opts.len() as i32) as usize;
+        v.text = opts[next].0.clone();
+    }
+
+    fn pick_radio(&mut self, fid: u16) {
+        let doc = self.entries[self.idx].doc.clone();
+        let f = &doc.fields[fid as usize];
+        let vals = &mut self.entries[self.idx].vals;
+        for (i, o) in doc.fields.iter().enumerate() {
+            if o.kind == FieldKind::Radio && o.form == f.form && o.name == f.name {
+                vals[i].checked = i == fid as usize;
+            }
+        }
+    }
+
+    fn click_field(&mut self, fid: u16) {
+        let doc = self.entries[self.idx].doc.clone();
+        let f = &doc.fields[fid as usize];
+        self.focus = Some(fid);
+        match f.kind {
+            FieldKind::Checkbox => {
+                let v = &mut self.entries[self.idx].vals[fid as usize];
+                v.checked = !v.checked;
+            }
+            FieldKind::Radio => self.pick_radio(fid),
+            FieldKind::Select => self.cycle_select(fid, 1),
+            FieldKind::Submit => self.submit(f.form, Some(fid)),
+            _ => {}
+        }
+    }
+
+    fn reveal(&mut self, fid: u16) {
+        let Some(l) = self.layout.as_ref() else { return };
+        for line in &l.lines {
+            if line.fields.iter().any(|f| f.id == fid) {
+                if line.y - self.scroll < 0 || line.y + line.h - self.scroll > self.view_h {
+                    self.scroll = line.y - self.view_h / 3;
+                }
+                break;
+            }
+        }
+        self.clamp_scroll();
+    }
+
+    fn field_key(&mut self, e: KeyEvent, fid: u16) -> bool {
+        let doc = self.entries[self.idx].doc.clone();
+        let f = &doc.fields[fid as usize];
+        let kind = f.kind;
+        match e.key {
+            Key::Esc => {
+                self.focus = None;
+                return true;
+            }
+            Key::Tab => {
+                let n = doc.fields.len() as i32;
+                let step = if e.shift { -1 } else { 1 };
+                let mut i = fid as i32;
+                for _ in 0..n {
+                    i = (i + step).rem_euclid(n);
+                    if doc.fields[i as usize].kind != FieldKind::Hidden {
+                        break;
+                    }
+                }
+                self.focus = Some(i as u16);
+                self.reveal(i as u16);
+                return true;
+            }
+            _ => {}
+        }
+        let text_like = matches!(kind, FieldKind::Text | FieldKind::Password | FieldKind::TextArea);
+        let v = &mut self.entries[self.idx].vals[fid as usize];
+        match e.key {
+            Key::Char(c) if text_like && !e.ctrl && !e.alt && (c.is_ascii_graphic() || c == ' ') => {
+                if v.text.len() < 8192 {
+                    v.text.push(c);
+                }
+            }
+            Key::Backspace if text_like => {
+                v.text.pop();
+            }
+            Key::Enter if kind == FieldKind::TextArea => v.text.push('\n'),
+            Key::Enter if matches!(kind, FieldKind::Text | FieldKind::Password) => {
+                let first = doc.fields.iter().position(|o| o.form == f.form && o.kind == FieldKind::Submit).map(|i| i as u16);
+                self.submit(f.form, first);
+            }
+            Key::Up | Key::Left if kind == FieldKind::Select => self.cycle_select(fid, -1),
+            Key::Down | Key::Right | Key::Enter | Key::Char(' ') if kind == FieldKind::Select => self.cycle_select(fid, 1),
+            Key::Char(' ') | Key::Enter if kind == FieldKind::Checkbox => v.checked = !v.checked,
+            Key::Char(' ') | Key::Enter if kind == FieldKind::Radio => self.pick_radio(fid),
+            Key::Char(' ') | Key::Enter if kind == FieldKind::Submit => self.submit(f.form, Some(fid)),
+            _ => return false,
+        }
+        self.reveal(fid);
+        true
+    }
+
+    fn submit(&mut self, form: u16, submitter: Option<u16>) {
+        if form == NO_FORM {
+            self.status = "This control is not inside a form".to_string();
+            return;
+        }
+        let doc = self.entries[self.idx].doc.clone();
+        let Some(fm) = doc.forms.get(form as usize) else { return };
+        let vals = self.entries[self.idx].vals.clone();
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for (i, f) in doc.fields.iter().enumerate() {
+            if f.form != form || f.name.is_empty() {
+                continue;
+            }
+            let v = &vals[i];
+            match f.kind {
+                FieldKind::Checkbox | FieldKind::Radio => {
+                    if v.checked {
+                        pairs.push((f.name.clone(), f.value.clone()));
+                    }
+                }
+                FieldKind::Submit => {
+                    if submitter == Some(i as u16) {
+                        pairs.push((f.name.clone(), if f.value.is_empty() { f.placeholder.clone() } else { f.value.clone() }));
+                    }
+                }
+                FieldKind::TextArea => pairs.push((f.name.clone(), v.text.replace('\n', "\r\n"))),
+                _ => pairs.push((f.name.clone(), v.text.clone())),
+            }
+        }
+        let body = pairs.iter().map(|(k, v)| format!("{}={}", encode(k), encode(v))).collect::<Vec<_>>().join("&");
+        let insecure = self.entries[self.idx].url.starts_with("https://") && !self.entries[self.idx].verified;
+        if fm.post {
+            self.start_req(fm.action.clone(), None, false, insecure, Some(body.into_bytes()));
+        } else {
+            let base = fm.action.split(['#', '?']).next().unwrap_or("");
+            let url = if body.is_empty() { base.to_string() } else { format!("{}?{}", base, body) };
+            self.start_req(url, None, false, insecure, None);
+        }
+    }
+
     fn addr_rect(w: i32) -> (i32, i32, i32, i32) {
         (122, 9, w - 134, 30)
     }
@@ -800,9 +960,14 @@ impl App for Browser {
                     }
                 } else {
                     self.editing = false;
-                    if let Some(i) = self.link_at(e.x, e.y) {
-                        let u = self.entries[self.idx].doc.links[i as usize].clone();
-                        self.go(&u);
+                    if let Some(fid) = self.field_at(e.x, e.y) {
+                        self.click_field(fid);
+                    } else {
+                        self.focus = None;
+                        if let Some(i) = self.link_at(e.x, e.y) {
+                            let u = self.entries[self.idx].doc.links[i as usize].clone();
+                            self.go(&u);
+                        }
                     }
                 }
             }

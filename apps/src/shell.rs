@@ -9,7 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "help", "zhelp", "clear", "echo", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "cp", "tree", "edit", "open",
     "whoami", "hostname", "uname", "uptime", "date", "free", "df", "cpu", "zfetch", "neofetch", "theme", "sync",
     "reboot", "shutdown", "poweroff", "panic", "crash", "calc", "cowsay", "colors", "history", "wc", "head", "exit",
-    "hexdump", "fortune", "files", "ifconfig", "ping", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest", "pkg", "update", "motd",
+    "hexdump", "fortune", "files", "ifconfig", "ping", "traceroute", "chat", "nslookup", "curl", "wget", "browse", "view", "lsusb", "lsblk", "mount", "run", "ps", "kill", "beep", "play", "volume", "cpus", "smptest", "pkg", "update", "motd",
 ];
 
 fn parse(line: &str) -> Vec<String> {
@@ -458,6 +458,8 @@ fn run(t: &mut Terminal, a: &[String]) {
         }
         "browse" | "browser" | "www" => wm::request(Action::Open(AppKind::Browser, if rest.is_empty() { None } else { Some(rest.join(" ")) })),
         "ping" => crate::netcmds::ping(t, &rest),
+        "traceroute" | "tracert" => crate::netcmds::traceroute(t, &rest),
+        "chat" => crate::netcmds::chat(t, &rest),
         "nslookup" | "dig" | "host" => crate::netcmds::nslookup(t, &rest),
         "curl" => crate::netcmds::curl(t, &rest),
         "wget" => crate::netcmds::wget(t, &rest),

@@ -8,7 +8,7 @@ const LAYERS = [
   { name: "Boot", tag: "GRUB, boot.s", text: "GRUB loads the image through Multiboot2. Assembly in boot.s builds the first page tables, enters long mode and calls into Rust." },
   { name: "Kernel", tag: "crate: kernel", text: "Physical and virtual memory, the heap, interrupts, the scheduler, system calls and the ELF loader. Ring 0, no libc, no std." },
   { name: "Drivers", tag: "PCI, USB, disks, audio", text: "xHCI USB, AHCI and NVMe storage, e1000, RTL8139 and virtio network cards, the AC'97 sound card, all inside the kernel crate." },
-  { name: "Network", tag: "crate: net", text: "ARP, IPv4, IPv6, DHCP, DNS, TCP, HTTP and TLS 1.3 with real certificate verification against 113 built-in roots." },
+  { name: "Network", tag: "crate: net", text: "ARP, IPv4, IPv6, DHCP, DNS, TCP, HTTP and TLS 1.3 and 1.2 with real certificate verification against 113 built-in roots." },
   { name: "Graphics", tag: "crate: gfx", text: "A software renderer: the framebuffer, bitmap fonts, shapes, shadows and PNG and JPEG decoders. No GPU involved." },
   { name: "Window manager", tag: "crate: wm", text: "Windows, workspaces, the panel and launcher, themes, and the event loop that never returns." },
   { name: "Apps", tag: "crates: apps, browser", text: "Thirteen apps and an experimental browser, plus a shell with a package manager that installs programs over HTTPS." },

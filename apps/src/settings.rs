@@ -61,7 +61,10 @@ fn collect() -> Vec<(String, String)> {
 
 impl Settings {
     pub fn new() -> Settings {
-        Settings { rows: collect(), mx: -1, my: -1, seg_w: 480, last: 0 }
+        Settings { rows: collect(), mx: -1, my: -1, seg_w: 480, last: 0, editing: None, replace: false, note: String::new(), width: 480 }
+    }
+    fn host_box(w: i32) -> (i32, i32, i32, i32) {
+        (PAD + 104, 176, w - PAD * 2 - 104, 28)
     }
     fn seg(c_w: i32) -> [(i32, i32, i32, i32); 2] {
         let w = (c_w - PAD * 2 - 8) / 2;

@@ -31,7 +31,7 @@ all in one freestanding kernel image.
 - **CPU:** every core found in the ACPI tables is started (`cpus`, `smptest`); extra cores run parallel jobs, the desktop and user programs stay on the boot core.
 - **Sound:** an Intel AC'97 driver and a WAV player (Player app, `play`, `beep`, `volume`) with a startup chime.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel), and USB keyboards and mice through an xHCI controller, including behind hubs and hot-plugged (`lsusb` lists them).
-- **Network:** Intel e1000, Realtek RTL8139 and virtio-net drivers, DHCP, IPv6 (SLAAC), DNS, TCP and HTTP, HTTPS (TLS 1.3, certificates checked against the Mozilla root list); `curl`, `wget`, `ping`, `traceroute`, `chat`, `nslookup`.
+- **Network:** Intel e1000, Realtek RTL8139 and virtio-net drivers, DHCP, IPv6 (SLAAC), DNS, TCP and HTTP, HTTPS (TLS 1.3, with a TLS 1.2 fallback; certificates checked against the Mozilla root list); `curl`, `wget`, `ping`, `traceroute`, `chat`, `nslookup`.
 - **Browser (experimental):** text-and-image reader with links, history and basic CSS (colours, backgrounds, sizes, alignment); no JavaScript yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 
@@ -78,9 +78,9 @@ Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > f
 ## Networking
 
 zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `traceroute <host>`, `nslookup`, `curl <url>`. `chat listen <port>` and `chat connect <host> <port>` talk to another machine over one TCP connection.
-HTTPS uses TLS 1.3 and checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Servers that only speak TLS 1.2 still fail the handshake, and certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
+HTTPS uses TLS 1.3, and TLS 1.2 (ECDHE with AES-128-GCM) for servers that do not speak 1.3 (`curl --tlsv1.2` forces it). It checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
 
-`browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images, and applies a small subset of CSS from `<style>` blocks and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins and `display: none`. There is no JavaScript, no external stylesheets, no tables or flexbox layout, so most modern sites still look wrong or empty.
+`browse [url]` (or the launcher) opens the experimental browser: it renders text, links and PNG/JPEG images, and applies a small subset of CSS from `<style>` blocks, linked stylesheets (up to four per page) and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins and `display: none`. Forms work: text fields, text areas, drop-downs, checkboxes, radio buttons and submit buttons send GET and POST requests (Tab moves between fields, Enter submits). There is no JavaScript and no tables or flexbox layout, so most modern sites still look wrong or empty.
 
 ### Packages, updates and the website
 
@@ -95,7 +95,7 @@ boot/boot.s   Multiboot2 -> long mode (4 GiB identity map) -> kernel_main
 src/          the `zos` crate: kernel_main, boot splash, panic screen; ties everything together
 kernel/       arch (GDT/IDT/PIC/CPUID), drivers (PIT, keyboard, mouse, RTC, ATA, PCI), mem (heap, Multiboot2), fs, proc (user mode)
 user/         ulib (the user-mode library) and the example programs, built separately by build.sh
-net/          e1000, RTL8139 and virtio-net drivers, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3 with certificate verification
+net/          e1000, RTL8139 and virtio-net drivers, smoltcp glue (DHCP/DNS/TCP), HTTP client, TLS 1.3 and 1.2 with certificate verification
 gfx/          canvas, shapes, fonts (Liberation, SIL OFL), icons
 wm/           window manager and desktop shell, the `App` trait, widgets, launcher
 apps/         terminal, files, notes, monitor, snake, paint, about, and the shell
@@ -112,7 +112,7 @@ Done so far is in [CHANGELOG.md](CHANGELOG.md). What is planned, roughly in orde
 
 - **User space:** run the existing apps (Terminal, Notes, Snake) as programs instead of inside the kernel, `fork`/`exec`, pipes, and a per-core scheduler so user programs can use the other CPU cores.
 - **Hardware:** Intel HD Audio, USB mass storage and tablets, exFAT/NTFS/FAT16, interrupt-driven USB and disk drivers, and testing on real machines.
-- **Network and web:** TLS 1.2, external stylesheets, tables and flexbox in the browser, forms, images in more formats, and eventually a JavaScript engine.
+- **Network and web:** tables and flexbox in the browser, images in more formats, and eventually a JavaScript engine.
 - **Project:** publish prebuilt ISOs, sign the packages, more packages, and a paste service for Notes.
 
 ## Contributing

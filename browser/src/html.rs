@@ -23,6 +23,7 @@ pub enum Kind {
     Item,
     Quote,
     Image(u16),
+    Field(u16),
 }
 
 #[derive(Clone)]
@@ -36,13 +37,56 @@ pub struct Block {
     pub mt: Option<i16>,
     pub mb: Option<i16>,
     pub ml: i16,
+    pub label: bool,
 }
 
 impl Block {
     pub fn plain(kind: Kind, spans: Vec<Span>, indent: u8, bullet: String) -> Block {
-        Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0 }
+        Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0, label: false }
     }
 }
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum FieldKind {
+    Text,
+    Password,
+    TextArea,
+    Checkbox,
+    Radio,
+    Submit,
+    Select,
+    Hidden,
+}
+
+#[derive(Clone)]
+pub struct Field {
+    pub form: u16,
+    pub kind: FieldKind,
+    pub name: String,
+    pub value: String,
+    pub placeholder: String,
+    pub checked: bool,
+    pub options: Vec<(String, String)>,
+    pub size: u16,
+    pub rows: u16,
+    pub inline: bool,
+}
+
+impl Field {
+    fn new(kind: FieldKind) -> Field {
+        Field { form: NO_FORM, kind, name: String::new(), value: String::new(), placeholder: String::new(), checked: false, options: Vec::new(), size: 0, rows: 0, inline: false }
+    }
+}
+
+#[derive(Clone)]
+pub struct Form {
+    pub action: String,
+    pub post: bool,
+}
+
+pub const NO_FORM: u16 = u16::MAX;
+const MAX_FIELDS: usize = 200;
+const MAX_VALUE: usize = 8192;
 
 #[derive(Default)]
 pub struct Doc {
@@ -52,6 +96,9 @@ pub struct Doc {
     pub blocks: Vec<Block>,
     pub links: Vec<String>,
     pub images: Vec<ImgRef>,
+    pub forms: Vec<Form>,
+    pub fields: Vec<Field>,
+    pub sheets: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -177,6 +224,15 @@ struct B {
     base: String,
     rules: Vec<Rule>,
     stack: Vec<El>,
+    form: Option<u16>,
+    since_field: bool,
+    sel: Option<usize>,
+    opt: Option<(Option<String>, bool, String)>,
+    btn: Option<usize>,
+}
+
+fn flag(attrs: &str, name: &str) -> bool {
+    attrs.split_whitespace().any(|t| t.split('=').next().map(|n| n.eq_ignore_ascii_case(name)).unwrap_or(false))
 }
 
 fn attr(attrs: &str, name: &str) -> Option<String> {

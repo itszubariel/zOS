@@ -418,6 +418,31 @@ impl Tcp {
         }
     }
 
+    pub async fn listen(port: u16, job: &Job) -> Result<Tcp, String> {
+        let n = net();
+        let rx = tcp::SocketBuffer::new(vec![0u8; 16 * 1024]);
+        let tx = tcp::SocketBuffer::new(vec![0u8; 16 * 1024]);
+        let h = n.sockets.add(tcp::Socket::new(rx, tx));
+        if let Err(e) = n.sockets.get_mut::<tcp::Socket>(h).listen(port) {
+            n.sockets.remove(h);
+            return Err(format!("listen: {:?}", e));
+        }
+        let t = Tcp { h };
+        loop {
+            if t.sock().state() == tcp::State::Established {
+                return Ok(t);
+            }
+            if job.borrow().cancelled {
+                return Err("cancelled".into());
+            }
+            yield_now().await;
+        }
+    }
+
+    pub fn peer(&self) -> Option<IpEndpoint> {
+        self.sock().remote_endpoint()
+    }
+
     fn sock(&self) -> &'static mut tcp::Socket<'static> {
         net().sockets.get_mut::<tcp::Socket>(self.h)
     }

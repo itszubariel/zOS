@@ -813,6 +813,89 @@ impl Browser {
     }
 }
 
+struct Theme {
+    bg: u32,
+    border: u32,
+    text: u32,
+    faint: u32,
+}
+
+fn draw_field(page: &Canvas, x: i32, y: i32, fb: &FieldBox, f: &html::Field, v: &FieldVal, focused: bool, hover: bool, th: &Theme, caret: bool) {
+    let (w, h) = (fb.w, fb.h);
+    let ring = if focused { col::accent() } else { th.border };
+    match f.kind {
+        FieldKind::Text | FieldKind::Password | FieldKind::Select => {
+            page.fill_round(x, y, w, h, 6, th.bg, 255);
+            page.ring_round(x, y, w, h, 6, ring, if focused { 255 } else { 210 });
+            let (mut t, shade) = if f.kind == FieldKind::Select {
+                (f.options.iter().find(|o| o.0 == v.text).map(|o| o.1.clone()).unwrap_or_default(), th.text)
+            } else if v.text.is_empty() && !focused {
+                (f.placeholder.clone(), th.faint)
+            } else if f.kind == FieldKind::Password {
+                ("*".repeat(v.text.len()), th.text)
+            } else {
+                (v.text.clone(), th.text)
+            };
+            let avail = w - if f.kind == FieldKind::Select { 40 } else { 22 };
+            while gfx::text_width_sz(&t, 14, false) > avail && t.len() > 1 {
+                if f.kind == FieldKind::Select {
+                    t.pop();
+                } else {
+                    t.remove(0);
+                }
+            }
+            let cl = page.clipped(x + 4, y, w - 8, h);
+            cl.text_sz(x + 10, y + (h - 20) / 2, &t, shade, 14, false);
+            if f.kind == FieldKind::Select {
+                page.triangle((x + w - 24, y + h / 2 - 3), (x + w - 12, y + h / 2 - 3), (x + w - 18, y + h / 2 + 4), th.text);
+            } else if focused && caret {
+                let tw = if v.text.is_empty() && !focused { 0 } else { gfx::text_width_sz(&t, 14, false) };
+                page.fill_rect(x + 10 + tw, y + 7, 2, h - 14, th.text);
+            }
+        }
+        FieldKind::TextArea => {
+            page.fill_round(x, y, w, h, 6, th.bg, 255);
+            page.ring_round(x, y, w, h, 6, ring, if focused { 255 } else { 210 });
+            let rows = ((h - 14) / 20).max(1) as usize;
+            let (src, shade) = if v.text.is_empty() && !focused { (f.placeholder.clone(), th.faint) } else { (v.text.clone(), th.text) };
+            let all: Vec<&str> = src.split('\n').collect();
+            let first = all.len().saturating_sub(rows);
+            let cl = page.clipped(x + 4, y + 2, w - 8, h - 4);
+            let mut last_w = 0;
+            for (i, line) in all[first..].iter().enumerate() {
+                let mut t = line.to_string();
+                while gfx::text_width_sz(&t, 14, false) > w - 24 && t.len() > 1 {
+                    t.remove(0);
+                }
+                last_w = gfx::text_width_sz(&t, 14, false);
+                cl.text_sz(x + 10, y + 7 + i as i32 * 20, &t, shade, 14, false);
+            }
+            if focused && caret {
+                let row = (all.len() - first).saturating_sub(1) as i32;
+                let cx = if v.text.is_empty() { 0 } else { last_w };
+                page.fill_rect(x + 10 + cx, y + 8 + row * 20, 2, 16, th.text);
+            }
+        }
+        FieldKind::Checkbox => {
+            page.fill_round(x, y, w, h, 4, th.bg, 255);
+            page.ring_round(x, y, w, h, 4, ring, 230);
+            if v.checked {
+                page.thick_line(x + 4, y + 10, x + 8, y + 14, 2, col::accent());
+                page.thick_line(x + 8, y + 14, x + 15, y + 5, 2, col::accent());
+            }
+        }
+        FieldKind::Radio => {
+            page.fill_round(x, y, w, h, 10, th.bg, 255);
+            page.ring_round(x, y, w, h, 10, ring, 230);
+            if v.checked {
+                page.fill_round(x + 5, y + 5, 10, 10, 5, col::accent(), 255);
+            }
+        }
+        FieldKind::Submit => wm::widgets::button(page, x, y, w, h, &f.placeholder, hover, true),
+        FieldKind::Hidden => {}
+    }
+}
+
 impl App for Browser {
     fn title(&self) -> String {
         let t = self.entries.get(self.idx).map(|e| e.doc.title.clone()).unwrap_or_default();
@@ -1097,6 +1180,21 @@ impl App for Browser {
                 _ => col::fg(),
             };
             let base_dim = gfx::blend(backdrop, base_fg, 150);
+            let theme = if l.page_bg.is_some() {
+                if light {
+                    Theme { bg: 0xffffff, border: 0x8a8d93, text: 0x202124, faint: 0x80868b }
+                } else {
+                    Theme { bg: 0x2b2d31, border: 0x6b6e76, text: 0xe8eaed, faint: 0x9aa0a6 }
+                }
+            } else {
+                Theme { bg: col::raised(), border: gfx::blend(col::win(), col::fg(), 90), text: col::fg(), faint: col::faint() }
+            };
+            let caret_on = focused && (self.now / 530) % 2 == 0;
+            let hover_field = if self.my >= TOOL_H { self.field_at(self.mx, self.my) } else { None };
+            let (doc_fields, vals) = match self.entries.get(self.idx) {
+                Some(e) => (e.doc.fields.as_slice(), e.vals.as_slice()),
+                None => (&[][..], &[][..]),
+            };
             for line in &l.lines {
                 let y = line.y - self.scroll;
                 if y + line.h < 0 || y > self.view_h {
@@ -1120,6 +1218,13 @@ impl App for Browser {
                 }
                 if let Some((px, w, h, x)) = &line.image {
                     page.blit(*x, sy, px, *w, *h);
+                }
+                for fb in &line.fields {
+                    let f = &doc_fields[fb.id as usize];
+                    let v = &vals[fb.id as usize];
+                    let fy = sy + (line.h - fb.h) / 2;
+                    let hov = hover_field == Some(fb.id);
+                    draw_field(&page, fb.x, fy, fb, f, v, self.focus == Some(fb.id), hov, &theme, caret_on);
                 }
                 for (ri, r) in line.runs.iter().enumerate() {
                     if r.text.is_empty() {

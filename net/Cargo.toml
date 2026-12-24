@@ -15,5 +15,7 @@ sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 x509-cert = { version = "0.2", default-features = false }
 const-oid = { version = "0.9", default-features = false, features = ["db"] }
 rsa = { version = "0.9", default-features = false, features = ["sha2"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "sha256"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "sha256", "ecdh"] }
 p384 = { version = "0.13", default-features = false, features = ["ecdsa", "sha384"] }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+hmac = { version = "0.12", default-features = false }

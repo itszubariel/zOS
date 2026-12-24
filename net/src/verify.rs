@@ -103,6 +103,34 @@ impl<CS: TlsCipherSuite> TlsVerifier<CS> for Verifier {
     }
 }
 
+pub fn verify_chain(ders: &[&[u8]], host: &str, now: Option<u64>) -> Result<SubjectPublicKeyInfoOwned, String> {
+    let mut chain: Vec<Certificate> = Vec::new();
+    for der in ders {
+        chain.push(Certificate::from_der(der).map_err(|_| "a certificate in the chain is malformed".to_string())?);
+    }
+    if chain.is_empty() {
+        return Err("the server sent no certificate".to_string());
+    }
+    check_leaf(&chain[0], host, now)?;
+    let anchors = roots();
+    build_path(&chain, 0, &anchors, now, 0, &mut alloc::vec![0])?;
+    Ok(chain[0].tbs_certificate.subject_public_key_info.clone())
+}
+
+pub fn verify_scheme(key: &SubjectPublicKeyInfoOwned, scheme: u16, msg: &[u8], sig: &[u8]) -> Option<bool> {
+    Some(match scheme {
+        0x0401 => pkcs1(key, Hash::Sha256, msg, sig),
+        0x0501 => pkcs1(key, Hash::Sha384, msg, sig),
+        0x0601 => pkcs1(key, Hash::Sha512, msg, sig),
+        0x0403 => ecdsa(key, Hash::Sha256, msg, sig),
+        0x0503 => ecdsa(key, Hash::Sha384, msg, sig),
+        0x0804 => pss(key, Hash::Sha256, msg, sig),
+        0x0805 => pss(key, Hash::Sha384, msg, sig),
+        0x0806 => pss(key, Hash::Sha512, msg, sig),
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy)]
 enum Hash {
     Sha256,

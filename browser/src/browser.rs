@@ -340,6 +340,7 @@ impl Browser {
     fn finish(&mut self, url: String, res: Result<http::Response, String>, replace: bool, earlier: Option<String>) {
         let mut error = false;
         let mut verified = false;
+        let mut tls = "";
         let doc = match res {
             Err(e) => {
                 if e == http::CANCELLED {
@@ -350,6 +351,7 @@ impl Browser {
             }
             Ok(r) => {
                 verified = r.verified;
+                tls = r.tls;
                 let ct = r.header("content-type").unwrap_or("").to_lowercase();
                 let status_note = if r.status >= 400 { Some(format!("The server answered {} {}", r.status, r.reason)) } else { None };
                 let is_html = ct.contains("html") || (ct.is_empty() && r.body.starts_with(b"<"));
@@ -361,6 +363,7 @@ impl Browser {
                     d.blocks.push(html::Block::plain(Kind::Image(0), alloc::vec![html::Span { text: String::new(), bold: false, mono: false, link: None, color: None, size: None }], 0, String::new()));
                     self.place(r.url.clone(), Rc::new(d), false, replace);
                     self.entries[self.idx].verified = verified;
+                    self.entries[self.idx].tls = tls;
                     self.entries[self.idx].imgs[0] = Img::Ready(bm);
                     self.status.clear();
                     return;
@@ -392,6 +395,7 @@ impl Browser {
         };
         self.place(url, Rc::new(doc), error, replace);
         self.entries[self.idx].verified = verified;
+        self.entries[self.idx].tls = tls;
         self.status.clear();
     }
 
@@ -974,9 +978,14 @@ impl App for Browser {
         }
         c.text_sz(12, sy + 5, &st, col::dim(), 12, false);
         if let Some(v) = secure {
-            let n = if v { "secure - certificate verified" } else { "encrypted - certificate NOT verified" };
-            let nw = gfx::text_width_sz(n, 12, false);
-            c.text_sz(c.w - nw - 14, sy + 5, n, if v { col::dim() } else { col::danger() }, 12, false);
+            let tls = self.entries.get(self.idx).map(|e| e.tls).unwrap_or("");
+            let n = if v {
+                if tls.is_empty() { String::from("secure - certificate verified") } else { format!("secure - certificate verified ({})", tls) }
+            } else {
+                String::from("encrypted - certificate NOT verified")
+            };
+            let nw = gfx::text_width_sz(&n, 12, false);
+            c.text_sz(c.w - nw - 14, sy + 5, &n, if v { col::dim() } else { col::danger() }, 12, false);
         }
     }
 }

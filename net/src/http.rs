@@ -13,6 +13,7 @@ pub struct Response {
     pub body: Vec<u8>,
     pub url: String,
     pub verified: bool,
+    pub tls: &'static str,
 }
 
 impl Response {
@@ -239,7 +240,7 @@ fn parse_response(raw: &[u8], he: usize, url: &str) -> Result<Response, String> 
             body.truncate(n);
         }
     }
-    Ok(Response { status, reason, headers, body, url: url.to_string(), verified: false })
+    Ok(Response { status, reason, headers, body, url: url.to_string(), verified: false, tls: "" })
 }
 
 fn dechunk(mut b: &[u8]) -> Vec<u8> {

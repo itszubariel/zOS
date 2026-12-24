@@ -248,11 +248,19 @@ impl Browser {
     }
 
     fn start(&mut self, url: String, fallback: Option<String>, replace: bool, insecure: bool) {
+        self.start_req(url, fallback, replace, insecure, None);
+    }
+
+    fn start_req(&mut self, url: String, fallback: Option<String>, replace: bool, insecure: bool, post: Option<Vec<u8>>) {
         self.input = url.clone();
         self.cursor = self.input.len();
         self.editing = false;
         self.status = "Loading".to_string();
-        self.loading = Some(Load { prog: http::fetch_with(&url, insecure), url, fallback, earlier: None, replace });
+        let prog = match &post {
+            Some(body) => http::post_form(&url, insecure, body.clone()),
+            None => http::fetch_with(&url, insecure),
+        };
+        self.loading = Some(Load { prog, post, url, fallback, earlier: None, replace });
     }
 
     fn cancel(&mut self) {
@@ -614,6 +622,7 @@ impl App for Browser {
                 let (replace, earlier) = (l.replace, l.earlier.take());
                 self.input = url.clone();
                 self.cursor = self.input.len();
+                self.pending_post = if res.is_ok() { l.post.take() } else { None };
                 self.finish(url, res, replace, earlier);
             }
         }

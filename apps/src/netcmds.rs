@@ -263,7 +263,8 @@ pub fn curl(t: &mut Terminal, args: &[String]) {
             Ok(r) => {
                 let ct = r.header("content-type").unwrap_or("?").to_string();
                 let color = if r.status < 400 { R_GOOD } else { R_BAD };
-                say(&j, color, format!("HTTP {} {}   {} bytes   {}", r.status, r.reason, r.body.len(), ct));
+                let tls = if r.tls.is_empty() { String::new() } else { format!("   {}", r.tls) };
+                say(&j, color, format!("HTTP {} {}   {} bytes   {}{}", r.status, r.reason, r.body.len(), ct, tls));
                 if insecure && r.url.starts_with("https://") {
                     say(&j, R_BAD, "certificate was NOT verified (-k)");
                 }

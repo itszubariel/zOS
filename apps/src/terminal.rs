@@ -430,9 +430,16 @@ impl App for Terminal {
             crate::shell::exec(self, &cmd);
         }
 
-        let mut live = if self.job.is_some() || self.proc.is_some() { Vec::new() } else { self.prompt() };
+        let typing = self.job.as_ref().map(|j| j.borrow().wants_input).unwrap_or(false);
+        let mut live = if typing {
+            alloc::vec![Cell { ch: b'>', role: R_ACC }, Cell { ch: b' ', role: R_DIM }]
+        } else if self.job.is_some() || self.proc.is_some() {
+            Vec::new()
+        } else {
+            self.prompt()
+        };
         let prompt_len = live.len();
-        if self.job.is_none() {
+        if self.job.is_none() || typing {
             live.extend(self.input.bytes().map(|b| Cell { ch: b, role: R_FG }));
         }
         let live_idx = self.lines.len() - 1;

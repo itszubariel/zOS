@@ -54,3 +54,63 @@ fn ext(v: &mut Vec<u8>, ty: u16, body: &[u8]) {
     v.extend_from_slice(body);
 }
 
+fn client_hello(random: &[u8; 32], host: &str) -> Vec<u8> {
+    let mut exts = Vec::new();
+    if !host.is_empty() && host.parse::<core::net::IpAddr>().is_err() {
+        let mut sni = Vec::new();
+        put16(&mut sni, host.len() + 3);
+        sni.push(0);
+        put16(&mut sni, host.len());
+        sni.extend_from_slice(host.as_bytes());
+        ext(&mut exts, 0, &sni);
+    }
+    ext(&mut exts, 0xff01, &[0]);
+    ext(&mut exts, 10, &[0, 2, 0, 0x17]);
+    ext(&mut exts, 11, &[1, 0]);
+    let mut sa = Vec::new();
+    put16(&mut sa, SIG_ALGS.len() * 2);
+    for a in SIG_ALGS {
+        sa.extend_from_slice(&a.to_be_bytes());
+    }
+    ext(&mut exts, 13, &sa);
+    ext(&mut exts, 0x17, &[]);
+    let mut body = alloc::vec![3u8, 3];
+    body.extend_from_slice(random);
+    body.push(0);
+    put16(&mut body, SUITES.len() * 2);
+    for s in SUITES {
+        body.extend_from_slice(&s.to_be_bytes());
+    }
+    body.extend_from_slice(&[1, 0]);
+    put16(&mut body, exts.len());
+    body.extend_from_slice(&exts);
+    let mut msg = alloc::vec![1u8];
+    put24(&mut msg, body.len());
+    msg.extend_from_slice(&body);
+    msg
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        if self.0.len() < n {
+            return Err("the server sent a truncated handshake message".to_string());
+        }
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        Ok(a)
+    }
+    fn u8(&mut self) -> Result<usize, String> {
+        Ok(self.take(1)?[0] as usize)
+    }
+    fn u16(&mut self) -> Result<usize, String> {
+        let b = self.take(2)?;
+        Ok(u16::from_be_bytes([b[0], b[1]]) as usize)
+    }
+    fn u24(&mut self) -> Result<usize, String> {
+        let b = self.take(3)?;
+        Ok(((b[0] as usize) << 16) | ((b[1] as usize) << 8) | b[2] as usize)
+    }
+}
+

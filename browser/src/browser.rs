@@ -370,14 +370,15 @@ impl Browser {
                 }
                 if is_html {
                     let text = String::from_utf8_lossy(&r.body).to_string();
-                    let mut d = html::parse(&text, &r.url);
-                    if d.blocks.is_empty() {
-                        d = Doc::simple("Empty page", &[(Kind::Para, "This page has no readable text.")]);
+                    let d = html::parse(&text, &r.url);
+                    if !d.sheets.is_empty() {
+                        let progs: Vec<Progress> = d.sheets.iter().map(|u| http::fetch(u)).collect();
+                        let texts = alloc::vec![None; progs.len()];
+                        self.styles = Some(Styles { url: url.clone(), text, note: status_note, verified, tls, replace, post: self.pending_post.take(), progs, texts, started: self.now });
+                        self.status = "Loading styles".to_string();
+                        return;
                     }
-                    if let Some(n) = status_note {
-                        d.blocks.insert(0, html::Block::plain(Kind::Para, alloc::vec![html::Span { text: n, bold: true, mono: false, link: None, color: None, size: None }], 0, String::new()));
-                    }
-                    d
+                    Self::html_doc(d, status_note)
                 } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") {
                     let text = html::ascii(&String::from_utf8_lossy(&r.body));
                     Doc::simple(&r.url, &[(Kind::Pre, &text)])
@@ -399,13 +400,79 @@ impl Browser {
         self.status.clear();
     }
 
+    fn html_doc(mut d: Doc, note: Option<String>) -> Doc {
+        if d.blocks.is_empty() {
+            d = Doc::simple("Empty page", &[(Kind::Para, "This page has no readable text.")]);
+        }
+        if let Some(n) = note {
+            d.blocks.insert(0, html::Block::plain(Kind::Para, alloc::vec![html::Span { text: n, bold: true, mono: false, link: None, color: None, size: None }], 0, String::new()));
+        }
+        d
+    }
+
     fn do_layout(doc: &Doc, width: i32, imgs: &[Img]) -> Layout {
         let cw = (width - 40).clamp(120, 840);
         let left = (width - cw) / 2;
         let xmax_all = left + cw;
         let mut lines: Vec<Line> = Vec::new();
         let mut y = 18;
+        let mut field_row: Option<usize> = None;
         for (bi, b) in doc.blocks.iter().enumerate() {
+            if !matches!(b.kind, Kind::Field(_)) && !b.label {
+                field_row = None;
+            }
+            if b.label {
+                if let Some(li) = field_row {
+                    let text: String = b.spans.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("");
+                    let text = text.trim().to_string();
+                    let first = b.spans.first();
+                    let bold = first.map(|s| s.bold).unwrap_or(false);
+                    let tw = gfx::text_width_sz(&text, 16, bold);
+                    let ln = &mut lines[li];
+                    let right = ln.fields.iter().map(|f| f.x + f.w).chain(ln.runs.iter().map(|r| r.x + r.w)).max().unwrap_or(left);
+                    if !text.is_empty() && right + 8 + tw <= xmax_all {
+                        ln.runs.push(Run { x: right + 8, w: tw, text, bold, mono: false, size: 16, link: first.and_then(|s| s.link), dim: false, color: first.and_then(|s| s.color), bg: b.bg });
+                        let nh = ln.h.max(22);
+                        y += nh - ln.h;
+                        ln.h = nh;
+                        continue;
+                    }
+                }
+            }
+            if let Kind::Field(id) = b.kind {
+                let f = &doc.fields[id as usize];
+                let x0 = left + b.indent as i32 * 22;
+                let room = (xmax_all - x0).max(160);
+                let (w, h) = match f.kind {
+                    FieldKind::Text | FieldKind::Password => (((if f.size > 0 { f.size as i32 } else { 22 }) * 9 + 24).clamp(120, room), 30),
+                    FieldKind::TextArea => ((if f.size > 0 { f.size as i32 * 9 + 24 } else { 480 }).clamp(160, room), (if f.rows > 0 { f.rows as i32 } else { 4 }).clamp(2, 12) * 20 + 14),
+                    FieldKind::Select => {
+                        let mw = f.options.iter().map(|o| gfx::text_width_sz(&o.1, 14, false)).max().unwrap_or(60);
+                        ((mw + 48).clamp(120, room), 30)
+                    }
+                    FieldKind::Checkbox | FieldKind::Radio => (20, 20),
+                    FieldKind::Submit => ((gfx::text_width_sz(&f.placeholder, 14, true) + 32).clamp(70, room), 30),
+                    FieldKind::Hidden => continue,
+                };
+                if f.inline {
+                    if let Some(li) = field_row {
+                        let ln = &mut lines[li];
+                        let lastx = ln.fields.iter().map(|fb| fb.x + fb.w).chain(ln.runs.iter().map(|r| r.x + r.w)).max().unwrap_or(x0);
+                        if lastx + 10 + w <= xmax_all {
+                            ln.fields.push(FieldBox { id, x: lastx + 10, w, h });
+                            if h > ln.h {
+                                y += h - ln.h;
+                                ln.h = h;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                lines.push(Line { y, h, fields: alloc::vec![FieldBox { id, x: x0, w, h }], ..Default::default() });
+                field_row = Some(lines.len() - 1);
+                y += h + 10;
+                continue;
+            }
             if let Kind::Image(id) = b.kind {
                 let alt = b.spans.first().map(|s| s.text.clone()).unwrap_or_default();
                 let link = b.spans.first().and_then(|s| s.link);

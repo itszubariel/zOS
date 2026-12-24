@@ -255,6 +255,7 @@ impl Browser {
         self.input = url.clone();
         self.cursor = self.input.len();
         self.editing = false;
+        self.styles = None;
         self.status = "Loading".to_string();
         let prog = match &post {
             Some(body) => http::post_form(&url, insecure, body.clone()),
@@ -264,7 +265,8 @@ impl Browser {
     }
 
     fn cancel(&mut self) {
-        if self.loading.take().is_none() {
+        let styling = self.styles.take().is_some();
+        if self.loading.take().is_none() && !styling {
             return;
         }
         self.input = match self.entries.get(self.idx) {
@@ -626,7 +628,34 @@ impl App for Browser {
                 self.finish(url, res, replace, earlier);
             }
         }
-        let page_busy = self.loading.is_some();
+        if let Some(st) = self.styles.as_mut() {
+            for i in 0..st.progs.len() {
+                if st.texts[i].is_none() {
+                    let r = st.progs[i].borrow_mut().result.take();
+                    if let Some(res) = r {
+                        st.texts[i] = Some(match res {
+                            Ok(r) if r.status < 400 => String::from_utf8_lossy(&r.body).to_string(),
+                            _ => String::new(),
+                        });
+                    }
+                }
+            }
+            let got = st.texts.iter().filter(|t| t.is_some()).count();
+            self.status = format!("Loading styles ({}/{})", got, st.texts.len());
+            changed = true;
+            if got == st.texts.len() || self.now.saturating_sub(st.started) > 10_000 {
+                let sheets: Vec<String> = st.texts.iter().map(|t| t.clone().unwrap_or_default()).collect();
+                let (url, text, note, replace, verified, tls) = (st.url.clone(), st.text.clone(), st.note.clone(), st.replace, st.verified, st.tls);
+                self.pending_post = st.post.clone();
+                self.styles = None;
+                let d = Self::html_doc(html::parse_with(&text, &url, &sheets), note);
+                self.place(url, Rc::new(d), false, replace);
+                self.entries[self.idx].verified = verified;
+                self.entries[self.idx].tls = tls;
+                self.status.clear();
+            }
+        }
+        let page_busy = self.loading.is_some() || self.styles.is_some();
         let mut relayout = false;
         if let Some(e) = self.entries.get_mut(self.idx) {
             let doc = e.doc.clone();

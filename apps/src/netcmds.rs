@@ -85,6 +85,28 @@ pub fn ping(t: &mut Terminal, args: &[String]) {
     });
 }
 
+pub fn traceroute(t: &mut Terminal, args: &[String]) {
+    let Some(host) = args.iter().find(|a| !a.starts_with('-')).cloned() else {
+        return t.print_c("usage: traceroute <host>\n", R_BAD);
+    };
+    let j = start(t);
+    spawn(async move {
+        match net::resolve(&host).await {
+            Ok(net::IpAddress::Ipv4(ip)) => {
+                say(&j, R_DIM, format!("traceroute to {} ({}), 16 hops max", host, ip));
+                if net::traceroute(ip, 16, &j).await {
+                    say(&j, R_GOOD, "reached the destination");
+                } else if !j.borrow().cancelled {
+                    say(&j, R_BAD, "did not reach the destination");
+                }
+            }
+            Ok(_) => say(&j, R_BAD, "traceroute: only IPv4 addresses are supported"),
+            Err(e) => say(&j, R_BAD, e),
+        }
+        finish(&j);
+    });
+}
+
 pub fn wget(t: &mut Terminal, args: &[String]) {
     let mut insecure = false;
     let mut url: Option<String> = None;

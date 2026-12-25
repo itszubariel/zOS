@@ -111,7 +111,13 @@ export function ShutdownFooter() {
 
         <div className="mt-10 flex flex-col gap-2 border-t border-[#262a36] pt-6 font-mono text-[12px] text-[#6b7080] sm:flex-row sm:justify-between">
           <p>zOS v{site.version} - an independent hobby project, not related to IBM or its z/OS.</p>
-          <p>Open source. Built in Rust. One person, one repository.</p>
+          <p>
+            © 2026 zOS, grown at{" "}
+            <a href="https://zerogrove.com" target="_blank" rel="noreferrer" className="underline decoration-[#262a36] underline-offset-4 transition-colors hover:text-[#8f9bff]">
+              Zerogrove
+            </a>
+            . Open source, built in Rust.
+          </p>
         </div>
       </div>
     </footer>

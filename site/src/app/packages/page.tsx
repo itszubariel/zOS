@@ -22,7 +22,7 @@ export default function Packages() {
     <PageHero
       eyebrow="pkg.zosrs.com"
       title="Packages"
-      lead="Install these from inside zOS with the pkg command. Every file is checked against the SHA-256 below before it is written."
+      lead="Install these from inside zOS with the pkg command. The index is signed and every file is checked against the SHA-256 below before it is written."
     >
       <div className="max-w-xl overflow-hidden rounded-md border border-line bg-surface/80">
         <p className="border-b border-line px-4 py-2.5 font-mono text-[12px] text-muted">zOS terminal</p>
@@ -46,6 +46,9 @@ export default function Packages() {
                 <Badge>{p.kind}</Badge>
               </div>
               <p className="mt-3 text-[15px] leading-relaxed text-muted">{p.desc}</p>
+              {p.depends && p.depends.length > 0 && (
+                <p className="mt-2 font-mono text-[12px] text-muted">needs {p.depends.join(", ")}</p>
+              )}
               <ul className="mt-4 space-y-2 border-t border-line pt-4">
                 {p.files.map((f) => (
                   <li key={f.path} className="font-mono text-[12px] leading-relaxed text-muted">
@@ -65,8 +68,10 @@ export default function Packages() {
       )}
 
       <p className="mt-10 max-w-2xl text-sm text-muted">
-        The index is plain JSON at <a className="text-accent underline underline-offset-4" href="/pkg/index.json">/index.json</a>. Packages
-        are not signed yet, only hashed, so install things from this index only.
+        The index is plain JSON at <a className="text-accent underline underline-offset-4" href="/pkg/index.json">/index.json</a>, with an
+        Ed25519 signature in <a className="text-accent underline underline-offset-4" href="/pkg/index.json.sig">/index.json.sig</a>. zOS checks
+        the signature against the key built into the system, and the index carries the SHA-256 of every file, so a changed index or a
+        changed file is refused.
       </p>
     </Container>
     </>

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export type PkgFile = { path: string; dest: string; size: number; sha256: string };
-export type Pkg = { name: string; version: string; kind: string; desc: string; files: PkgFile[] };
+export type Pkg = { name: string; version: string; kind: string; desc: string; files: PkgFile[]; depends?: string[] };
 export type PkgIndex = { format: number; updated: string; packages: Pkg[] };
 
 export function packageIndex(): PkgIndex {

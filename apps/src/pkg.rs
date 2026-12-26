@@ -29,12 +29,16 @@ struct Package {
     kind: String,
     desc: String,
     files: Vec<File>,
+    depends: Vec<String>,
 }
 
 struct Installed {
     name: String,
     version: String,
     dests: Vec<String>,
+    depends: Vec<String>,
+}
+
 }
 
 fn start(t: &mut Terminal) -> net::Job {
@@ -76,6 +80,7 @@ fn load_db() -> Vec<Installed> {
             name: n.to_string(),
             version: v.to_string(),
             dests: ds.split(';').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect(),
+            depends: f.next().unwrap_or("").split(';').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect(),
         });
     }
     out
@@ -85,7 +90,7 @@ fn save_db(db: &[Installed]) {
     ensure_dir("/etc/pkg");
     let mut s = String::new();
     for e in db {
-        s.push_str(&format!("{}\t{}\t{}\n", e.name, e.version, e.dests.join(";")));
+        s.push_str(&format!("{}\t{}\t{}\t{}\n", e.name, e.version, e.dests.join(";"), e.depends.join(";")));
     }
     let _ = FS().write(DB_FILE, s.as_bytes());
 }
@@ -146,6 +151,7 @@ fn parse_index(body: &[u8]) -> Result<Vec<Package>, String> {
             kind: p.get("kind").and_then(|v| v.str()).unwrap_or("file").to_string(),
             desc: p.get("desc").and_then(|v| v.str()).unwrap_or("").to_string(),
             files,
+            depends: p.get("depends").map(|a| a.items()).unwrap_or(&[]).iter().filter_map(|d| d.str()).map(|d| d.to_string()).collect(),
         });
     }
     Ok(out)

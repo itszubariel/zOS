@@ -1,0 +1,9 @@
+toys
+====
+
+This package pulls in three small programs:
+  guess   a number guessing game
+  life    Conway's Game of Life
+  mandel  an ASCII Mandelbrot set
+
+Run them by typing their names.

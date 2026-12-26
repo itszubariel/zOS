@@ -462,7 +462,102 @@ fn apply(st: &mut Style, k: &str, v: &str, base: u16) {
                 _ => st.align,
             };
         }
-        "display" => st.hidden = lower == "none",
+        "display" => {
+            st.hidden = lower == "none";
+            st.disp = match lower.split_whitespace().next().unwrap_or("") {
+                "flex" | "inline-flex" => Disp::Flex,
+                "grid" | "inline-grid" => Disp::Grid,
+                _ => Disp::Block,
+            };
+        }
+        "flex-direction" => st.column = lower.starts_with("column"),
+        "flex-wrap" => st.wrap = lower.starts_with("wrap"),
+        "flex-flow" => {
+            st.column = lower.contains("column");
+            st.wrap = lower.contains("wrap") && !lower.contains("nowrap");
+        }
+        "flex-grow" => st.grow = lower.parse::<f32>().map(|g| g.clamp(0.0, 9.0) as u8).unwrap_or(0),
+        "flex" => {
+            let first = lower.split_whitespace().next().unwrap_or("");
+            st.grow = match first {
+                "auto" => 1,
+                "none" | "initial" => 0,
+                f => f.parse::<f32>().map(|g| (g.clamp(0.0, 9.0) + 0.99) as u8).unwrap_or(0),
+            };
+        }
+        "gap" | "column-gap" | "grid-gap" => {
+            let first = lower.split_whitespace().last().unwrap_or("");
+            st.gap = length(first, base).map(|x| x.clamp(0, 200) as i16).unwrap_or(0);
+        }
+        "justify-content" => {
+            st.justify = match lower.as_str() {
+                "center" => 1,
+                "flex-end" | "end" | "right" => 2,
+                "space-between" => 3,
+                "space-around" | "space-evenly" => 4,
+                _ => 0,
+            };
+        }
+        "grid-template-columns" => {
+            st.tracks.clear();
+            st.auto_min = 0;
+            let mut rest = lower.as_str();
+            while !rest.trim().is_empty() {
+                rest = rest.trim_start();
+                if let Some(r) = rest.strip_prefix("repeat(") {
+                    let mut depth = 1;
+                    let mut end = r.len();
+                    for (i, ch) in r.char_indices() {
+                        match ch {
+                            '(' => depth += 1,
+                            ')' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    end = i;
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let inner = &r[..end];
+                    rest = r.get(end + 1..).unwrap_or("");
+                    let (cnt, what) = inner.split_once(',').unwrap_or((inner, "1fr"));
+                    let one = track(what.trim(), base);
+                    if cnt.trim().starts_with("auto") {
+                        let mn = what.find("minmax(").map(|i| &what[i + 7..]).and_then(|m| m.split(',').next()).and_then(|m| length(m.trim(), base)).unwrap_or(200);
+                        st.auto_min = mn.clamp(40, 2000) as u16;
+                        st.tracks.push(Track::Fr(1));
+                    } else if let (Ok(n), Some(t)) = (cnt.trim().parse::<usize>(), one) {
+                        for _ in 0..n.min(12) {
+                            st.tracks.push(t);
+                        }
+                    }
+                } else {
+                    let tok_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
+                    let tok = &rest[..tok_end];
+                    rest = &rest[tok_end..];
+                    if let Some(t) = track(tok, base) {
+                        if st.tracks.len() < 12 {
+                            st.tracks.push(t);
+                        }
+                    }
+                }
+            }
+        }
+        "width" => {
+            let t = lower.trim();
+            if let Some(p) = t.strip_suffix('%') {
+                st.width = p.trim().parse::<f32>().ok().map(|v| (v.clamp(0.0, 100.0) as u16, true));
+            } else {
+                st.width = length(t, base).map(|x| (x.clamp(0, 4000) as u16, false));
+            }
+        }
+        "border" | "border-top" | "border-bottom" | "border-left" | "border-right" => {
+            let first = lower.split_whitespace().next().unwrap_or("");
+            st.border = !(lower == "none" || lower == "0" || first == "0" || first == "0px" || lower.contains("none") || lower.contains("hidden"));
+        }
+        "border-collapse" | "border-spacing" => {}
         "visibility" => {
             if lower == "hidden" {
                 st.hidden = true;

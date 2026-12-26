@@ -20,6 +20,12 @@ pub enum Disp {
     Grid,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Track {
+    Fr(u16),
+    Px(u16),
+}
+
 #[derive(Clone, Default)]
 pub struct Style {
     pub disp: Disp,
@@ -391,6 +397,20 @@ fn first_color(v: &str) -> Option<u32> {
         }
     }
     None
+}
+
+fn track(t: &str, base: u16) -> Option<Track> {
+    let t = t.trim();
+    if let Some(f) = t.strip_suffix("fr") {
+        return f.trim().parse::<f32>().ok().map(|v| Track::Fr(((v * 4.0) as u16).max(1)));
+    }
+    if t.starts_with("minmax(") {
+        return Some(Track::Fr(4));
+    }
+    if t == "auto" || t.ends_with('%') {
+        return Some(Track::Fr(4));
+    }
+    length(t, base).map(|x| Track::Px(x.clamp(0, 4000) as u16))
 }
 
 fn margin_values(v: &str, base: u16) -> Vec<Option<i32>> {

@@ -1563,6 +1563,12 @@ impl App for Browser {
                 if let Some((x0, x1, c)) = line.bgbox {
                     page.fill_rect(x0, sy, x1 - x0, line.h, c);
                 }
+                if let Some((x0, x1)) = line.frame {
+                    page.fill_rect(x0, sy, x1 - x0, 1, theme.border);
+                    page.fill_rect(x0, sy + line.h - 1, x1 - x0, 1, theme.border);
+                    page.fill_rect(x0, sy, 1, line.h, theme.border);
+                    page.fill_rect(x1 - 1, sy, 1, line.h, theme.border);
+                }
                 if let Some((x0, x1)) = line.pre_bg {
                     page.fill_rect(x0, sy, x1 - x0, line.h, if l.page_bg.is_some() { gfx::blend(backdrop, base_fg, 22) } else { col::raised() });
                 }

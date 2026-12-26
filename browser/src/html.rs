@@ -866,6 +866,18 @@ impl B {
         }
         match name {
             "title" => self.in_title = false,
+            "tr" => {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    self.end_row();
+                } else {
+                    self.flush();
+                }
+            }
+            "td" | "th" => {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    self.end_cell();
+                }
+            }
             "form" => {
                 self.flush();
                 self.form = None;
@@ -882,7 +894,7 @@ impl B {
                     f.placeholder = if !label.is_empty() { label } else if !f.value.is_empty() { f.value.clone() } else { "Submit".to_string() };
                 }
             }
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = None;
@@ -905,7 +917,11 @@ impl B {
             _ => {}
         }
         if let Some(p) = self.stack.iter().rposition(|e| e.tag == name) {
+            self.end_grids_to(p);
             self.stack.truncate(p);
+            if self.flex_slot() && self.open_grids.last().map(|g| g.cell.is_some()).unwrap_or(false) {
+                self.end_cell();
+            }
         }
     }
 }
@@ -998,6 +1014,7 @@ pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
         let text = String::from_utf8_lossy(&s[start..i]);
         b.text(&text);
     }
+    b.end_grids_to(0);
     b.flush();
     b.doc.title = b.doc.title.trim().to_string();
     b.doc

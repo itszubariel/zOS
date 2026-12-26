@@ -510,13 +510,20 @@ impl Browser {
                 }
                 continue;
             }
+            if let Kind::Grid(gid) = b.kind {
+                if let Some(g) = doc.grids.get(gid as usize) {
+                    let x0 = left + b.indent as i32 * 22 + b.ml as i32;
+                    y = Self::grid(doc, g, x0, xmax_all, y, lines, imgs, depth);
+                }
+                continue;
+            }
             if b.kind == Kind::Rule {
                 lines.push(Line { y: y + 8, h: 1, rule: Some((left, xmax_all)), ..Default::default() });
                 y += 18;
                 continue;
             }
             if b.kind == Kind::Pre {
-                let cols = ((cw - 28) / font::CW).max(8) as usize;
+                let cols = ((xmax_all - left - 28) / font::CW).max(8) as usize;
                 y += 6;
                 lines.push(Line { y, h: 8, pre_bg: Some((left, xmax_all)), ..Default::default() });
                 y += 8;

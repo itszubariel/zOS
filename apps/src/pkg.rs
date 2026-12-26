@@ -488,11 +488,23 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
         }
         _ => {
             let mut db = load_db();
-            for name in rest {
-                let Some(p) = pkgs.iter().find(|p| &p.name == name) else {
-                    say(j, R_BAD, format!("pkg: no package called {}", name));
-                    continue;
-                };
+            let known: Vec<String> = rest.iter().filter(|n| {
+                let ok = pkgs.iter().any(|p| &p.name == *n);
+                if !ok {
+                    say(j, R_BAD, format!("pkg: no package called {}", n));
+                }
+                ok
+            }).cloned().collect();
+            let order = match plan(&pkgs, &db, &known) {
+                Ok(o) => o,
+                Err(e) => return say(j, R_BAD, format!("pkg: {}", e)),
+            };
+            let extra: Vec<&str> = order.iter().map(|&i| pkgs[i].name.as_str()).filter(|n| !known.iter().any(|k| k == n)).collect();
+            if !extra.is_empty() {
+                say(j, R_DIM, format!("also installing what they need: {}", extra.join(", ")));
+            }
+            for i in order {
+                let p = &pkgs[i];
                 say(j, R_ACC, format!("installing {} {} ({} file(s))", p.name, p.version, p.files.len()));
                 if !install_one(j, base, p, &mut db).await {
                     break;

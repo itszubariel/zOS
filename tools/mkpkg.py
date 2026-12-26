@@ -105,6 +105,18 @@ This package only exists to pull in two programs:
 Try:  echo hello | rev
 """
 
+TOYS = """toys
+====
+
+This package pulls in three small programs:
+  guess   a number guessing game
+  life    Conway's Game of Life
+  mandel  an ASCII Mandelbrot set
+
+Run them by typing their names.
+"""
+
+
     out = []
     for dest, data in files:
         rel = "files/%s/%s" % (name, os.path.basename(dest))

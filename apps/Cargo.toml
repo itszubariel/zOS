@@ -9,3 +9,4 @@ kernel = { path = "../kernel" }
 gfx = { path = "../gfx" }
 wm = { path = "../wm" }
 net = { path = "../net" }
+ed25519-compact = { version = "2", default-features = false }

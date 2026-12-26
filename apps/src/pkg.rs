@@ -255,11 +255,12 @@ fn usage(t: &mut Terminal) {
         ("pkg list", "everything in the index"),
         ("pkg search <word>", "find a package by name or description"),
         ("pkg info <name>", "what a package contains"),
-        ("pkg install <name>...", "download, verify (SHA-256) and install"),
+        ("pkg install <name>...", "download, verify and install, with what it needs"),
         ("pkg upgrade [name]...", "install newer versions of what is installed"),
         ("pkg remove <name>...", "delete what a package installed"),
         ("pkg installed", "what is installed here"),
         ("pkg repo [url|reset]", "show or change the index address"),
+        ("pkg key [hex|off|reset]", "show or change the key index signatures are checked with"),
     ];
     for (a, b) in rows {
         t.print_c(&format!("  {:<24}", a), R_ACC);
@@ -288,6 +289,33 @@ pub fn pkg(t: &mut Terminal, args: &[String]) {
                 let _ = FS().write(REPO_FILE, u.as_bytes());
                 t.print_c(&format!("index is now {}\n", u), R_GOOD);
             }
+        },
+        "key" => match rest.first().map(|s| s.as_str()) {
+            None => match trust() {
+                Trust::Off => t.print_c("signature checking is OFF: only SHA-256 hashes from the index are checked\n", R_BAD),
+                Trust::Key(k) => {
+                    let custom = FS().read(KEY_FILE).is_some();
+                    t.print_c(&format!("index signatures are checked with the {} key\n", if custom { "custom" } else { "built-in" }), R_FG);
+                    t.print(&format!("{}\n", hex_text(&k)));
+                }
+            },
+            Some("reset") => {
+                let _ = FS().remove(KEY_FILE);
+                t.print_c("back to the built-in key\n", R_GOOD);
+            }
+            Some("off") => {
+                ensure_dir("/etc/pkg");
+                let _ = FS().write(KEY_FILE, b"off");
+                t.print_c("signature checking is off: anything the index says is trusted if the hashes match\n", R_BAD);
+            }
+            Some(h) => match hex_bytes(h) {
+                Some(b) if b.len() == 32 => {
+                    ensure_dir("/etc/pkg");
+                    let _ = FS().write(KEY_FILE, hex_text(&b).as_bytes());
+                    t.print_c("custom key saved\n", R_GOOD);
+                }
+                _ => t.print_c("pkg: a key is 64 hex digits (an ed25519 public key)\n", R_BAD),
+            },
         },
         "installed" => {
             let db = load_db();

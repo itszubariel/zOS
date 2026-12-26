@@ -754,6 +754,49 @@ impl Browser {
         (nat, min)
     }
 
+    fn measure_grid(doc: &Doc, g: &html::Grid, imgs: &[Img], depth: u8) -> (i32, i32) {
+        match g.kind {
+            GridKind::Table => {
+                let (nat, min) = Self::table_cols(doc, g, imgs, depth);
+                (nat.iter().sum(), min.iter().sum())
+            }
+            _ => {
+                let items: Vec<&html::Cell> = g.rows.iter().flatten().collect();
+                let gap = g.gap as i32;
+                let cols = if g.kind == GridKind::Cols { g.tracks.len().max(1) } else { items.len().max(1) };
+                let mut best = (0, 0);
+                for chunk in items.chunks(cols) {
+                    let (mut a, mut m) = (0, 0);
+                    for c in chunk {
+                        let (ca, cm) = Self::measure(doc, &c.blocks, imgs, depth);
+                        a += ca + gap;
+                        m = m.max(cm);
+                    }
+                    best.0 = i32::max(best.0, a - gap);
+                    best.1 = i32::max(best.1, if g.wrap { m } else { chunk.iter().map(|c| Self::measure(doc, &c.blocks, imgs, depth).1).sum::<i32>() });
+                }
+                best
+            }
+        }
+    }
+
+    fn fit(nat: &[i32], min: &[i32], target: i32) -> Vec<i32> {
+        let total: i32 = nat.iter().sum();
+        let summin: i32 = min.iter().sum();
+        if total == 0 {
+            return nat.to_vec();
+        }
+        if total <= target {
+            let extra = target - total;
+            return nat.iter().map(|&w| w + (extra as i64 * w as i64 / total as i64) as i32).collect();
+        }
+        if summin >= target {
+            return nat.iter().zip(min).map(|(_, &m)| (m as i64 * target as i64 / summin.max(1) as i64) as i32).collect();
+        }
+        let span = (total - summin).max(1) as i64;
+        nat.iter().zip(min).map(|(&a, &m)| m + ((a - m) as i64 * (target - summin) as i64 / span) as i32).collect()
+    }
+
     }
 
     fn max_scroll(&self) -> i32 {

@@ -383,7 +383,14 @@ pub fn pkg(t: &mut Terminal, args: &[String]) {
 async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
     say(j, R_DIM, format!("... reading {}/index.json", base));
     let pkgs = match index(base).await {
-        Ok(p) => p,
+        Ok((p, signed)) => {
+            if signed {
+                say(j, R_GOOD, "index signature ok");
+            } else {
+                say(j, R_BAD, "warning: signature checking is off, only hashes are checked");
+            }
+            p
+        }
         Err(e) => return say(j, R_BAD, format!("pkg: {}", e)),
     };
     let db = load_db();

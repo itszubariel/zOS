@@ -12,8 +12,27 @@ pub enum Align {
     Right,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Disp {
+    #[default]
+    Block,
+    Flex,
+    Grid,
+}
+
 #[derive(Clone, Default)]
 pub struct Style {
+    pub disp: Disp,
+    pub column: bool,
+    pub wrap: bool,
+    pub grow: u8,
+    pub gap: i16,
+    pub justify: u8,
+    pub tracks: Vec<Track>,
+    pub auto_min: u16,
+    pub center: bool,
+    pub border: bool,
+    pub width: Option<(u16, bool)>,
     pub color: Option<u32>,
     pub bg: Option<u32>,
     pub size: Option<u16>,

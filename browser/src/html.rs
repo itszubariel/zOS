@@ -583,6 +583,7 @@ impl B {
             return;
         }
         let mut pending: Option<El> = None;
+        let mut want: Option<Grid> = None;
         if !matches!(name, "br" | "hr" | "img" | "input" | "meta" | "link" | "area" | "base" | "col" | "embed" | "source" | "wbr" | "param" | "track") && self.stack.len() < 200 {
             let el = El {
                 tag: name.to_string(),
@@ -606,8 +607,40 @@ impl B {
                     self.doc.text = st.color;
                 }
             }
+            if self.open_grids.len() < MAX_NEST && self.doc.grids.len() + self.open_grids.len() < MAX_GRIDS {
+                let kind = if name == "table" {
+                    Some(GridKind::Table)
+                } else if st.disp == Disp::Flex && !st.column {
+                    Some(GridKind::Flex)
+                } else if st.disp == Disp::Grid && (!st.tracks.is_empty() || st.auto_min > 0) {
+                    Some(GridKind::Cols)
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
+                    let wattr = attr(attrs, "width").and_then(|w| {
+                        let w = w.trim().to_string();
+                        if let Some(p) = w.strip_suffix('%') { p.trim().parse::<u16>().ok().map(|v| (v.min(100), true)) } else { w.trim_end_matches("px").parse::<u16>().ok().map(|v| (v, false)) }
+                    });
+                    let center = st.center || attr(attrs, "align").map(|a| a.trim().eq_ignore_ascii_case("center")).unwrap_or(false);
+                    let border = st.border || attr(attrs, "border").map(|b| b.trim() != "0").unwrap_or_else(|| flag(attrs, "border"));
+                    want = Some(Grid { kind, rows: Vec::new(), border, gap: st.gap, justify: st.justify, wrap: st.wrap, tracks: st.tracks.clone(), auto_min: st.auto_min, center, width: st.width.or(wattr) });
+                }
+            }
             el.style = st;
             pending = Some(el);
+        }
+        let mut slot_started = false;
+        if want.is_none() && self.flex_slot() && !matches!(name, "br" | "script" | "style" | "link" | "meta" | "head" | "title" | "base" | "td" | "th" | "tr") {
+            let grow = pending.as_ref().map(|e| e.style.grow).unwrap_or(0);
+            let bg = pending.as_ref().and_then(|e| e.style.bg);
+            let width = pending.as_ref().and_then(|e| e.style.width);
+            let mut c = Cell::new();
+            c.grow = grow;
+            c.bg = bg;
+            c.width = width;
+            self.begin_cell(c, false);
+            slot_started = true;
         }
         match name {
             "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "textarea" => {
@@ -704,7 +737,7 @@ impl B {
                 }
             }
             "title" => self.in_title = true,
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = Some(name.as_bytes()[1] - b'0');

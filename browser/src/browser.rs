@@ -451,16 +451,9 @@ impl Browser {
                 let f = &doc.fields[id as usize];
                 let x0 = left + b.indent as i32 * 22;
                 let room = (xmax_all - x0).max(160);
-                let (w, h) = match f.kind {
-                    FieldKind::Text | FieldKind::Password => (((if f.size > 0 { f.size as i32 } else { 22 }) * 9 + 24).clamp(120, room), 30),
-                    FieldKind::TextArea => ((if f.size > 0 { f.size as i32 * 9 + 24 } else { 480 }).clamp(160, room), (if f.rows > 0 { f.rows as i32 } else { 4 }).clamp(2, 12) * 20 + 14),
-                    FieldKind::Select => {
-                        let mw = f.options.iter().map(|o| gfx::text_width_sz(&o.1, 14, false)).max().unwrap_or(60);
-                        ((mw + 48).clamp(120, room), 30)
-                    }
-                    FieldKind::Checkbox | FieldKind::Radio => (20, 20),
-                    FieldKind::Submit => ((gfx::text_width_sz(&f.placeholder, 14, true) + 32).clamp(70, room), 30),
-                    FieldKind::Hidden => continue,
+                let (w, h) = match Self::field_wh(f, room) {
+                    Some(v) => v,
+                    None => continue,
                 };
                 if f.inline {
                     if let Some(li) = field_row {
@@ -632,6 +625,20 @@ impl Browser {
             }
         }
         y
+    }
+
+    fn field_wh(f: &html::Field, room: i32) -> Option<(i32, i32)> {
+        Some(match f.kind {
+            FieldKind::Text | FieldKind::Password => (((if f.size > 0 { f.size as i32 } else { 22 }) * 9 + 24).clamp(120, room), 30),
+            FieldKind::TextArea => ((if f.size > 0 { f.size as i32 * 9 + 24 } else { 480 }).clamp(160, room), (if f.rows > 0 { f.rows as i32 } else { 4 }).clamp(2, 12) * 20 + 14),
+            FieldKind::Select => {
+                let mw = f.options.iter().map(|o| gfx::text_width_sz(&o.1, 14, false)).max().unwrap_or(60);
+                ((mw + 48).clamp(120, room), 30)
+            }
+            FieldKind::Checkbox | FieldKind::Radio => (20, 20),
+            FieldKind::Submit => ((gfx::text_width_sz(&f.placeholder, 14, true) + 32).clamp(70, room), 30),
+            FieldKind::Hidden => return None,
+        })
     }
 
     }

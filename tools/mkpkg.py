@@ -7,9 +7,13 @@ import struct
 import sys
 from datetime import date
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "public", "pkg")
 BIN = os.path.join(ROOT, "user", "bin")
+KEY = os.environ.get("ZOS_PKG_KEY", os.path.expanduser("~/.config/zos/pkg-signing.key"))
 RATE = 16000
 
 PROGRAMS = [

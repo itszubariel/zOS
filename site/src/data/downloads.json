@@ -2,6 +2,14 @@
   "published": true,
   "releases": [
     {
+      "version": "0.24.0",
+      "date": "2026-12-26",
+      "file": "zos-0.24.0.iso",
+      "size": 41111552,
+      "sha256": "ae7afb20ce592b0dbb5f237dbe6b6badf6b99cd82c5fe543049014901988f853",
+      "url": "https://github.com/itszubariel/ZOS/releases/download/v0.24.0/zos-0.24.0.iso"
+    },
+    {
       "version": "0.23.0",
       "date": "2026-12-26",
       "file": "zos-0.23.0.iso",

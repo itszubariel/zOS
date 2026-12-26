@@ -420,6 +420,19 @@ fn margin_values(v: &str, base: u16) -> Vec<Option<i32>> {
 fn apply(st: &mut Style, k: &str, v: &str, base: u16) {
     let v = v.trim();
     let lower = v.to_ascii_lowercase();
+    if k == "margin" || k == "margin-left" || k == "margin-right" {
+        let parts: Vec<&str> = lower.split_whitespace().collect();
+        let horizontal = match (k, parts.len()) {
+            ("margin", 1) => parts[0] == "auto",
+            ("margin", 2) | ("margin", 3) => parts[1] == "auto",
+            ("margin", 4) => parts[1] == "auto" || parts[3] == "auto",
+            ("margin", _) => false,
+            _ => parts.first() == Some(&"auto"),
+        };
+        if horizontal {
+            st.center = true;
+        }
+    }
     match k {
         "color" => {
             if let Some(c) = color(&lower) {

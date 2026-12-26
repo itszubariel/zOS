@@ -325,6 +325,9 @@ pub fn pkg(t: &mut Terminal, args: &[String]) {
             for e in db {
                 t.print_c(&format!("{:<14}", e.name), R_ACC);
                 t.print(&format!("{:<8} {}\n", e.version, e.dests.join(" ")));
+                if !e.depends.is_empty() {
+                    t.print_c(&format!("{:<14}needs {}\n", "", e.depends.join(", ")), R_DIM);
+                }
             }
         }
         "remove" | "rm" | "uninstall" => {

@@ -7,9 +7,13 @@ import struct
 import sys
 from datetime import date
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "public", "pkg")
 BIN = os.path.join(ROOT, "user", "bin")
+KEY = os.environ.get("ZOS_PKG_KEY", os.path.expanduser("~/.config/zos/pkg-signing.key"))
 RATE = 16000
 
 PROGRAMS = [
@@ -91,7 +95,52 @@ Packages
 PACKAGES = []
 
 
-def add(name, version, kind, desc, files):
+TEXTKIT = """textkit
+=======
+
+This package only exists to pull in two programs:
+  grep    search files or standard input (grep -in word file)
+  rev     reverse every line
+
+Try:  echo hello | rev
+"""
+
+TOYS = """toys
+====
+
+This package pulls in three small programs:
+  guess   a number guessing game
+  life    Conway's Game of Life
+  mandel  an ASCII Mandelbrot set
+
+Run them by typing their names.
+"""
+
+
+def signing_key():
+    if not os.path.exists(KEY):
+        sys.exit("no signing key at %s (create one with: python3 tools/mkpkg.py --genkey)" % KEY)
+    with open(KEY) as fh:
+        return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(fh.read().strip()))
+
+
+def public_hex(key):
+    return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+
+
+def genkey():
+    if os.path.exists(KEY):
+        sys.exit("%s already exists, not overwriting it" % KEY)
+    os.makedirs(os.path.dirname(KEY), exist_ok=True)
+    key = Ed25519PrivateKey.generate()
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    fd = os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, (seed.hex() + "\n").encode())
+    os.close(fd)
+    print("public key: " + public_hex(key))
+
+
+def add(name, version, kind, desc, files, depends=()):
     out = []
     for dest, data in files:
         rel = "files/%s/%s" % (name, os.path.basename(dest))
@@ -100,10 +149,18 @@ def add(name, version, kind, desc, files):
         with open(full, "wb") as fh:
             fh.write(data)
         out.append({"path": rel, "dest": dest, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    PACKAGES.append({"name": name, "version": version, "kind": kind, "desc": desc, "files": out})
+    entry = {"name": name, "version": version, "kind": kind, "desc": desc, "files": out}
+    if depends:
+        entry["depends"] = list(depends)
+    PACKAGES.append(entry)
 
 
 def main():
+    if "--genkey" in sys.argv:
+        return genkey()
+    if "--pubkey" in sys.argv:
+        return print(public_hex(signing_key()))
+    key = signing_key()
     for name, _ in PROGRAMS:
         if not os.path.exists(os.path.join(BIN, name)):
             sys.exit("missing user/bin/%s: run ./build.sh build first" % name)
@@ -117,11 +174,19 @@ def main():
             add(name, "1.0", "program", desc, [("/bin/" + name, fh.read())])
     add("music-pack", "1.0", "sounds", "Three short tunes for the Player app: arpeggio, lullaby and fanfare", [("/home/guest/Music/" + n, wav(s)) for n, s in sorted(MUSIC.items())])
     add("cheatsheet", "1.0", "document", "Keyboard shortcuts and commands on one page, saved to your home folder", [("/home/guest/cheatsheet.txt", CHEATSHEET.encode())])
+    add("textkit", "1.0", "bundle", "Installs grep and rev together, with a short note on both", [("/home/guest/textkit.txt", TEXTKIT.encode())], ["grep", "rev"])
+    add("toys", "1.0", "bundle", "Installs guess, life and mandel together", [("/home/guest/toys.txt", TOYS.encode())], ["guess", "life", "mandel"])
     PACKAGES.sort(key=lambda p: p["name"])
     index = {"format": 1, "updated": date.today().isoformat(), "packages": PACKAGES}
-    with open(os.path.join(OUT, "index.json"), "w") as fh:
+    path = os.path.join(OUT, "index.json")
+    with open(path, "w") as fh:
         json.dump(index, fh, indent=1)
         fh.write("\n")
+    with open(path, "rb") as fh:
+        body = fh.read()
+    with open(path + ".sig", "w") as fh:
+        fh.write(key.sign(body).hex() + "\n")
+    print("signed with public key " + public_hex(key))
     print("%d packages, %d files" % (len(PACKAGES), sum(len(p["files"]) for p in PACKAGES)))
 
 

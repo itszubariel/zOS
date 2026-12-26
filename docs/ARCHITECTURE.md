@@ -84,13 +84,21 @@ text, clipping or CSS) are written in this repository.
 
 ## Packages, updates and the website
 `apps/src/pkg.rs` implements `pkg`. The index is a JSON file (`format`, `updated`, and `packages`, each with a name, a
-version, a kind, a description and a list of files with `path`, `dest`, `size` and `sha256`); `net/src/json.rs` is a
+version, a kind, a description, an optional `depends` list of package names, and a list of files with `path`, `dest`, `size` and `sha256`); `net/src/json.rs` is a
 small parser for it (objects, arrays, strings, integers, nesting limited to 16 levels). To install a package it
 downloads every file over the same HTTP/TLS client as `curl`, checks the size and the SHA-256 (`net::sha256_hex`), and
 only when all files pass does it write them, creating folders as needed. What was installed is recorded in
 `/etc/pkg/installed`, and the index address in `/etc/pkg/repo` (default `https://pkg.zosrs.com`). Paths are
-sanity-checked: destinations must be absolute, free of `..` and outside `/mnt`, and files are capped at 8 MiB. There are no
-signatures yet, so the hash only guards against corruption and a tampered file, not against a compromised index.
+sanity-checked: destinations must be absolute, free of `..` and outside `/mnt`, and files are capped at 8 MiB.
+
+The index is signed: `tools/mkpkg.py` signs the exact bytes of `index.json` with an Ed25519 key that is kept outside the repository
+(`~/.config/zos/pkg-signing.key`, created by `mkpkg.py --genkey`) and writes the hex signature to `index.json.sig`. `pkg` downloads
+both, checks the signature with `ed25519-compact` against the public key compiled into `apps/src/pkg.rs` (or the one in `/etc/pkg/key`,
+which `pkg key` manages; `pkg key off` skips the check) and refuses the index on any mismatch or when the signature is missing. The
+files themselves are covered by the SHA-256 values inside the signed index. Dependencies are resolved depth first before anything is
+downloaded (unknown names and loops are errors); installed packages record what they need in the fourth column of
+`/etc/pkg/installed`, and `pkg remove` refuses to remove a package another one needs unless `-f` is given. There is no rollback
+protection: an old, correctly signed index would still be accepted.
 `pkg upgrade` installs a package again when the index version is newer than the recorded one, and then deletes the files the old version had and the new one does not.
 `update` and `motd` fetch `/api/latest` and `/api/motd` from `zosrs.com` and print the answer.
 

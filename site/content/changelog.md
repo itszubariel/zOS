@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.24.0] - 2026-12-26
+Packages: a signed index and dependencies between packages.
+
+### Added
+- The package index is signed with Ed25519. `pkg` downloads `index.json.sig`, checks it against the public key built into zOS
+  and refuses an index with a wrong or missing signature. The SHA-256 of every file is part of the signed index.
+- `pkg key` shows the key in use; `pkg key <64 hex digits>` trusts another key (your own index), `pkg key off` skips the check
+  and `pkg key reset` goes back to the built-in key.
+- Packages can list `depends`. `pkg install` installs what a package needs first (and says so), `pkg upgrade` installs new
+  dependencies, `pkg info` and `pkg installed` show them, and `pkg remove` refuses to remove a package another one needs
+  (`-f` forces it).
+- Two bundle packages that use this: `textkit` (needs grep and rev) and `toys` (needs guess, life and mandel).
+- `tools/mkpkg.py` signs the index; `--genkey` creates the key and `--pubkey` prints the public key.
+
+### Changed
+- The packages page and the terms say that the index is signed.
+
+### Known issues
+- No rollback protection: an old index that was signed with the right key is still accepted. There is no key rotation or revocation.
+- Dependencies are by name only, with no version ranges, and an installed dependency counts whatever its version.
+- The signing key is a file on one computer; anyone with it can publish packages.
+
 ## [0.23.0] - 2026-12-26
 Browser: tables, flexbox and grid layouts, and GIF, WebP and SVG images.
 

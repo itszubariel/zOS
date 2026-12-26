@@ -40,7 +40,7 @@ const notYet = [
   "Terminal, Notes and Snake still run inside the kernel",
   "Intel HD Audio, which most real PCs use, is missing",
   "The desktop itself runs on one core",
-  "Packages are hashed, not signed",
+  "Packages come from one server and one signing key",
 ];
 
 export default function Home() {

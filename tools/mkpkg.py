@@ -128,6 +128,18 @@ def public_hex(key):
     return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
 
+def genkey():
+    if os.path.exists(KEY):
+        sys.exit("%s already exists, not overwriting it" % KEY)
+    os.makedirs(os.path.dirname(KEY), exist_ok=True)
+    key = Ed25519PrivateKey.generate()
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    fd = os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, (seed.hex() + "\n").encode())
+    os.close(fd)
+    print("public key: " + public_hex(key))
+
+
     out = []
     for dest, data in files:
         rel = "files/%s/%s" % (name, os.path.basename(dest))
@@ -140,6 +152,11 @@ def public_hex(key):
 
 
 def main():
+    if "--genkey" in sys.argv:
+        return genkey()
+    if "--pubkey" in sys.argv:
+        return print(public_hex(signing_key()))
+    key = signing_key()
     for name, _ in PROGRAMS:
         if not os.path.exists(os.path.join(BIN, name)):
             sys.exit("missing user/bin/%s: run ./build.sh build first" % name)

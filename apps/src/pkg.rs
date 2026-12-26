@@ -432,6 +432,9 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
                 };
                 say(j, R_ACC, format!("{} {}  ({})", p.name, p.version, p.kind));
                 say(j, R_FG, p.desc.clone());
+                if !p.depends.is_empty() {
+                    say(j, R_DIM, format!("  needs: {}", p.depends.join(", ")));
+                }
                 for f in &p.files {
                     say(j, R_DIM, format!("  {}  {}  sha256 {}", f.dest, size_text(f.size), f.sha256));
                 }
@@ -457,6 +460,25 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
                     say(j, R_DIM, format!("{} {} is up to date", name, have));
                     continue;
                 }
+                let missing: Vec<String> = p.depends.iter().filter(|d| !db.iter().any(|e| &e.name == *d)).cloned().collect();
+                let order = match plan(&pkgs, &db, &missing) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        say(j, R_BAD, format!("pkg: {}", e));
+                        continue;
+                    }
+                };
+                let mut ok = true;
+                for i in order {
+                    say(j, R_ACC, format!("installing {} {} (needed by {})", pkgs[i].name, pkgs[i].version, name));
+                    if !install_one(j, base, &pkgs[i], &mut db).await {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    continue;
+                }
                 say(j, R_ACC, format!("upgrading {} {} -> {}", name, have, p.version));
                 if install_one(j, base, p, &mut db).await {
                     upgraded += 1;
@@ -472,7 +494,9 @@ async fn run(j: &net::Job, sub: &str, rest: &[String], base: &str) {
                     continue;
                 };
                 say(j, R_ACC, format!("installing {} {} ({} file(s))", p.name, p.version, p.files.len()));
-                install_one(j, base, p, &mut db).await;
+                if !install_one(j, base, p, &mut db).await {
+                    break;
+                }
             }
         }
     }
@@ -529,7 +553,7 @@ async fn install_one(j: &net::Job, base: &str, p: &Package, db: &mut Vec<Install
         }
     }
     db.retain(|e| e.name != p.name);
-    db.push(Installed { name: p.name.clone(), version: p.version.clone(), dests: dests.clone() });
+    db.push(Installed { name: p.name.clone(), version: p.version.clone(), dests: dests.clone(), depends: p.depends.clone() });
     save_db(db);
     say(j, R_GOOD, format!("installed {} {}: {}", p.name, p.version, dests.join(" ")));
     if p.kind == "program" {

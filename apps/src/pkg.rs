@@ -39,6 +39,23 @@ struct Installed {
     depends: Vec<String>,
 }
 
+enum Trust {
+    Key([u8; 32]),
+    Off,
+}
+
+fn hex_bytes(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+fn hex_text(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{:02x}", x)).collect()
+}
+
 }
 
 fn start(t: &mut Terminal) -> net::Job {

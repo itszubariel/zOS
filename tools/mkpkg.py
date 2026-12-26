@@ -140,6 +140,7 @@ def genkey():
     print("public key: " + public_hex(key))
 
 
+def add(name, version, kind, desc, files, depends=()):
     out = []
     for dest, data in files:
         rel = "files/%s/%s" % (name, os.path.basename(dest))
@@ -148,7 +149,10 @@ def genkey():
         with open(full, "wb") as fh:
             fh.write(data)
         out.append({"path": rel, "dest": dest, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    PACKAGES.append({"name": name, "version": version, "kind": kind, "desc": desc, "files": out})
+    entry = {"name": name, "version": version, "kind": kind, "desc": desc, "files": out}
+    if depends:
+        entry["depends"] = list(depends)
+    PACKAGES.append(entry)
 
 
 def main():

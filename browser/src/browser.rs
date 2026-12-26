@@ -552,9 +552,9 @@ impl Browser {
             }
             let base = b.spans.iter().find(|s| !s.text.trim().is_empty()).and_then(|s| s.size).unwrap_or(16);
             let (size, top, bot): (u16, i32, i32) = match b.kind {
-                Kind::Heading(n) => ([30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1], if bi > 0 { 16 } else { 0 }, 8),
-                Kind::Item => (base, 0, 4),
-                _ => (base, 0, 10),
+                Kind::Heading(n) => ([30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1], if bi > 0 && !compact { 16 } else { 0 }, if compact { 4 } else { 8 }),
+                Kind::Item => (base, 0, if compact { 2 } else { 4 }),
+                _ => (base, 0, if compact { 3 } else { 10 }),
             };
             let top = b.mt.map(|m| m as i32).unwrap_or(top);
             let bot = b.mb.map(|m| m as i32).unwrap_or(bot);

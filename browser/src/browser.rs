@@ -416,11 +416,16 @@ impl Browser {
     fn do_layout(doc: &Doc, width: i32, imgs: &[Img]) -> Layout {
         let cw = (width - 40).clamp(120, 840);
         let left = (width - cw) / 2;
-        let xmax_all = left + cw;
         let mut lines: Vec<Line> = Vec::new();
-        let mut y = 18;
+        let y = Self::flow(doc, &doc.blocks, left, left + cw, 18, &mut lines, imgs, 0);
+        Layout { page_bg: doc.bg, text: doc.text, width, lines, height: y + 24 }
+    }
+
+    fn flow(doc: &Doc, blocks: &[Block], left: i32, xmax_all: i32, y0: i32, lines: &mut Vec<Line>, imgs: &[Img], depth: u8) -> i32 {
+        let mut y = y0;
         let mut field_row: Option<usize> = None;
-        for (bi, b) in doc.blocks.iter().enumerate() {
+        let compact = depth > 0;
+        for (bi, b) in blocks.iter().enumerate() {
             if !matches!(b.kind, Kind::Field(_)) && !b.label {
                 field_row = None;
             }
@@ -626,7 +631,9 @@ impl Browser {
                 lines[i].h = y - block_top;
             }
         }
-        Layout { page_bg: doc.bg, text: doc.text, width, lines, height: y + 24 }
+        y
+    }
+
     }
 
     fn max_scroll(&self) -> i32 {

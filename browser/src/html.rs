@@ -24,6 +24,7 @@ pub enum Kind {
     Quote,
     Image(u16),
     Field(u16),
+    Grid(u16),
 }
 
 #[derive(Clone)]
@@ -43,6 +44,29 @@ pub struct Block {
 impl Block {
     pub fn plain(kind: Kind, spans: Vec<Span>, indent: u8, bullet: String) -> Block {
         Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0, label: false }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum GridKind {
+    Table,
+    Flex,
+    Cols,
+}
+
+#[derive(Clone)]
+pub struct Cell {
+    pub blocks: Vec<Block>,
+    pub bg: Option<u32>,
+    pub span: u8,
+    pub grow: u8,
+    pub header: bool,
+    pub width: Option<(u16, bool)>,
+}
+
+impl Cell {
+    fn new() -> Cell {
+        Cell { blocks: Vec::new(), bg: None, span: 1, grow: 0, header: false, width: None }
     }
 }
 

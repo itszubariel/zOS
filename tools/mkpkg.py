@@ -95,7 +95,16 @@ Packages
 PACKAGES = []
 
 
-def add(name, version, kind, desc, files):
+TEXTKIT = """textkit
+=======
+
+This package only exists to pull in two programs:
+  grep    search files or standard input (grep -in word file)
+  rev     reverse every line
+
+Try:  echo hello | rev
+"""
+
     out = []
     for dest, data in files:
         rel = "files/%s/%s" % (name, os.path.basename(dest))

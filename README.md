@@ -84,7 +84,7 @@ HTTPS uses TLS 1.3, and TLS 1.2 (ECDHE with AES-128-GCM) for servers that do not
 
 ### Packages, updates and the website
 
-`pkg list`, `pkg search <word>`, `pkg install <name>`, `pkg upgrade` and `pkg remove <name>` install programs and files from the package index at `pkg.zosrs.com`. Every file is checked against the SHA-256 in the index before anything is written. `update` asks `zosrs.com` for the latest version and `motd` prints a message of the day; both only run when you type them. `pkg repo <url>` points `pkg` somewhere else, for example a local web server while testing.
+`pkg list`, `pkg search <word>`, `pkg install <name>`, `pkg upgrade` and `pkg remove <name>` install programs and files from the package index at `pkg.zosrs.com`. The index is signed with Ed25519 (the public key is built into zOS) and every file is checked against the SHA-256 in the index before anything is written. A package can need other packages (`textkit` and `toys` do); `pkg install` fetches them first and `pkg remove` refuses to break them. `pkg key` shows the trusted key and can replace it, for example for your own index. `update` asks `zosrs.com` for the latest version and `motd` prints a message of the day; both only run when you type them. `pkg repo <url>` points `pkg` somewhere else, for example a local web server while testing.
 
 The website at [zosrs.com](https://zosrs.com) lives in `site/` (Next.js, see `CONTRIBUTING.md`). It serves the landing page, the docs, the package index and the small API the commands above talk to.
 

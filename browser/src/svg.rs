@@ -369,3 +369,161 @@ fn path(d: &str) -> Vec<(Poly, bool)> {
     out
 }
 
+fn fill_poly(cv: &mut Canvas, polys: &[Poly], rgb: u32, alpha: i32) {
+    let mut edges: Vec<(i32, i32, i32, i32, i32)> = Vec::new();
+    let (mut ymin, mut ymax) = (i32::MAX, i32::MIN);
+    for p in polys {
+        let n = p.len();
+        if n < 2 {
+            continue;
+        }
+        for i in 0..n {
+            let (a, b) = (p[i], p[(i + 1) % n]);
+            if a.1 == b.1 {
+                continue;
+            }
+            ymin = ymin.min(a.1.min(b.1));
+            ymax = ymax.max(a.1.max(b.1));
+            if a.1 < b.1 {
+                edges.push((a.0, a.1, b.0, b.1, 1));
+            } else {
+                edges.push((b.0, b.1, a.0, a.1, -1));
+            }
+        }
+    }
+    if edges.is_empty() || alpha <= 0 {
+        return;
+    }
+    let y0 = (ymin >> 16).max(0);
+    let y1 = ((ymax >> 16) + 1).min(cv.h as i32);
+    let mut cov = vec![0i32; cv.w + 2];
+    for py in y0..y1 {
+        for v in cov.iter_mut() {
+            *v = 0;
+        }
+        let mut any = false;
+        for s in 0..4 {
+            let sy = (py << 16) + (2 * s + 1) * ONE / 8;
+            let mut xs: Vec<(i32, i32)> = Vec::new();
+            for e in &edges {
+                if sy >= e.1 && sy < e.3 {
+                    let t = ((sy - e.1) as i64 * ONE as i64 / (e.3 - e.1) as i64) as i32;
+                    xs.push((e.0 + mul(e.2 - e.0, t), e.4));
+                }
+            }
+            xs.sort_by_key(|x| x.0);
+            let mut wind = 0;
+            for k in 0..xs.len() {
+                let before = wind;
+                wind += xs[k].1;
+                if before == 0 && wind != 0 {
+                    let xa = xs[k].0;
+                    let mut kk = k + 1;
+                    let mut w2 = wind;
+                    while kk < xs.len() {
+                        w2 += xs[kk].1;
+                        if w2 == 0 {
+                            break;
+                        }
+                        kk += 1;
+                    }
+                    let xb = if kk < xs.len() { xs[kk].0 } else { xa };
+                    let (xa, xb) = (xa.max(0), xb.min((cv.w as i32) << 16));
+                    if xb <= xa {
+                        continue;
+                    }
+                    any = true;
+                    let (ia, ib) = (xa >> 16, xb >> 16);
+                    if ia == ib {
+                        cov[ia as usize] += (xb - xa) >> 8;
+                    } else {
+                        cov[ia as usize] += (ONE - (xa & 0xffff)) >> 8;
+                        for x in ia + 1..ib {
+                            cov[x as usize] += 256;
+                        }
+                        cov[ib as usize] += (xb & 0xffff) >> 8;
+                    }
+                }
+            }
+        }
+        if !any {
+            continue;
+        }
+        for x in 0..cv.w {
+            let c = cov[x].min(1024);
+            if c == 0 {
+                continue;
+            }
+            let a = (c * alpha / 1024).min(255) as u32;
+            let o = (py as usize * cv.w + x) * 4;
+            let dst_a = cv.px[o + 3] as u32;
+            let out_a = a + dst_a * (255 - a) / 255;
+            if out_a == 0 {
+                continue;
+            }
+            let src = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+            for k in 0..3 {
+                let d = cv.px[o + k] as u32;
+                cv.px[o + k] = ((src[k] * a + d * dst_a * (255 - a) / 255) / out_a) as u8;
+            }
+            cv.px[o + 3] = out_a as u8;
+        }
+    }
+}
+
+fn orient(mut p: Poly) -> Poly {
+    let mut area: i64 = 0;
+    for i in 0..p.len() {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        area += a.0 as i64 * b.1 as i64 - b.0 as i64 * a.1 as i64;
+    }
+    if area < 0 {
+        p.reverse();
+    }
+    p
+}
+
+fn isqrt(v: i64) -> i64 {
+    if v <= 0 {
+        return 0;
+    }
+    let mut x = v;
+    let mut y = (x + 1) / 2;
+    while y < x {
+        x = y;
+        y = (x + v / x) / 2;
+    }
+    x
+}
+
+fn stroke_polys(pts: &[(i32, i32)], closed: bool, hw: i32) -> Vec<Poly> {
+    let mut out = Vec::new();
+    let n = pts.len();
+    if n == 0 {
+        return out;
+    }
+    let segs = if closed { n } else { n.saturating_sub(1) };
+    for i in 0..segs {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let (dx, dy) = ((b.0 - a.0) as i64, (b.1 - a.1) as i64);
+        let len = isqrt(dx * dx + dy * dy);
+        if len == 0 {
+            continue;
+        }
+        let nx = (-dy * hw as i64 / len) as i32;
+        let ny = (dx * hw as i64 / len) as i32;
+        out.push(orient(vec![(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)]));
+    }
+    if hw > ONE / 2 {
+        for p in pts {
+            let mut c = Vec::new();
+            for k in 0..8 {
+                let (cx, cy) = [(ONE, 0), (46341, 46341), (0, ONE), (-46341, 46341), (-ONE, 0), (-46341, -46341), (0, -ONE), (46341, -46341)][k];
+                c.push((p.0 + mul(cx, hw), p.1 + mul(cy, hw)));
+            }
+            out.push(orient(c));
+        }
+    }
+    out
+}
+

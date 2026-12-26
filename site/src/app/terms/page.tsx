@@ -28,8 +28,8 @@ export default function Terms() {
 
         <h2>Packages</h2>
         <p>
-          Packages on <code>pkg.zosrs.com</code> are small programs and files made for zOS and provided as they are. They are checked
-          against a SHA-256 hash on install but are not signed. Only install packages from this index.
+          Packages on <code>pkg.zosrs.com</code> are small programs and files made for zOS and provided as they are. The index is
+          signed and every file is checked against a SHA-256 hash on install. Only install packages from this index.
         </p>
 
         <h2>The website</h2>

@@ -12,6 +12,10 @@ pub struct Bitmap {
 const MAX_PIXELS: usize = 16_000_000;
 pub const MAX_W: usize = 900;
 
+fn looks_svg(b: &[u8]) -> bool {
+    b[..b.len().min(2048)].windows(4).any(|w| w == b"<svg")
+}
+
 pub fn decode(bytes: &[u8], bg: u32) -> Option<Bitmap> {
     let (w, h, rgba): (usize, usize, Vec<u8>) = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         let opts = DecoderOptions::default().png_set_strip_to_8bit(true);
@@ -47,6 +51,12 @@ pub fn decode(bytes: &[u8], bg: u32) -> Option<Bitmap> {
         let mut out = Vec::with_capacity(w * h * 4);
         raw.chunks_exact(3).for_each(|p| out.extend_from_slice(&[p[0], p[1], p[2], 255]));
         (w, h, out)
+    } else if bytes.starts_with(b"GIF8") {
+        crate::gif::decode(bytes)?
+    } else if bytes.len() > 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        crate::webp::decode(bytes)?
+    } else if looks_svg(bytes) {
+        crate::svg::render(bytes, MAX_W)?
     } else {
         return None;
     };

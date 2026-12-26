@@ -196,9 +196,19 @@ fn parse_index(body: &[u8]) -> Result<Vec<Package>, String> {
     Ok(out)
 }
 
-async fn index(base: &str) -> Result<Vec<Package>, String> {
+async fn index(base: &str) -> Result<(Vec<Package>, bool), String> {
     let body = download(&format!("{}/index.json", base)).await?;
-    parse_index(&body)
+    let signed = match trust() {
+        Trust::Off => false,
+        Trust::Key(k) => {
+            let sig = download(&format!("{}/index.json.sig", base)).await.map_err(|e| format!("the index is not signed ({}); `pkg key off` skips the check", e))?;
+            verify_signature(&k, &body, &sig)?;
+            true
+        }
+    };
+    Ok((parse_index(&body)?, signed))
+}
+
 }
 
 fn size_text(n: i64) -> String {

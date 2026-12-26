@@ -174,6 +174,8 @@ def main():
             add(name, "1.0", "program", desc, [("/bin/" + name, fh.read())])
     add("music-pack", "1.0", "sounds", "Three short tunes for the Player app: arpeggio, lullaby and fanfare", [("/home/guest/Music/" + n, wav(s)) for n, s in sorted(MUSIC.items())])
     add("cheatsheet", "1.0", "document", "Keyboard shortcuts and commands on one page, saved to your home folder", [("/home/guest/cheatsheet.txt", CHEATSHEET.encode())])
+    add("textkit", "1.0", "bundle", "Installs grep and rev together, with a short note on both", [("/home/guest/textkit.txt", TEXTKIT.encode())], ["grep", "rev"])
+    add("toys", "1.0", "bundle", "Installs guess, life and mandel together", [("/home/guest/toys.txt", TOYS.encode())], ["guess", "life", "mandel"])
     PACKAGES.sort(key=lambda p: p["name"])
     index = {"format": 1, "updated": date.today().isoformat(), "packages": PACKAGES}
     with open(os.path.join(OUT, "index.json"), "w") as fh:

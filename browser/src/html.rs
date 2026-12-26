@@ -774,8 +774,30 @@ impl B {
                     self.push_text("\n");
                 }
             }
+            "tr" => {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    self.end_row();
+                } else {
+                    self.flush();
+                }
+            }
             "td" | "th" => {
-                if !self.cur.is_empty() {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    let mut c = Cell::new();
+                    c.header = name == "th";
+                    c.bg = pending.as_ref().and_then(|e| e.style.bg);
+                    c.span = attr(attrs, "colspan").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).clamp(1, 20);
+                    c.width = pending.as_ref().and_then(|e| e.style.width).or_else(|| {
+                        attr(attrs, "width").and_then(|w| {
+                            let w = w.trim().to_string();
+                            if let Some(p) = w.strip_suffix('%') { p.trim().parse::<u16>().ok().map(|v| (v.min(100), true)) } else { w.trim_end_matches("px").parse::<u16>().ok().map(|v| (v, false)) }
+                        })
+                    });
+                    if c.header {
+                        self.bold += 1;
+                    }
+                    self.begin_cell(c, false);
+                } else if !self.cur.is_empty() {
                     self.push_text("   ");
                 }
             }
@@ -798,9 +820,6 @@ impl B {
                 let lower = src.to_ascii_lowercase();
                 let usable = !src.is_empty()
                     && !lower.starts_with("data:")
-                    && !lower.contains(".svg")
-                    && !lower.contains(".gif")
-                    && !lower.contains(".webp")
                     && !lower.contains(".avif")
                     && self.doc.images.len() < 40;
                 let num = |n: &str| attr(attrs, n).and_then(|v| v.trim().trim_end_matches("px").parse::<u16>().ok()).unwrap_or(0);
@@ -818,10 +837,20 @@ impl B {
             }
             _ => {}
         }
+        let mut pushed = false;
         if self.skip.is_none() {
             if let Some(el) = pending {
                 self.stack.push(el);
+                pushed = true;
             }
+        }
+        if let Some(g) = want {
+            if pushed {
+                self.start_grid(g);
+            }
+        }
+        if slot_started && !pushed {
+            self.end_cell();
         }
     }
 

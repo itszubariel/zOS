@@ -209,6 +209,36 @@ async fn index(base: &str) -> Result<(Vec<Package>, bool), String> {
     Ok((parse_index(&body)?, signed))
 }
 
+fn plan(pkgs: &[Package], db: &[Installed], names: &[String]) -> Result<Vec<usize>, String> {
+    fn visit(pkgs: &[Package], db: &[Installed], name: &str, want: bool, stack: &mut Vec<String>, order: &mut Vec<usize>) -> Result<(), String> {
+        let Some(i) = pkgs.iter().position(|p| p.name == name) else {
+            return Err(format!("no package called {}", name));
+        };
+        if order.contains(&i) {
+            return Ok(());
+        }
+        if !want && db.iter().any(|e| e.name == name) {
+            return Ok(());
+        }
+        if stack.iter().any(|s| s == name) {
+            return Err(format!("dependency loop: {} -> {}", stack.join(" -> "), name));
+        }
+        if stack.len() >= 16 {
+            return Err("dependencies are nested too deeply".to_string());
+        }
+        stack.push(name.to_string());
+        for d in &pkgs[i].depends {
+            visit(pkgs, db, d, false, stack, order).map_err(|e| if e.starts_with("no package called") { format!("{} needs {}, which is not in the index", name, d) } else { e })?;
+        }
+        stack.pop();
+        order.push(i);
+        Ok(())
+    }
+    let mut order = Vec::new();
+    for n in names {
+        visit(pkgs, db, n, true, &mut Vec::new(), &mut order)?;
+    }
+    Ok(order)
 }
 
 fn size_text(n: i64) -> String {

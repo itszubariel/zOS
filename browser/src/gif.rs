@@ -107,3 +107,78 @@ fn lzw(data: &[u8], min: u8, want: usize) -> Vec<u8> {
     out
 }
 
+pub fn decode(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return None;
+    }
+    let mut r = Reader { b: bytes, i: 6 };
+    let (sw, sh) = (r.u16()?, r.u16()?);
+    let flags = r.u8()?;
+    r.u8()?;
+    r.u8()?;
+    if sw == 0 || sh == 0 || sw * sh > 16_000_000 {
+        return None;
+    }
+    let global: Vec<u8> = if flags & 0x80 != 0 { r.take(3 << ((flags & 7) + 1))?.to_vec() } else { Vec::new() };
+    let mut trans: Option<u8> = None;
+    let mut canvas = vec![0u8; sw * sh * 4];
+    loop {
+        match r.u8()? {
+            0x21 => {
+                let label = r.u8()?;
+                if label == 0xf9 {
+                    let d = r.blocks()?;
+                    if d.len() >= 4 && d[0] & 1 != 0 {
+                        trans = Some(d[3]);
+                    }
+                } else {
+                    r.blocks()?;
+                }
+            }
+            0x2c => {
+                let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
+                let f = r.u8()?;
+                let local: Vec<u8> = if f & 0x80 != 0 { r.take(3 << ((f & 7) + 1))?.to_vec() } else { Vec::new() };
+                let pal = if f & 0x80 != 0 { &local } else { &global };
+                let min = r.u8()?;
+                if !(1..=11).contains(&min) {
+                    return None;
+                }
+                let data = r.blocks()?;
+                let idx = lzw(&data, min, w * h);
+                let rows: Vec<usize> = if f & 0x40 != 0 {
+                    let mut v = Vec::new();
+                    for (start, step) in [(0, 8), (4, 8), (2, 4), (1, 2)] {
+                        let mut y = start;
+                        while y < h {
+                            v.push(y);
+                            y += step;
+                        }
+                    }
+                    v
+                } else {
+                    (0..h).collect()
+                };
+                for (n, y) in rows.iter().enumerate() {
+                    for x in 0..w {
+                        let Some(&c) = idx.get(n * w + x) else { continue };
+                        if Some(c) == trans || (c as usize) * 3 + 2 >= pal.len() {
+                            continue;
+                        }
+                        let (cx, cy) = (left + x, top + y);
+                        if cx >= sw || cy >= sh {
+                            continue;
+                        }
+                        let o = (cy * sw + cx) * 4;
+                        canvas[o] = pal[c as usize * 3];
+                        canvas[o + 1] = pal[c as usize * 3 + 1];
+                        canvas[o + 2] = pal[c as usize * 3 + 2];
+                        canvas[o + 3] = 255;
+                    }
+                }
+                return Some((sw, sh, canvas));
+            }
+            _ => return None,
+        }
+    }
+}

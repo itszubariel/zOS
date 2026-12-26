@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::css::{self, Align, El, Rule, Style};
+use crate::css::{self, Align, Disp, El, Rule, Style, Track};
 
 #[derive(Clone)]
 pub struct Span {
@@ -24,6 +24,7 @@ pub enum Kind {
     Quote,
     Image(u16),
     Field(u16),
+    Grid(u16),
 }
 
 #[derive(Clone)]
@@ -45,6 +46,57 @@ impl Block {
         Block { kind, spans, indent, bullet, bg: None, align: Align::Left, mt: None, mb: None, ml: 0, label: false }
     }
 }
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum GridKind {
+    Table,
+    Flex,
+    Cols,
+}
+
+#[derive(Clone)]
+pub struct Cell {
+    pub blocks: Vec<Block>,
+    pub bg: Option<u32>,
+    pub span: u8,
+    pub grow: u8,
+    pub header: bool,
+    pub width: Option<(u16, bool)>,
+}
+
+impl Cell {
+    fn new() -> Cell {
+        Cell { blocks: Vec::new(), bg: None, span: 1, grow: 0, header: false, width: None }
+    }
+}
+
+#[derive(Clone)]
+pub struct Grid {
+    pub kind: GridKind,
+    pub rows: Vec<Vec<Cell>>,
+    pub border: bool,
+    pub gap: i16,
+    pub justify: u8,
+    pub wrap: bool,
+    pub tracks: Vec<Track>,
+    pub auto_min: u16,
+    pub center: bool,
+    pub width: Option<(u16, bool)>,
+}
+
+struct Open {
+    grid: Grid,
+    saved: Vec<Block>,
+    stray: Vec<Block>,
+    cell: Option<Cell>,
+    anon: bool,
+    row: Vec<Cell>,
+    depth: usize,
+    base: usize,
+}
+
+const MAX_GRIDS: usize = 300;
+const MAX_NEST: usize = 5;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum FieldKind {
@@ -99,6 +151,7 @@ pub struct Doc {
     pub forms: Vec<Form>,
     pub fields: Vec<Field>,
     pub sheets: Vec<String>,
+    pub grids: Vec<Grid>,
 }
 
 #[derive(Clone)]
@@ -229,6 +282,7 @@ struct B {
     sel: Option<usize>,
     opt: Option<(Option<String>, bool, String)>,
     btn: Option<usize>,
+    open_grids: Vec<Open>,
 }
 
 fn flag(attrs: &str, name: &str) -> bool {
@@ -260,6 +314,91 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
 }
 
 impl B {
+    fn grid_base(&self) -> usize {
+        self.open_grids.last().map(|g| g.base).unwrap_or(0)
+    }
+
+    fn start_grid(&mut self, grid: Grid) {
+        self.flush();
+        let saved = core::mem::take(&mut self.doc.blocks);
+        let depth = self.stack.len();
+        self.open_grids.push(Open { grid, saved, stray: Vec::new(), cell: None, anon: false, row: Vec::new(), depth, base: depth });
+    }
+
+    fn begin_cell(&mut self, cell: Cell, anon: bool) {
+        self.end_cell();
+        self.flush();
+        if let Some(g) = self.open_grids.last_mut() {
+            g.stray.extend(core::mem::take(&mut self.doc.blocks));
+            g.cell = Some(cell);
+            g.anon = anon;
+        }
+    }
+
+    fn end_cell(&mut self) {
+        if self.open_grids.last().map(|g| g.cell.is_none()).unwrap_or(true) {
+            return;
+        }
+        self.flush();
+        let blocks = core::mem::take(&mut self.doc.blocks);
+        let Some(g) = self.open_grids.last_mut() else { return };
+        if let Some(mut c) = g.cell.take() {
+            c.blocks = blocks;
+            if c.header && g.grid.kind == GridKind::Table {
+                self.bold = self.bold.saturating_sub(1);
+            }
+            if !c.blocks.is_empty() || g.grid.kind == GridKind::Table {
+                g.row.push(c);
+            }
+        }
+        g.anon = false;
+    }
+
+    fn end_row(&mut self) {
+        self.end_cell();
+        if let Some(g) = self.open_grids.last_mut() {
+            if !g.row.is_empty() {
+                let r = core::mem::take(&mut g.row);
+                g.grid.rows.push(r);
+            }
+        }
+    }
+
+    fn end_grid(&mut self) {
+        self.end_row();
+        let Some(mut g) = self.open_grids.pop() else { return };
+        if g.grid.kind != GridKind::Table && !g.row.is_empty() {
+            g.grid.rows.push(core::mem::take(&mut g.row));
+        }
+        self.doc.blocks = g.saved;
+        self.doc.blocks.append(&mut g.stray);
+        if g.grid.rows.is_empty() || self.doc.grids.len() >= MAX_GRIDS {
+            return;
+        }
+        let id = self.doc.grids.len() as u16;
+        self.doc.grids.push(g.grid);
+        let indent = (self.lists.len() as u8).min(6) + self.quote.min(3) as u8;
+        self.doc.blocks.push(Block::plain(Kind::Grid(id), Vec::new(), indent, String::new()));
+    }
+
+    fn end_grids_to(&mut self, depth: usize) {
+        while self.open_grids.last().map(|g| g.depth > depth).unwrap_or(false) {
+            self.end_grid();
+        }
+        if depth == 0 {
+            while !self.open_grids.is_empty() {
+                self.end_grid();
+            }
+        }
+    }
+
+    fn flex_slot(&self) -> bool {
+        match self.open_grids.last() {
+            Some(g) => g.grid.kind != GridKind::Table && self.stack.len() == g.depth,
+            None => false,
+        }
+    }
+
     fn add_field(&mut self, mut f: Field) {
         if self.doc.fields.len() >= MAX_FIELDS {
             return;
@@ -348,7 +487,8 @@ impl B {
 
     fn style_block(&self, blk: &mut Block) {
         let mut ml = 0i32;
-        for e in &self.stack {
+        let base = self.grid_base();
+        for e in self.stack.iter().skip(base) {
             if !matches!(e.tag.as_str(), "html" | "body" | "ul" | "ol") {
                 ml += e.style.ml.unwrap_or(0) as i32;
             }
@@ -363,7 +503,7 @@ impl B {
             }
         }
         if let Some(e) = self.stack.last() {
-            blk.align = e.style.align.unwrap_or(Align::Left);
+            blk.align = e.style.align.unwrap_or(if self.stack.iter().skip(base).any(|x| x.tag == "th") { Align::Center } else { Align::Left });
             if matches!(e.tag.as_str(), "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" | "blockquote" | "pre" | "dd" | "dt") {
                 blk.mt = e.style.mt;
                 blk.mb = e.style.mb;
@@ -396,6 +536,9 @@ impl B {
             return;
         }
         let t = ascii(&decode_entities(raw));
+        if self.flex_slot() && self.open_grids.last().map(|g| g.cell.is_none()).unwrap_or(false) && !t.trim().is_empty() && self.opt.is_none() && !self.in_title {
+            self.begin_cell(Cell::new(), true);
+        }
         if let Some(o) = self.opt.as_mut() {
             o.2.push_str(&t);
             return;
@@ -440,6 +583,7 @@ impl B {
             return;
         }
         let mut pending: Option<El> = None;
+        let mut want: Option<Grid> = None;
         if !matches!(name, "br" | "hr" | "img" | "input" | "meta" | "link" | "area" | "base" | "col" | "embed" | "source" | "wbr" | "param" | "track") && self.stack.len() < 200 {
             let el = El {
                 tag: name.to_string(),
@@ -463,8 +607,40 @@ impl B {
                     self.doc.text = st.color;
                 }
             }
+            if self.open_grids.len() < MAX_NEST && self.doc.grids.len() + self.open_grids.len() < MAX_GRIDS {
+                let kind = if name == "table" {
+                    Some(GridKind::Table)
+                } else if st.disp == Disp::Flex && !st.column {
+                    Some(GridKind::Flex)
+                } else if st.disp == Disp::Grid && (!st.tracks.is_empty() || st.auto_min > 0) {
+                    Some(GridKind::Cols)
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
+                    let wattr = attr(attrs, "width").and_then(|w| {
+                        let w = w.trim().to_string();
+                        if let Some(p) = w.strip_suffix('%') { p.trim().parse::<u16>().ok().map(|v| (v.min(100), true)) } else { w.trim_end_matches("px").parse::<u16>().ok().map(|v| (v, false)) }
+                    });
+                    let center = st.center || attr(attrs, "align").map(|a| a.trim().eq_ignore_ascii_case("center")).unwrap_or(false);
+                    let border = st.border || attr(attrs, "border").map(|b| b.trim() != "0").unwrap_or_else(|| flag(attrs, "border"));
+                    want = Some(Grid { kind, rows: Vec::new(), border, gap: st.gap, justify: st.justify, wrap: st.wrap, tracks: st.tracks.clone(), auto_min: st.auto_min, center, width: st.width.or(wattr) });
+                }
+            }
             el.style = st;
             pending = Some(el);
+        }
+        let mut slot_started = false;
+        if want.is_none() && self.flex_slot() && !matches!(name, "br" | "script" | "style" | "link" | "meta" | "head" | "title" | "base" | "td" | "th" | "tr") {
+            let grow = pending.as_ref().map(|e| e.style.grow).unwrap_or(0);
+            let bg = pending.as_ref().and_then(|e| e.style.bg);
+            let width = pending.as_ref().and_then(|e| e.style.width);
+            let mut c = Cell::new();
+            c.grow = grow;
+            c.bg = bg;
+            c.width = width;
+            self.begin_cell(c, false);
+            slot_started = true;
         }
         match name {
             "head" | "script" | "style" | "noscript" | "svg" | "canvas" | "iframe" | "object" | "template" | "textarea" => {
@@ -561,7 +737,7 @@ impl B {
                 }
             }
             "title" => self.in_title = true,
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = Some(name.as_bytes()[1] - b'0');
@@ -598,8 +774,30 @@ impl B {
                     self.push_text("\n");
                 }
             }
+            "tr" => {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    self.end_row();
+                } else {
+                    self.flush();
+                }
+            }
             "td" | "th" => {
-                if !self.cur.is_empty() {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    let mut c = Cell::new();
+                    c.header = name == "th";
+                    c.bg = pending.as_ref().and_then(|e| e.style.bg);
+                    c.span = attr(attrs, "colspan").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).clamp(1, 20);
+                    c.width = pending.as_ref().and_then(|e| e.style.width).or_else(|| {
+                        attr(attrs, "width").and_then(|w| {
+                            let w = w.trim().to_string();
+                            if let Some(p) = w.strip_suffix('%') { p.trim().parse::<u16>().ok().map(|v| (v.min(100), true)) } else { w.trim_end_matches("px").parse::<u16>().ok().map(|v| (v, false)) }
+                        })
+                    });
+                    if c.header {
+                        self.bold += 1;
+                    }
+                    self.begin_cell(c, false);
+                } else if !self.cur.is_empty() {
                     self.push_text("   ");
                 }
             }
@@ -622,9 +820,6 @@ impl B {
                 let lower = src.to_ascii_lowercase();
                 let usable = !src.is_empty()
                     && !lower.starts_with("data:")
-                    && !lower.contains(".svg")
-                    && !lower.contains(".gif")
-                    && !lower.contains(".webp")
                     && !lower.contains(".avif")
                     && self.doc.images.len() < 40;
                 let num = |n: &str| attr(attrs, n).and_then(|v| v.trim().trim_end_matches("px").parse::<u16>().ok()).unwrap_or(0);
@@ -642,10 +837,20 @@ impl B {
             }
             _ => {}
         }
+        let mut pushed = false;
         if self.skip.is_none() {
             if let Some(el) = pending {
                 self.stack.push(el);
+                pushed = true;
             }
+        }
+        if let Some(g) = want {
+            if pushed {
+                self.start_grid(g);
+            }
+        }
+        if slot_started && !pushed {
+            self.end_cell();
         }
     }
 
@@ -661,6 +866,18 @@ impl B {
         }
         match name {
             "title" => self.in_title = false,
+            "tr" => {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    self.end_row();
+                } else {
+                    self.flush();
+                }
+            }
+            "td" | "th" => {
+                if self.open_grids.last().map(|g| g.grid.kind == GridKind::Table).unwrap_or(false) {
+                    self.end_cell();
+                }
+            }
             "form" => {
                 self.flush();
                 self.form = None;
@@ -677,7 +894,7 @@ impl B {
                     f.placeholder = if !label.is_empty() { label } else if !f.value.is_empty() { f.value.clone() } else { "Submit".to_string() };
                 }
             }
-            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "tr" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
+            "p" | "div" | "section" | "article" | "header" | "footer" | "nav" | "main" | "aside" | "fieldset" | "table" | "thead" | "tbody" | "tfoot" | "figure" | "figcaption" | "address" | "dl" | "dt" | "dd" | "details" | "summary" | "caption" | "li" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = None;
@@ -700,7 +917,11 @@ impl B {
             _ => {}
         }
         if let Some(p) = self.stack.iter().rposition(|e| e.tag == name) {
+            self.end_grids_to(p);
             self.stack.truncate(p);
+            if self.flex_slot() && self.open_grids.last().map(|g| g.cell.is_some()).unwrap_or(false) {
+                self.end_cell();
+            }
         }
     }
 }
@@ -717,7 +938,7 @@ pub fn parse(html: &str, base: &str) -> Doc {
 }
 
 pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None };
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None, open_grids: Vec::new() };
     for sheet in sheets {
         css::parse_sheet(sheet, &mut b.rules);
     }
@@ -793,6 +1014,7 @@ pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
         let text = String::from_utf8_lossy(&s[start..i]);
         b.text(&text);
     }
+    b.end_grids_to(0);
     b.flush();
     b.doc.title = b.doc.title.trim().to_string();
     b.doc

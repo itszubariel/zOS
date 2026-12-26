@@ -36,7 +36,7 @@ const works = [
 
 const notYet = [
   "Real hardware: USB, SATA, NVMe and sound have only run in QEMU",
-  "The browser has no JavaScript, tables or flexbox",
+  "The browser has no JavaScript and only simple layouts",
   "Terminal, Notes and Snake still run inside the kernel",
   "Intel HD Audio, which most real PCs use, is missing",
   "The desktop itself runs on one core",

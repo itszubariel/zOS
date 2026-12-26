@@ -69,6 +69,19 @@ boxes and radios, the selected option, the button that was used) and either appe
 `http::post_form` (POST); redirects other than 307 and 308 turn a POST into a GET. Reloading a page that came from a POST sends
 it again.
 
+Layout is a recursive function over blocks. A `<table>` becomes one `Kind::Grid` block that owns its rows and cells, and every
+cell owns its own list of blocks, so tables nest. A container with `display: flex` (row direction) or a `display: grid` with
+`grid-template-columns` becomes a grid block in the same way, one cell per child element. `flow()` lays out a list of blocks inside
+a horizontal range; `grid()` measures the natural and minimum width of every cell (`measure()`), picks column widths
+(`fit()`: natural widths when they fit, otherwise the minimum plus a share of what is left) and calls `flow()` for each cell inside
+its column. Flex rows honour `flex-grow`, `gap`, `justify-content` and `flex-wrap`; grids honour `fr`, pixel and
+`repeat(auto-fit, minmax(...))` tracks. Nesting stops at five levels.
+
+Images are decoded by `imgdec.rs`. PNG and JPEG use `zune`; `gif.rs` (LZW, first frame, transparency, interlacing),
+`webp.rs` (the lossless VP8L format with all four transforms, colour cache and meta prefix codes; lossy VP8 is not supported) and `svg.rs`
+(a small renderer: shapes, paths with curves, transforms, fills and strokes with an anti-aliasing scanline filler; no gradients,
+text, clipping or CSS) are written in this repository.
+
 ## Packages, updates and the website
 `apps/src/pkg.rs` implements `pkg`. The index is a JSON file (`format`, `updated`, and `packages`, each with a name, a
 version, a kind, a description and a list of files with `path`, `dest`, `size` and `sha256`); `net/src/json.rs` is a

@@ -1,5 +1,5 @@
 use super::errpage;
-use super::html::{self, Doc, FieldKind, Kind, NO_FORM};
+use super::html::{self, Block, Doc, FieldKind, GridKind, Kind, NO_FORM};
 use super::imgdec::{self, Bitmap};
 use kernel::drivers::keyboard::{Key, KeyEvent};
 use gfx::{self, font, Canvas};
@@ -88,6 +88,7 @@ struct Line {
     bullet: Option<(i32, String)>,
     image: Option<(Vec<u32>, i32, i32, i32)>,
     bgbox: Option<(i32, i32, u32)>,
+    frame: Option<(i32, i32)>,
     fields: Vec<FieldBox>,
 }
 struct FieldBox {
@@ -96,6 +97,8 @@ struct FieldBox {
     w: i32,
     h: i32,
 }
+const CELL_PAD: i32 = 6;
+
 struct Layout {
     page_bg: Option<u32>,
     text: Option<u32>,
@@ -167,7 +170,7 @@ const HOME: &str = "<h1>zOS Browser</h1>\
 <li><a href=\"http://info.cern.ch\">info.cern.ch</a> - the very first website</li>\
 <li><a href=\"http://example.com\">example.com</a> - the classic example page</li>\
 <li><a href=\"https://zosrs.com/start\">zosrs.com/start</a> - the zOS project start page</li></ul>\
-<hr><p>This is a small reader-style browser: it shows text, headings, lists and links. It applies a small part of CSS (colours, backgrounds, sizes, alignment, including linked stylesheets) and fills in simple forms, but it has no JavaScript. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3, or TLS 1.2 for servers that do not speak 1.3, and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page.</p>";
+<hr><p>This is a small reader-style browser: it shows text, headings, lists, links, tables and simple flex and grid layouts. It applies a small part of CSS (colours, backgrounds, sizes, alignment, including linked stylesheets) and fills in simple forms, but it has no JavaScript. Press Esc to stop a page that is loading. HTTPS uses TLS 1.3, or TLS 1.2 for servers that do not speak 1.3, and certificates are checked against the Mozilla root list; a site that fails the check gets a warning page.</p>";
 
 fn encode(q: &str) -> String {
     let mut o = String::new();
@@ -413,11 +416,16 @@ impl Browser {
     fn do_layout(doc: &Doc, width: i32, imgs: &[Img]) -> Layout {
         let cw = (width - 40).clamp(120, 840);
         let left = (width - cw) / 2;
-        let xmax_all = left + cw;
         let mut lines: Vec<Line> = Vec::new();
-        let mut y = 18;
+        let y = Self::flow(doc, &doc.blocks, left, left + cw, 18, &mut lines, imgs, 0);
+        Layout { page_bg: doc.bg, text: doc.text, width, lines, height: y + 24 }
+    }
+
+    fn flow(doc: &Doc, blocks: &[Block], left: i32, xmax_all: i32, y0: i32, lines: &mut Vec<Line>, imgs: &[Img], depth: u8) -> i32 {
+        let mut y = y0;
         let mut field_row: Option<usize> = None;
-        for (bi, b) in doc.blocks.iter().enumerate() {
+        let compact = depth > 0;
+        for (bi, b) in blocks.iter().enumerate() {
             if !matches!(b.kind, Kind::Field(_)) && !b.label {
                 field_row = None;
             }
@@ -443,16 +451,9 @@ impl Browser {
                 let f = &doc.fields[id as usize];
                 let x0 = left + b.indent as i32 * 22;
                 let room = (xmax_all - x0).max(160);
-                let (w, h) = match f.kind {
-                    FieldKind::Text | FieldKind::Password => (((if f.size > 0 { f.size as i32 } else { 22 }) * 9 + 24).clamp(120, room), 30),
-                    FieldKind::TextArea => ((if f.size > 0 { f.size as i32 * 9 + 24 } else { 480 }).clamp(160, room), (if f.rows > 0 { f.rows as i32 } else { 4 }).clamp(2, 12) * 20 + 14),
-                    FieldKind::Select => {
-                        let mw = f.options.iter().map(|o| gfx::text_width_sz(&o.1, 14, false)).max().unwrap_or(60);
-                        ((mw + 48).clamp(120, room), 30)
-                    }
-                    FieldKind::Checkbox | FieldKind::Radio => (20, 20),
-                    FieldKind::Submit => ((gfx::text_width_sz(&f.placeholder, 14, true) + 32).clamp(70, room), 30),
-                    FieldKind::Hidden => continue,
+                let (w, h) = match Self::field_wh(f, room) {
+                    Some(v) => v,
+                    None => continue,
                 };
                 if f.inline {
                     if let Some(li) = field_row {
@@ -509,13 +510,20 @@ impl Browser {
                 }
                 continue;
             }
+            if let Kind::Grid(gid) = b.kind {
+                if let Some(g) = doc.grids.get(gid as usize) {
+                    let x0 = left + b.indent as i32 * 22 + b.ml as i32;
+                    y = Self::grid(doc, g, x0, xmax_all, y, lines, imgs, depth);
+                }
+                continue;
+            }
             if b.kind == Kind::Rule {
                 lines.push(Line { y: y + 8, h: 1, rule: Some((left, xmax_all)), ..Default::default() });
                 y += 18;
                 continue;
             }
             if b.kind == Kind::Pre {
-                let cols = ((cw - 28) / font::CW).max(8) as usize;
+                let cols = ((xmax_all - left - 28) / font::CW).max(8) as usize;
                 y += 6;
                 lines.push(Line { y, h: 8, pre_bg: Some((left, xmax_all)), ..Default::default() });
                 y += 8;
@@ -544,9 +552,9 @@ impl Browser {
             }
             let base = b.spans.iter().find(|s| !s.text.trim().is_empty()).and_then(|s| s.size).unwrap_or(16);
             let (size, top, bot): (u16, i32, i32) = match b.kind {
-                Kind::Heading(n) => ([30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1], if bi > 0 { 16 } else { 0 }, 8),
-                Kind::Item => (base, 0, 4),
-                _ => (base, 0, 10),
+                Kind::Heading(n) => ([30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1], if bi > 0 && !compact { 16 } else { 0 }, if compact { 4 } else { 8 }),
+                Kind::Item => (base, 0, if compact { 2 } else { 4 }),
+                _ => (base, 0, if compact { 3 } else { 10 }),
             };
             let top = b.mt.map(|m| m as i32).unwrap_or(top);
             let bot = b.mb.map(|m| m as i32).unwrap_or(bot);
@@ -623,7 +631,358 @@ impl Browser {
                 lines[i].h = y - block_top;
             }
         }
-        Layout { page_bg: doc.bg, text: doc.text, width, lines, height: y + 24 }
+        y
+    }
+
+    fn field_wh(f: &html::Field, room: i32) -> Option<(i32, i32)> {
+        Some(match f.kind {
+            FieldKind::Text | FieldKind::Password => (((if f.size > 0 { f.size as i32 } else { 22 }) * 9 + 24).clamp(120, room), 30),
+            FieldKind::TextArea => ((if f.size > 0 { f.size as i32 * 9 + 24 } else { 480 }).clamp(160, room), (if f.rows > 0 { f.rows as i32 } else { 4 }).clamp(2, 12) * 20 + 14),
+            FieldKind::Select => {
+                let mw = f.options.iter().map(|o| gfx::text_width_sz(&o.1, 14, false)).max().unwrap_or(60);
+                ((mw + 48).clamp(120, room), 30)
+            }
+            FieldKind::Checkbox | FieldKind::Radio => (20, 20),
+            FieldKind::Submit => ((gfx::text_width_sz(&f.placeholder, 14, true) + 32).clamp(70, room), 30),
+            FieldKind::Hidden => return None,
+        })
+    }
+
+    fn measure(doc: &Doc, blocks: &[Block], imgs: &[Img], depth: u8) -> (i32, i32) {
+        let (mut mx, mut mn) = (0, 0);
+        for b in blocks {
+            let pad = b.indent as i32 * 22 + b.ml as i32 + match b.kind { Kind::Item => 20, Kind::Quote => 16, _ => 0 };
+            let (a, c) = match b.kind {
+                Kind::Field(id) => match doc.fields.get(id as usize).and_then(|f| Self::field_wh(f, 600)) {
+                    Some((w, _)) => (w, w),
+                    None => (0, 0),
+                },
+                Kind::Image(id) => match (imgs.get(id as usize), doc.images.get(id as usize)) {
+                    (Some(Img::Ready(bm)), Some(r)) => {
+                        let w = if r.w > 0 { r.w as i32 } else { bm.w };
+                        (w, 40.min(w))
+                    }
+                    (_, Some(r)) if r.w > 0 => (r.w as i32, 40.min(r.w as i32)),
+                    _ => {
+                        let t = b.spans.first().map(|s| s.text.as_str()).unwrap_or("");
+                        let w = if t.is_empty() { 0 } else { gfx::text_width_sz(t, 14, false) + 12 };
+                        (w, w.min(60))
+                    }
+                },
+                Kind::Rule => (0, 0),
+                Kind::Grid(gid) => match doc.grids.get(gid as usize) {
+                    Some(g) if depth < 5 => Self::measure_grid(doc, g, imgs, depth + 1),
+                    _ => (0, 0),
+                },
+                Kind::Pre => {
+                    let mut text = String::new();
+                    for sp in &b.spans {
+                        text.push_str(&sp.text);
+                    }
+                    let longest = text.split('\n').map(|l| l.chars().count()).max().unwrap_or(0) as i32;
+                    (longest * font::CW + 28, (longest.min(12)) * font::CW)
+                }
+                _ => {
+                    let size = match b.kind {
+                        Kind::Heading(n) => [30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1],
+                        _ => b.spans.iter().find(|s| !s.text.trim().is_empty()).and_then(|s| s.size).unwrap_or(16),
+                    };
+                    let (mut line_w, mut best, mut word_best) = (0, 0, 0);
+                    for sp in &b.spans {
+                        let bold = sp.bold || matches!(b.kind, Kind::Heading(_));
+                        let msize = if sp.mono { font::MONO } else { sp.size.unwrap_or(size) };
+                        let tw = |t: &str| if sp.mono { font::CW * t.len() as i32 } else { gfx::text_width_sz(t, msize, bold) };
+                        for (si, seg) in sp.text.split('\n').enumerate() {
+                            if si > 0 {
+                                best = best.max(line_w);
+                                line_w = 0;
+                            }
+                            for word in seg.split(' ').filter(|w| !w.is_empty()) {
+                                let w = tw(word);
+                                word_best = word_best.max(w);
+                                line_w += w + tw(" ");
+                            }
+                        }
+                    }
+                    best = best.max(line_w);
+                    (best, word_best)
+                }
+            };
+            mx = mx.max(a + pad);
+            mn = mn.max(c + pad);
+        }
+        (mx, mn)
+    }
+
+    fn table_cols(doc: &Doc, g: &html::Grid, imgs: &[Img], depth: u8) -> (Vec<i32>, Vec<i32>) {
+        let n = g.rows.iter().map(|r| r.iter().map(|c| c.span as usize).sum::<usize>()).max().unwrap_or(0).min(40);
+        let mut nat = alloc::vec![0i32; n];
+        let mut min = alloc::vec![0i32; n];
+        let pad = 2 * CELL_PAD + 1;
+        for pass in 0..2 {
+            for row in &g.rows {
+                let mut col = 0;
+                for c in row {
+                    let span = (c.span as usize).max(1);
+                    if col + span > n {
+                        break;
+                    }
+                    let (mut a, mut m) = Self::measure(doc, &c.blocks, imgs, depth);
+                    a += pad;
+                    m += pad;
+                    if let Some((w, false)) = c.width {
+                        a = a.max(w as i32 + pad);
+                        m = m.max(w as i32 + pad).min(a);
+                    }
+                    m = m.min(a);
+                    if span == 1 && pass == 0 {
+                        nat[col] = nat[col].max(a);
+                        min[col] = min[col].max(m);
+                    } else if span > 1 && pass == 1 {
+                        let have: i32 = nat[col..col + span].iter().sum();
+                        if a > have {
+                            let add = (a - have) / span as i32 + 1;
+                            for k in col..col + span {
+                                nat[k] += add;
+                            }
+                        }
+                        let have: i32 = min[col..col + span].iter().sum();
+                        if m > have {
+                            let add = (m - have) / span as i32 + 1;
+                            for k in col..col + span {
+                                min[k] += add;
+                            }
+                        }
+                    }
+                    col += span;
+                }
+            }
+        }
+        (nat, min)
+    }
+
+    fn measure_grid(doc: &Doc, g: &html::Grid, imgs: &[Img], depth: u8) -> (i32, i32) {
+        match g.kind {
+            GridKind::Table => {
+                let (nat, min) = Self::table_cols(doc, g, imgs, depth);
+                (nat.iter().sum(), min.iter().sum())
+            }
+            _ => {
+                let items: Vec<&html::Cell> = g.rows.iter().flatten().collect();
+                let gap = g.gap as i32;
+                let cols = if g.kind == GridKind::Cols { g.tracks.len().max(1) } else { items.len().max(1) };
+                let mut best = (0, 0);
+                for chunk in items.chunks(cols) {
+                    let (mut a, mut m) = (0, 0);
+                    for c in chunk {
+                        let (ca, cm) = Self::measure(doc, &c.blocks, imgs, depth);
+                        a += ca + gap;
+                        m = m.max(cm);
+                    }
+                    best.0 = i32::max(best.0, a - gap);
+                    best.1 = i32::max(best.1, if g.wrap { m } else { chunk.iter().map(|c| Self::measure(doc, &c.blocks, imgs, depth).1).sum::<i32>() });
+                }
+                best
+            }
+        }
+    }
+
+    fn fit(nat: &[i32], min: &[i32], target: i32) -> Vec<i32> {
+        let total: i32 = nat.iter().sum();
+        let summin: i32 = min.iter().sum();
+        if total == 0 {
+            return nat.to_vec();
+        }
+        if total <= target {
+            let extra = target - total;
+            return nat.iter().map(|&w| w + (extra as i64 * w as i64 / total as i64) as i32).collect();
+        }
+        if summin >= target {
+            return nat.iter().zip(min).map(|(_, &m)| (m as i64 * target as i64 / summin.max(1) as i64) as i32).collect();
+        }
+        let span = (total - summin).max(1) as i64;
+        nat.iter().zip(min).map(|(&a, &m)| m + ((a - m) as i64 * (target - summin) as i64 / span) as i32).collect()
+    }
+
+    fn cell_box(lines: &mut Vec<Line>, x: i32, w: i32, y: i32, bg: Option<u32>, frame: bool, doc_bg: Option<u32>) -> (Option<usize>, Option<usize>) {
+        let b = match bg.filter(|c| Some(*c) != doc_bg) {
+            Some(c) => {
+                lines.push(Line { y, h: 0, bgbox: Some((x, x + w, c)), ..Default::default() });
+                Some(lines.len() - 1)
+            }
+            None => None,
+        };
+        let f = if frame {
+            lines.push(Line { y, h: 0, frame: Some((x, x + w)), ..Default::default() });
+            Some(lines.len() - 1)
+        } else {
+            None
+        };
+        (b, f)
+    }
+
+    fn grid(doc: &Doc, g: &html::Grid, x0: i32, xmax: i32, y0: i32, lines: &mut Vec<Line>, imgs: &[Img], depth: u8) -> i32 {
+        if depth >= 5 {
+            return y0;
+        }
+        let room = (xmax - x0).max(40);
+        let explicit = match g.width {
+            Some((p, true)) => Some((room * p as i32 / 100).max(40)),
+            Some((w, false)) => Some((w as i32).clamp(40, room)),
+            None => None,
+        };
+        let mut y = y0;
+        let gap = g.gap as i32;
+        let after = if depth > 0 { 3 } else { 10 };
+        if g.kind == GridKind::Table {
+            let (nat, min) = Self::table_cols(doc, g, imgs, depth + 1);
+            if nat.is_empty() {
+                return y;
+            }
+            let total: i32 = nat.iter().sum();
+            let target = match explicit {
+                Some(w) => w,
+                None => total.min(room),
+            };
+            let widths = Self::fit(&nat, &min, target);
+            let tw: i32 = widths.iter().sum();
+            let tx = if g.center { x0 + (room - tw).max(0) / 2 } else { x0 };
+            for row in &g.rows {
+                let mut col = 0;
+                let mut x = tx;
+                let mut boxes: Vec<(Option<usize>, Option<usize>)> = Vec::new();
+                let mut row_end = y;
+                for c in row {
+                    let span = (c.span as usize).max(1);
+                    if col + span > widths.len() {
+                        break;
+                    }
+                    let w: i32 = widths[col..col + span].iter().sum();
+                    boxes.push(Self::cell_box(lines, x, w, y, c.bg, g.border, doc.bg));
+                    let ye = Self::flow(doc, &c.blocks, x + CELL_PAD, x + w - CELL_PAD, y + CELL_PAD / 2, lines, imgs, depth + 1);
+                    row_end = row_end.max(ye + CELL_PAD / 2);
+                    x += w;
+                    col += span;
+                }
+                let rh = (row_end - y).max(20);
+                for (b, f) in boxes {
+                    if let Some(i) = b {
+                        lines[i].h = rh;
+                    }
+                    if let Some(i) = f {
+                        lines[i].h = rh;
+                    }
+                }
+                y += rh;
+            }
+            return y + after;
+        }
+        let items: Vec<&html::Cell> = g.rows.iter().flatten().collect();
+        if items.is_empty() {
+            return y;
+        }
+        let avail = explicit.unwrap_or(room);
+        let ax = if g.center { x0 + (room - avail).max(0) / 2 } else { x0 };
+        let mut rows: Vec<Vec<(usize, i32)>> = Vec::new();
+        let mut col_widths: Option<Vec<i32>> = None;
+        if g.kind == GridKind::Cols {
+            let mut tracks = g.tracks.clone();
+            if g.auto_min > 0 {
+                let n = ((avail + gap) / (g.auto_min as i32 + gap)).clamp(1, 12) as usize;
+                tracks = alloc::vec![crate::css::Track::Fr(4); n];
+            }
+            let n = tracks.len().max(1);
+            let fixed: i32 = tracks.iter().map(|t| if let crate::css::Track::Px(p) = t { *p as i32 } else { 0 }).sum();
+            let frs: i32 = tracks.iter().map(|t| if let crate::css::Track::Fr(f) = t { *f as i32 } else { 0 }).sum();
+            let left_over = (avail - fixed - gap * (n as i32 - 1)).max(n as i32 * 20);
+            let widths: Vec<i32> = tracks.iter().map(|t| match t {
+                crate::css::Track::Px(p) => (*p as i32).min(avail),
+                crate::css::Track::Fr(f) => left_over * *f as i32 / frs.max(1),
+            }).collect();
+            for chunk in (0..items.len()).collect::<Vec<_>>().chunks(n) {
+                rows.push(chunk.iter().enumerate().map(|(k, &i)| (i, widths[k])).collect());
+            }
+            col_widths = Some(widths);
+        } else {
+            let nats: Vec<(i32, i32)> = items.iter().map(|c| {
+                let (a, m) = Self::measure(doc, &c.blocks, imgs, depth + 1);
+                match c.width {
+                    Some((w, false)) => (w as i32, (w as i32).min(m.max(20))),
+                    Some((p, true)) => (avail * p as i32 / 100, 20),
+                    None => (a.clamp(20, avail), m.clamp(10, avail)),
+                }
+            }).collect();
+            let mut line: Vec<usize> = Vec::new();
+            let mut used = 0;
+            let mut groups: Vec<Vec<usize>> = Vec::new();
+            for (i, n) in nats.iter().enumerate() {
+                if g.wrap && !line.is_empty() && used + gap + n.0 > avail {
+                    groups.push(core::mem::take(&mut line));
+                    used = 0;
+                }
+                used += n.0 + if line.is_empty() { 0 } else { gap };
+                line.push(i);
+            }
+            if !line.is_empty() {
+                groups.push(line);
+            }
+            for grp in groups {
+                let nat: Vec<i32> = grp.iter().map(|&i| nats[i].0).collect();
+                let min: Vec<i32> = grp.iter().map(|&i| nats[i].1).collect();
+                let gaps = gap * (grp.len() as i32 - 1);
+                let total: i32 = nat.iter().sum::<i32>() + gaps;
+                let mut widths = nat.clone();
+                if total > avail {
+                    widths = Self::fit(&nat, &min, (avail - gaps).max(grp.len() as i32 * 10));
+                } else {
+                    let extra = avail - total;
+                    let grow: i32 = grp.iter().map(|&i| items[i].grow as i32).sum();
+                    if grow > 0 {
+                        for (k, &i) in grp.iter().enumerate() {
+                            widths[k] += extra * items[i].grow as i32 / grow;
+                        }
+                    }
+                }
+                rows.push(grp.iter().enumerate().map(|(k, &i)| (i, widths[k])).collect());
+            }
+        }
+        let _ = col_widths.take();
+        for row in rows {
+            let used: i32 = row.iter().map(|r| r.1).sum::<i32>() + gap * (row.len() as i32 - 1);
+            let free = (avail - used).max(0);
+            let grow_any = g.kind == GridKind::Flex && row.iter().any(|r| items[r.0].grow > 0);
+            let (mut x, mut step) = (ax, gap);
+            if g.kind == GridKind::Flex && !grow_any {
+                match g.justify {
+                    1 => x += free / 2,
+                    2 => x += free,
+                    3 if row.len() > 1 => step = gap + free / (row.len() as i32 - 1),
+                    4 => {
+                        let s = free / row.len() as i32;
+                        x += s / 2;
+                        step = gap + s;
+                    }
+                    _ => {}
+                }
+            }
+            let mut boxes = Vec::new();
+            let mut row_end = y;
+            for (i, w) in row {
+                let c = items[i];
+                boxes.push(Self::cell_box(lines, x, w, y, c.bg, false, doc.bg));
+                let ye = Self::flow(doc, &c.blocks, x, x + w, y, lines, imgs, depth + 1);
+                row_end = row_end.max(ye);
+                x += w + step;
+            }
+            let rh = row_end - y;
+            for (b, _) in boxes {
+                if let Some(i) = b {
+                    lines[i].h = rh;
+                }
+            }
+            y += rh + gap;
+        }
+        y + after
     }
 
     fn max_scroll(&self) -> i32 {
@@ -1203,6 +1562,12 @@ impl App for Browser {
                 let sy = TOOL_H + y;
                 if let Some((x0, x1, c)) = line.bgbox {
                     page.fill_rect(x0, sy, x1 - x0, line.h, c);
+                }
+                if let Some((x0, x1)) = line.frame {
+                    page.fill_rect(x0, sy, x1 - x0, 1, theme.border);
+                    page.fill_rect(x0, sy + line.h - 1, x1 - x0, 1, theme.border);
+                    page.fill_rect(x0, sy, 1, line.h, theme.border);
+                    page.fill_rect(x1 - 1, sy, 1, line.h, theme.border);
                 }
                 if let Some((x0, x1)) = line.pre_bg {
                     page.fill_rect(x0, sy, x1 - x0, line.h, if l.page_bg.is_some() { gfx::blend(backdrop, base_fg, 22) } else { col::raised() });

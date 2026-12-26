@@ -6,7 +6,10 @@ extern crate alloc;
 mod browser;
 mod css;
 mod errpage;
+mod gif;
 mod html;
 mod imgdec;
+mod svg;
+mod webp;
 
 pub use browser::Browser;

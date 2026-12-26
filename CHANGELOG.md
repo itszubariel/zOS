@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.23.0] - 2026-12-26
+Browser: tables, flexbox and grid layouts, and GIF, WebP and SVG images.
+
+### Added
+- Tables in the browser: rows, cells, `colspan`, header cells, borders, `width`, nested tables and table-based page layouts
+  such as Hacker News.
+- `display: flex` rows (`gap`, `flex-grow`, `justify-content`, `flex-wrap`) and `display: grid` with `grid-template-columns`
+  (`fr` and pixel tracks, `repeat()`, `auto-fit` with `minmax`). `margin: auto` centres tables and flex rows.
+- Image formats: GIF (first frame, transparency, interlaced), lossless WebP (VP8L) and SVG (shapes, paths, curves,
+  transforms, fills and strokes), all decoded by code in this repository.
+
+### Changed
+- Layout code is a recursive `flow()` so every cell lays out its own blocks.
+- Blocks inside cells use smaller spacing than blocks in the page body.
+
+### Known issues
+- Flex and grid cover the common cases only: no column direction with reversed order, no `order`, `align-items`, grid areas or
+  row tracks, and no padding or borders on arbitrary boxes.
+- Lossy WebP and animated GIFs and WebPs are not shown (an animated GIF shows its first frame). SVG has no gradients, text,
+  clipping, masks or CSS styling.
+- Images still sit on their own line, even when several `<img>` tags follow each other.
+
 ## [0.22.0] - 2026-12-25
 Browser: TLS 1.2, linked stylesheets and forms.
 

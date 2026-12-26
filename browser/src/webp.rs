@@ -478,3 +478,47 @@ fn inverse(t: &Transform, px: Vec<u32>, w: usize, h: usize) -> Option<(Vec<u32>,
     }
 }
 
+pub fn decode(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    if bytes.len() < 20 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let mut i = 12;
+    let mut payload: Option<&[u8]> = None;
+    while i + 8 <= bytes.len() {
+        let tag = &bytes[i..i + 4];
+        let n = u32::from_le_bytes([bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7]]) as usize;
+        let end = (i + 8 + n).min(bytes.len());
+        if tag == b"VP8L" {
+            payload = Some(&bytes[i + 8..end]);
+            break;
+        }
+        i = i + 8 + n + (n & 1);
+    }
+    let p = payload?;
+    if p.len() < 5 || p[0] != 0x2f {
+        return None;
+    }
+    let mut br = Bits { b: p, pos: 8, bad: false };
+    let w = br.read(14) as usize + 1;
+    let h = br.read(14) as usize + 1;
+    let alpha_used = br.read(1) == 1;
+    if br.read(3) != 0 || w * h > MAX_PIXELS {
+        return None;
+    }
+    let mut transforms: Vec<Transform> = Vec::new();
+    let mut px = decode_image(&mut br, w, h, true, &mut transforms)?;
+    let mut cw = transforms.iter().filter(|t| t.ty == 3).fold(w, |acc, t| div_round_up(acc, t.bits));
+    for t in transforms.iter().rev() {
+        let (np, nw) = inverse(t, px, cw, h)?;
+        px = np;
+        cw = nw;
+    }
+    if cw != w || px.len() < w * h {
+        return None;
+    }
+    let mut out = Vec::with_capacity(w * h * 4);
+    for c in px.iter().take(w * h) {
+        out.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, *c as u8, if alpha_used { (c >> 24) as u8 } else { 255 }]);
+    }
+    Some((w, h, out))
+}

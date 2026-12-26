@@ -797,6 +797,185 @@ impl Browser {
         nat.iter().zip(min).map(|(&a, &m)| m + ((a - m) as i64 * (target - summin) as i64 / span) as i32).collect()
     }
 
+    fn cell_box(lines: &mut Vec<Line>, x: i32, w: i32, y: i32, bg: Option<u32>, frame: bool, doc_bg: Option<u32>) -> (Option<usize>, Option<usize>) {
+        let b = match bg.filter(|c| Some(*c) != doc_bg) {
+            Some(c) => {
+                lines.push(Line { y, h: 0, bgbox: Some((x, x + w, c)), ..Default::default() });
+                Some(lines.len() - 1)
+            }
+            None => None,
+        };
+        let f = if frame {
+            lines.push(Line { y, h: 0, frame: Some((x, x + w)), ..Default::default() });
+            Some(lines.len() - 1)
+        } else {
+            None
+        };
+        (b, f)
+    }
+
+    fn grid(doc: &Doc, g: &html::Grid, x0: i32, xmax: i32, y0: i32, lines: &mut Vec<Line>, imgs: &[Img], depth: u8) -> i32 {
+        if depth >= 5 {
+            return y0;
+        }
+        let room = (xmax - x0).max(40);
+        let explicit = match g.width {
+            Some((p, true)) => Some((room * p as i32 / 100).max(40)),
+            Some((w, false)) => Some((w as i32).clamp(40, room)),
+            None => None,
+        };
+        let mut y = y0;
+        let gap = g.gap as i32;
+        let after = if depth > 0 { 3 } else { 10 };
+        if g.kind == GridKind::Table {
+            let (nat, min) = Self::table_cols(doc, g, imgs, depth + 1);
+            if nat.is_empty() {
+                return y;
+            }
+            let total: i32 = nat.iter().sum();
+            let target = match explicit {
+                Some(w) => w,
+                None => total.min(room),
+            };
+            let widths = Self::fit(&nat, &min, target);
+            let tw: i32 = widths.iter().sum();
+            let tx = if g.center { x0 + (room - tw).max(0) / 2 } else { x0 };
+            for row in &g.rows {
+                let mut col = 0;
+                let mut x = tx;
+                let mut boxes: Vec<(Option<usize>, Option<usize>)> = Vec::new();
+                let mut row_end = y;
+                for c in row {
+                    let span = (c.span as usize).max(1);
+                    if col + span > widths.len() {
+                        break;
+                    }
+                    let w: i32 = widths[col..col + span].iter().sum();
+                    boxes.push(Self::cell_box(lines, x, w, y, c.bg, g.border, doc.bg));
+                    let ye = Self::flow(doc, &c.blocks, x + CELL_PAD, x + w - CELL_PAD, y + CELL_PAD / 2, lines, imgs, depth + 1);
+                    row_end = row_end.max(ye + CELL_PAD / 2);
+                    x += w;
+                    col += span;
+                }
+                let rh = (row_end - y).max(20);
+                for (b, f) in boxes {
+                    if let Some(i) = b {
+                        lines[i].h = rh;
+                    }
+                    if let Some(i) = f {
+                        lines[i].h = rh;
+                    }
+                }
+                y += rh;
+            }
+            return y + after;
+        }
+        let items: Vec<&html::Cell> = g.rows.iter().flatten().collect();
+        if items.is_empty() {
+            return y;
+        }
+        let avail = explicit.unwrap_or(room);
+        let ax = if g.center { x0 + (room - avail).max(0) / 2 } else { x0 };
+        let mut rows: Vec<Vec<(usize, i32)>> = Vec::new();
+        let mut col_widths: Option<Vec<i32>> = None;
+        if g.kind == GridKind::Cols {
+            let mut tracks = g.tracks.clone();
+            if g.auto_min > 0 {
+                let n = ((avail + gap) / (g.auto_min as i32 + gap)).clamp(1, 12) as usize;
+                tracks = alloc::vec![crate::css::Track::Fr(4); n];
+            }
+            let n = tracks.len().max(1);
+            let fixed: i32 = tracks.iter().map(|t| if let crate::css::Track::Px(p) = t { *p as i32 } else { 0 }).sum();
+            let frs: i32 = tracks.iter().map(|t| if let crate::css::Track::Fr(f) = t { *f as i32 } else { 0 }).sum();
+            let left_over = (avail - fixed - gap * (n as i32 - 1)).max(n as i32 * 20);
+            let widths: Vec<i32> = tracks.iter().map(|t| match t {
+                crate::css::Track::Px(p) => (*p as i32).min(avail),
+                crate::css::Track::Fr(f) => left_over * *f as i32 / frs.max(1),
+            }).collect();
+            for chunk in (0..items.len()).collect::<Vec<_>>().chunks(n) {
+                rows.push(chunk.iter().enumerate().map(|(k, &i)| (i, widths[k])).collect());
+            }
+            col_widths = Some(widths);
+        } else {
+            let nats: Vec<(i32, i32)> = items.iter().map(|c| {
+                let (a, m) = Self::measure(doc, &c.blocks, imgs, depth + 1);
+                match c.width {
+                    Some((w, false)) => (w as i32, (w as i32).min(m.max(20))),
+                    Some((p, true)) => (avail * p as i32 / 100, 20),
+                    None => (a.clamp(20, avail), m.clamp(10, avail)),
+                }
+            }).collect();
+            let mut line: Vec<usize> = Vec::new();
+            let mut used = 0;
+            let mut groups: Vec<Vec<usize>> = Vec::new();
+            for (i, n) in nats.iter().enumerate() {
+                if g.wrap && !line.is_empty() && used + gap + n.0 > avail {
+                    groups.push(core::mem::take(&mut line));
+                    used = 0;
+                }
+                used += n.0 + if line.is_empty() { 0 } else { gap };
+                line.push(i);
+            }
+            if !line.is_empty() {
+                groups.push(line);
+            }
+            for grp in groups {
+                let nat: Vec<i32> = grp.iter().map(|&i| nats[i].0).collect();
+                let min: Vec<i32> = grp.iter().map(|&i| nats[i].1).collect();
+                let gaps = gap * (grp.len() as i32 - 1);
+                let total: i32 = nat.iter().sum::<i32>() + gaps;
+                let mut widths = nat.clone();
+                if total > avail {
+                    widths = Self::fit(&nat, &min, (avail - gaps).max(grp.len() as i32 * 10));
+                } else {
+                    let extra = avail - total;
+                    let grow: i32 = grp.iter().map(|&i| items[i].grow as i32).sum();
+                    if grow > 0 {
+                        for (k, &i) in grp.iter().enumerate() {
+                            widths[k] += extra * items[i].grow as i32 / grow;
+                        }
+                    }
+                }
+                rows.push(grp.iter().enumerate().map(|(k, &i)| (i, widths[k])).collect());
+            }
+        }
+        let _ = col_widths.take();
+        for row in rows {
+            let used: i32 = row.iter().map(|r| r.1).sum::<i32>() + gap * (row.len() as i32 - 1);
+            let free = (avail - used).max(0);
+            let grow_any = g.kind == GridKind::Flex && row.iter().any(|r| items[r.0].grow > 0);
+            let (mut x, mut step) = (ax, gap);
+            if g.kind == GridKind::Flex && !grow_any {
+                match g.justify {
+                    1 => x += free / 2,
+                    2 => x += free,
+                    3 if row.len() > 1 => step = gap + free / (row.len() as i32 - 1),
+                    4 => {
+                        let s = free / row.len() as i32;
+                        x += s / 2;
+                        step = gap + s;
+                    }
+                    _ => {}
+                }
+            }
+            let mut boxes = Vec::new();
+            let mut row_end = y;
+            for (i, w) in row {
+                let c = items[i];
+                boxes.push(Self::cell_box(lines, x, w, y, c.bg, false, doc.bg));
+                let ye = Self::flow(doc, &c.blocks, x, x + w, y, lines, imgs, depth + 1);
+                row_end = row_end.max(ye);
+                x += w + step;
+            }
+            let rh = row_end - y;
+            for (b, _) in boxes {
+                if let Some(i) = b {
+                    lines[i].h = rh;
+                }
+            }
+            y += rh + gap;
+        }
+        y + after
     }
 
     fn max_scroll(&self) -> i32 {

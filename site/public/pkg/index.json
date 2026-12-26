@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-21",
+ "updated": "2026-12-25",
  "packages": [
   {
    "name": "cheatsheet",
@@ -26,7 +26,7 @@
      "path": "files/grep/grep",
      "dest": "/bin/grep",
      "size": 33192,
-     "sha256": "e64e387c9051b9e91756c003a703e4dc8ef178a75611e4ab70aa4e3d1a8900bf"
+     "sha256": "8650373d4d78be5a0dfe64c80b1b7d5fadf2b6e6d0a299ea6e1318a4e97b6462"
     }
    ]
   },
@@ -54,7 +54,7 @@
      "path": "files/life/life",
      "dest": "/bin/life",
      "size": 16808,
-     "sha256": "62f3b9f328de216d9b91e379e78f130470c9e41642815ec3d1d8ce7ae272ed0e"
+     "sha256": "26dc6e029bf16f2891e2232bce935b77278e92148b9767abbb6b9bdbe6fb179c"
     }
    ]
   },
@@ -68,7 +68,7 @@
      "path": "files/mandel/mandel",
      "dest": "/bin/mandel",
      "size": 16808,
-     "sha256": "6b11d95efa354db3225528847b5c39ce68997837470ae6689c73d8c0bf94d78d"
+     "sha256": "ddf39cc1608ff6311004114933918dce88c3262a3db1fa32f6aa63a467b4638c"
     }
    ]
   },
@@ -108,7 +108,7 @@
      "path": "files/primes/primes",
      "dest": "/bin/primes",
      "size": 16808,
-     "sha256": "ef2b927ebcf35066c2ecfa51ce57dab496bd1dd0067516bb8e6fd86e1e3450ed"
+     "sha256": "b94981741e88728c799d899cf67b89a59f45eae90fd2b1fb397856a96bdf47e7"
     }
    ]
   },
@@ -122,8 +122,45 @@
      "path": "files/rev/rev",
      "dest": "/bin/rev",
      "size": 16808,
-     "sha256": "b3399adb2e1eb28daaa250a31b793375d4fba91f19d67fa275ea1742e5449933"
+     "sha256": "4e9a1fed3c0f15e78dee1af0ab3742c4bd079e6edbf3490b2ae82d43e19d809f"
     }
+   ]
+  },
+  {
+   "name": "textkit",
+   "version": "1.0",
+   "kind": "bundle",
+   "desc": "Installs grep and rev together, with a short note on both",
+   "files": [
+    {
+     "path": "files/textkit/textkit.txt",
+     "dest": "/home/guest/textkit.txt",
+     "size": 182,
+     "sha256": "557e4f4d4c4c65d10e467a0621b1e0b42cbde0144fb45114647a629a2ac31abb"
+    }
+   ],
+   "depends": [
+    "grep",
+    "rev"
+   ]
+  },
+  {
+   "name": "toys",
+   "version": "1.0",
+   "kind": "bundle",
+   "desc": "Installs guess, life and mandel together",
+   "files": [
+    {
+     "path": "files/toys/toys.txt",
+     "dest": "/home/guest/toys.txt",
+     "size": 187,
+     "sha256": "02fa669e6780957e7e76087818a909a035950e12bc1474bce6fa5fcedea4cb03"
+    }
+   ],
+   "depends": [
+    "guess",
+    "life",
+    "mandel"
    ]
   }
  ]

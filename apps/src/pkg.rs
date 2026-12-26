@@ -56,6 +56,22 @@ fn hex_text(b: &[u8]) -> String {
     b.iter().map(|x| format!("{:02x}", x)).collect()
 }
 
+fn trust() -> Trust {
+    let custom = FS().read(KEY_FILE).and_then(|d| core::str::from_utf8(d).ok().map(|s| s.trim().to_string()));
+    match custom.as_deref() {
+        Some("off") => Trust::Off,
+        Some(h) => match hex_bytes(h) {
+            Some(b) if b.len() == 32 => {
+                let mut k = [0u8; 32];
+                k.copy_from_slice(&b);
+                Trust::Key(k)
+            }
+            _ => Trust::Key(BUILTIN_KEY),
+        },
+        None => Trust::Key(BUILTIN_KEY),
+    }
+}
+
 }
 
 fn start(t: &mut Terminal) -> net::Job {

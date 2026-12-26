@@ -335,9 +335,15 @@ pub fn pkg(t: &mut Terminal, args: &[String]) {
                 return t.print_c("usage: pkg remove <name>...\n", R_BAD);
             }
             let mut db = load_db();
+            let force = rest.iter().any(|a| a == "-f" || a == "--force");
+            let rest: Vec<String> = rest.into_iter().filter(|a| a != "-f" && a != "--force").collect();
             for name in &rest {
                 match db.iter().position(|e| &e.name == name) {
                     None => t.print_c(&format!("pkg: {} is not installed\n", name), R_BAD),
+                    Some(_) if !force && db.iter().any(|o| &o.name != name && o.depends.contains(name) && !rest.contains(&o.name)) => {
+                        let users: Vec<String> = db.iter().filter(|o| &o.name != name && o.depends.contains(name)).map(|o| o.name.clone()).collect();
+                        t.print_c(&format!("pkg: {} is needed by {}; remove those first or use -f\n", name, users.join(", ")), R_BAD);
+                    }
                     Some(i) => {
                         let e = db.remove(i);
                         for d in &e.dests {

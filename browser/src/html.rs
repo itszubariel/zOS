@@ -487,7 +487,8 @@ impl B {
 
     fn style_block(&self, blk: &mut Block) {
         let mut ml = 0i32;
-        for e in &self.stack {
+        let base = self.grid_base();
+        for e in self.stack.iter().skip(base) {
             if !matches!(e.tag.as_str(), "html" | "body" | "ul" | "ol") {
                 ml += e.style.ml.unwrap_or(0) as i32;
             }
@@ -502,7 +503,7 @@ impl B {
             }
         }
         if let Some(e) = self.stack.last() {
-            blk.align = e.style.align.unwrap_or(Align::Left);
+            blk.align = e.style.align.unwrap_or(if self.stack.iter().skip(base).any(|x| x.tag == "th") { Align::Center } else { Align::Left });
             if matches!(e.tag.as_str(), "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" | "blockquote" | "pre" | "dd" | "dt") {
                 blk.mt = e.style.mt;
                 blk.mb = e.style.mb;
@@ -535,6 +536,9 @@ impl B {
             return;
         }
         let t = ascii(&decode_entities(raw));
+        if self.flex_slot() && self.open_grids.last().map(|g| g.cell.is_none()).unwrap_or(false) && !t.trim().is_empty() && self.opt.is_none() && !self.in_title {
+            self.begin_cell(Cell::new(), true);
+        }
         if let Some(o) = self.opt.as_mut() {
             o.2.push_str(&t);
             return;

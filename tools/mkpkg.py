@@ -117,6 +117,17 @@ Run them by typing their names.
 """
 
 
+def signing_key():
+    if not os.path.exists(KEY):
+        sys.exit("no signing key at %s (create one with: python3 tools/mkpkg.py --genkey)" % KEY)
+    with open(KEY) as fh:
+        return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(fh.read().strip()))
+
+
+def public_hex(key):
+    return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+
+
     out = []
     for dest, data in files:
         rel = "files/%s/%s" % (name, os.path.basename(dest))

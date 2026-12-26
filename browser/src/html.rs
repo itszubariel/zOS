@@ -354,6 +354,51 @@ impl B {
         g.anon = false;
     }
 
+    fn end_row(&mut self) {
+        self.end_cell();
+        if let Some(g) = self.open_grids.last_mut() {
+            if !g.row.is_empty() {
+                let r = core::mem::take(&mut g.row);
+                g.grid.rows.push(r);
+            }
+        }
+    }
+
+    fn end_grid(&mut self) {
+        self.end_row();
+        let Some(mut g) = self.open_grids.pop() else { return };
+        if g.grid.kind != GridKind::Table && !g.row.is_empty() {
+            g.grid.rows.push(core::mem::take(&mut g.row));
+        }
+        self.doc.blocks = g.saved;
+        self.doc.blocks.append(&mut g.stray);
+        if g.grid.rows.is_empty() || self.doc.grids.len() >= MAX_GRIDS {
+            return;
+        }
+        let id = self.doc.grids.len() as u16;
+        self.doc.grids.push(g.grid);
+        let indent = (self.lists.len() as u8).min(6) + self.quote.min(3) as u8;
+        self.doc.blocks.push(Block::plain(Kind::Grid(id), Vec::new(), indent, String::new()));
+    }
+
+    fn end_grids_to(&mut self, depth: usize) {
+        while self.open_grids.last().map(|g| g.depth > depth).unwrap_or(false) {
+            self.end_grid();
+        }
+        if depth == 0 {
+            while !self.open_grids.is_empty() {
+                self.end_grid();
+            }
+        }
+    }
+
+    fn flex_slot(&self) -> bool {
+        match self.open_grids.last() {
+            Some(g) => g.grid.kind != GridKind::Table && self.stack.len() == g.depth,
+            None => false,
+        }
+    }
+
     fn add_field(&mut self, mut f: Field) {
         if self.doc.fields.len() >= MAX_FIELDS {
             return;

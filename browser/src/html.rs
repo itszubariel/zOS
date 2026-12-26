@@ -314,6 +314,46 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
 }
 
 impl B {
+    fn grid_base(&self) -> usize {
+        self.open_grids.last().map(|g| g.base).unwrap_or(0)
+    }
+
+    fn start_grid(&mut self, grid: Grid) {
+        self.flush();
+        let saved = core::mem::take(&mut self.doc.blocks);
+        let depth = self.stack.len();
+        self.open_grids.push(Open { grid, saved, stray: Vec::new(), cell: None, anon: false, row: Vec::new(), depth, base: depth });
+    }
+
+    fn begin_cell(&mut self, cell: Cell, anon: bool) {
+        self.end_cell();
+        self.flush();
+        if let Some(g) = self.open_grids.last_mut() {
+            g.stray.extend(core::mem::take(&mut self.doc.blocks));
+            g.cell = Some(cell);
+            g.anon = anon;
+        }
+    }
+
+    fn end_cell(&mut self) {
+        if self.open_grids.last().map(|g| g.cell.is_none()).unwrap_or(true) {
+            return;
+        }
+        self.flush();
+        let blocks = core::mem::take(&mut self.doc.blocks);
+        let Some(g) = self.open_grids.last_mut() else { return };
+        if let Some(mut c) = g.cell.take() {
+            c.blocks = blocks;
+            if c.header && g.grid.kind == GridKind::Table {
+                self.bold = self.bold.saturating_sub(1);
+            }
+            if !c.blocks.is_empty() || g.grid.kind == GridKind::Table {
+                g.row.push(c);
+            }
+        }
+        g.anon = false;
+    }
+
     fn add_field(&mut self, mut f: Field) {
         if self.doc.fields.len() >= MAX_FIELDS {
             return;

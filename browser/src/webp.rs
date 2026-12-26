@@ -180,3 +180,164 @@ fn read_code(br: &mut Bits, alphabet: usize) -> Option<Code> {
     Code::build(&lengths)
 }
 
+fn div_round_up(a: usize, bits: u32) -> usize {
+    (a + (1 << bits) - 1) >> bits
+}
+
+struct Group {
+    green: Code,
+    red: Code,
+    blue: Code,
+    alpha: Code,
+    dist: Code,
+}
+
+fn prefix_value(br: &mut Bits, sym: u32) -> u32 {
+    if sym < 4 {
+        return sym + 1;
+    }
+    let extra = (sym - 2) >> 1;
+    let offset = (2 + (sym & 1)) << extra;
+    offset + br.read(extra) + 1
+}
+
+fn decode_image(br: &mut Bits, w: usize, h: usize, level0: bool, transforms: &mut Vec<Transform>) -> Option<Vec<u32>> {
+    let mut xsize = w;
+    if level0 {
+        while br.read(1) == 1 {
+            let ty = br.read(2);
+            if transforms.iter().any(|t| t.ty == ty) {
+                return None;
+            }
+            match ty {
+                0 | 1 => {
+                    let bits = br.read(3) + 2;
+                    let data = decode_image(br, div_round_up(xsize, bits), div_round_up(h, bits), false, &mut Vec::new())?;
+                    transforms.push(Transform { ty, bits, data, xsize, table: Vec::new() });
+                }
+                2 => transforms.push(Transform { ty, bits: 0, data: Vec::new(), xsize, table: Vec::new() }),
+                _ => {
+                    let n = br.read(8) as usize + 1;
+                    let mut table = decode_image(br, n, 1, false, &mut Vec::new())?;
+                    for i in 1..n {
+                        table[i] = add_px(table[i], table[i - 1]);
+                    }
+                    let bits = if n <= 2 { 3 } else if n <= 4 { 2 } else if n <= 16 { 1 } else { 0 };
+                    transforms.push(Transform { ty, bits, data: Vec::new(), xsize, table });
+                    xsize = div_round_up(xsize, bits);
+                }
+            }
+            if br.bad {
+                return None;
+            }
+        }
+    }
+    let cache_bits = if br.read(1) == 1 {
+        let b = br.read(4);
+        if !(1..=11).contains(&b) {
+            return None;
+        }
+        b
+    } else {
+        0
+    };
+    let mut meta_bits = 0;
+    let mut meta: Vec<u32> = Vec::new();
+    let mut ngroups = 1usize;
+    if level0 && br.read(1) == 1 {
+        meta_bits = br.read(3) + 2;
+        meta = decode_image(br, div_round_up(xsize, meta_bits), div_round_up(h, meta_bits), false, &mut Vec::new())?;
+        for m in meta.iter_mut() {
+            *m = (*m >> 8) & 0xffff;
+            ngroups = ngroups.max(*m as usize + 1);
+        }
+    }
+    if ngroups > 2048 {
+        return None;
+    }
+    let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
+    let mut groups = Vec::with_capacity(ngroups);
+    for _ in 0..ngroups {
+        let green = read_code(br, 256 + 24 + cache_size)?;
+        let red = read_code(br, 256)?;
+        let blue = read_code(br, 256)?;
+        let alpha = read_code(br, 256)?;
+        let dist = read_code(br, 40)?;
+        groups.push(Group { green, red, blue, alpha, dist });
+        if br.bad {
+            return None;
+        }
+    }
+    let total = xsize.checked_mul(h)?;
+    if total > MAX_PIXELS {
+        return None;
+    }
+    let mut px: Vec<u32> = Vec::with_capacity(total);
+    let mut cache = vec![0u32; cache_size];
+    let hash = |c: u32| ((c.wrapping_mul(0x1e35a7bd)) >> (32 - cache_bits)) as usize;
+    let mut x = 0usize;
+    let mut y = 0usize;
+    while px.len() < total {
+        if br.bad {
+            return None;
+        }
+        let gi = if meta.is_empty() { 0 } else { meta[(y >> meta_bits) * div_round_up(xsize, meta_bits) + (x >> meta_bits)] as usize };
+        let g = groups.get(gi)?;
+        let code = g.green.decode(br) as u32;
+        if code < 256 {
+            let r = g.red.decode(br) as u32;
+            let b = g.blue.decode(br) as u32;
+            let a = g.alpha.decode(br) as u32;
+            let c = a << 24 | r << 16 | code << 8 | b;
+            px.push(c);
+            if cache_bits > 0 {
+                cache[hash(c)] = c;
+            }
+            x += 1;
+            if x == xsize {
+                x = 0;
+                y += 1;
+            }
+        } else if code < 280 {
+            let len = prefix_value(br, code - 256) as usize;
+            let ds = g.dist.decode(br) as u32;
+            let dc = prefix_value(br, ds) as usize;
+            let dist = if dc > 120 {
+                dc - 120
+            } else {
+                let (xi, yi) = DISTANCE_MAP[dc - 1];
+                let d = xi as isize + yi as isize * xsize as isize;
+                if d < 1 { 1 } else { d as usize }
+            };
+            if dist > px.len() || px.len() + len > total {
+                return None;
+            }
+            for _ in 0..len {
+                let c = px[px.len() - dist];
+                px.push(c);
+                if cache_bits > 0 {
+                    cache[hash(c)] = c;
+                }
+                x += 1;
+                if x == xsize {
+                    x = 0;
+                    y += 1;
+                }
+            }
+        } else {
+            let idx = (code - 280) as usize;
+            if idx >= cache_size {
+                return None;
+            }
+            let c = cache[idx];
+            px.push(c);
+            x += 1;
+            if x == xsize {
+                x = 0;
+                y += 1;
+            }
+        }
+    }
+    Some(px)
+}
+

@@ -183,3 +183,189 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
     None
 }
 
+#[derive(Clone)]
+struct Paint {
+    fill: Option<u32>,
+    stroke: Option<u32>,
+    sw: i32,
+    fill_a: i32,
+    stroke_a: i32,
+    opacity: i32,
+}
+
+type Poly = Vec<(i32, i32)>;
+
+struct Canvas {
+    w: usize,
+    h: usize,
+    px: Vec<u8>,
+}
+
+fn flatten_cubic(out: &mut Poly, p0: (i32, i32), p1: (i32, i32), p2: (i32, i32), p3: (i32, i32)) {
+    let n = 12;
+    for i in 1..=n {
+        let t = (i * ONE) / n;
+        let u = ONE - t;
+        let (b0, b1, b2, b3) = (mul(mul(u, u), u), 3 * mul(mul(u, u), t), 3 * mul(mul(t, t), u), mul(mul(t, t), t));
+        out.push((
+            mul(b0, p0.0) + mul(b1, p1.0) + mul(b2, p2.0) + mul(b3, p3.0),
+            mul(b0, p0.1) + mul(b1, p1.1) + mul(b2, p2.1) + mul(b3, p3.1),
+        ));
+    }
+}
+
+fn ellipse(cx: i32, cy: i32, rx: i32, ry: i32) -> Poly {
+    let k = 36195;
+    let (kx, ky) = (mul(rx, k), mul(ry, k));
+    let mut p = vec![(cx + rx, cy)];
+    flatten_cubic(&mut p, (cx + rx, cy), (cx + rx, cy + ky), (cx + kx, cy + ry), (cx, cy + ry));
+    flatten_cubic(&mut p, (cx, cy + ry), (cx - kx, cy + ry), (cx - rx, cy + ky), (cx - rx, cy));
+    flatten_cubic(&mut p, (cx - rx, cy), (cx - rx, cy - ky), (cx - kx, cy - ry), (cx, cy - ry));
+    flatten_cubic(&mut p, (cx, cy - ry), (cx + kx, cy - ry), (cx + rx, cy - ky), (cx + rx, cy));
+    p
+}
+
+fn path(d: &str) -> Vec<(Poly, bool)> {
+    let mut out: Vec<(Poly, bool)> = Vec::new();
+    let mut cur: Poly = Vec::new();
+    let (mut x, mut y, mut sx, mut sy) = (0, 0, 0, 0);
+    let (mut lcx, mut lcy) = (0, 0);
+    let mut prev = ' ';
+    let b = d.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i] as char;
+        if !c.is_ascii_alphabetic() {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < b.len() {
+            let ch = b[j];
+            if ch.is_ascii_alphabetic() && !((ch == b'e' || ch == b'E') && b[j - 1].is_ascii_digit()) {
+                break;
+            }
+            j += 1;
+        }
+        let nums = numbers(&d[i + 1..j]);
+        i = j;
+        let rel = c.is_ascii_lowercase();
+        let up = c.to_ascii_uppercase();
+        let need = match up {
+            'M' | 'L' | 'T' => 2,
+            'H' | 'V' => 1,
+            'C' => 6,
+            'S' | 'Q' => 4,
+            'A' => 7,
+            _ => 0,
+        };
+        let mut k = 0;
+        let mut first = true;
+        loop {
+            if up == 'Z' {
+                if !cur.is_empty() {
+                    out.push((core::mem::take(&mut cur), true));
+                }
+                x = sx;
+                y = sy;
+                prev = 'Z';
+                break;
+            }
+            if k + need > nums.len() || need == 0 {
+                break;
+            }
+            let n = &nums[k..k + need];
+            k += need;
+            let (ox, oy) = if rel { (x, y) } else { (0, 0) };
+            match up {
+                'M' if first => {
+                    if !cur.is_empty() {
+                        out.push((core::mem::take(&mut cur), false));
+                    }
+                    x = ox + n[0];
+                    y = oy + n[1];
+                    sx = x;
+                    sy = y;
+                    cur.push((x, y));
+                }
+                'M' | 'L' => {
+                    x = ox + n[0];
+                    y = oy + n[1];
+                    if cur.is_empty() {
+                        cur.push((sx, sy));
+                    }
+                    cur.push((x, y));
+                }
+                'H' => {
+                    x = if rel { x + n[0] } else { n[0] };
+                    cur.push((x, y));
+                }
+                'V' => {
+                    y = if rel { y + n[0] } else { n[0] };
+                    cur.push((x, y));
+                }
+                'C' | 'S' | 'Q' | 'T' => {
+                    if cur.is_empty() {
+                        cur.push((x, y));
+                    }
+                    let p0 = (x, y);
+                    let (c1, c2, p3);
+                    match up {
+                        'C' => {
+                            c1 = (ox + n[0], oy + n[1]);
+                            c2 = (ox + n[2], oy + n[3]);
+                            p3 = (ox + n[4], oy + n[5]);
+                        }
+                        'S' => {
+                            c1 = if matches!(prev, 'C' | 'S') { (2 * x - lcx, 2 * y - lcy) } else { p0 };
+                            c2 = (ox + n[0], oy + n[1]);
+                            p3 = (ox + n[2], oy + n[3]);
+                        }
+                        'Q' => {
+                            let q = (ox + n[0], oy + n[1]);
+                            p3 = (ox + n[2], oy + n[3]);
+                            c1 = (p0.0 + (q.0 - p0.0) * 2 / 3, p0.1 + (q.1 - p0.1) * 2 / 3);
+                            c2 = (p3.0 + (q.0 - p3.0) * 2 / 3, p3.1 + (q.1 - p3.1) * 2 / 3);
+                            lcx = q.0;
+                            lcy = q.1;
+                        }
+                        _ => {
+                            let q = if matches!(prev, 'Q' | 'T') { (2 * x - lcx, 2 * y - lcy) } else { p0 };
+                            p3 = (ox + n[0], oy + n[1]);
+                            c1 = (p0.0 + (q.0 - p0.0) * 2 / 3, p0.1 + (q.1 - p0.1) * 2 / 3);
+                            c2 = (p3.0 + (q.0 - p3.0) * 2 / 3, p3.1 + (q.1 - p3.1) * 2 / 3);
+                            lcx = q.0;
+                            lcy = q.1;
+                        }
+                    }
+                    if matches!(up, 'C' | 'S') {
+                        lcx = c2.0;
+                        lcy = c2.1;
+                    }
+                    flatten_cubic(&mut cur, p0, c1, c2, p3);
+                    x = p3.0;
+                    y = p3.1;
+                }
+                'A' => {
+                    x = ox + n[5];
+                    y = oy + n[6];
+                    if cur.is_empty() {
+                        cur.push((sx, sy));
+                    }
+                    cur.push((x, y));
+                }
+                _ => break,
+            }
+            first = false;
+            prev = up;
+        }
+        if up != 'Z' {
+            prev = up;
+        }
+    }
+    if !cur.is_empty() {
+        out.push((cur, false));
+    }
+    out
+}
+

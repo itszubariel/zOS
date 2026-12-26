@@ -1,5 +1,5 @@
 use super::errpage;
-use super::html::{self, Doc, FieldKind, Kind, NO_FORM};
+use super::html::{self, Block, Doc, FieldKind, GridKind, Kind, NO_FORM};
 use super::imgdec::{self, Bitmap};
 use kernel::drivers::keyboard::{Key, KeyEvent};
 use gfx::{self, font, Canvas};
@@ -88,6 +88,7 @@ struct Line {
     bullet: Option<(i32, String)>,
     image: Option<(Vec<u32>, i32, i32, i32)>,
     bgbox: Option<(i32, i32, u32)>,
+    frame: Option<(i32, i32)>,
     fields: Vec<FieldBox>,
 }
 struct FieldBox {
@@ -96,6 +97,8 @@ struct FieldBox {
     w: i32,
     h: i32,
 }
+const CELL_PAD: i32 = 6;
+
 struct Layout {
     page_bg: Option<u32>,
     text: Option<u32>,

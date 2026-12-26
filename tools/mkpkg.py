@@ -178,9 +178,15 @@ def main():
     add("toys", "1.0", "bundle", "Installs guess, life and mandel together", [("/home/guest/toys.txt", TOYS.encode())], ["guess", "life", "mandel"])
     PACKAGES.sort(key=lambda p: p["name"])
     index = {"format": 1, "updated": date.today().isoformat(), "packages": PACKAGES}
-    with open(os.path.join(OUT, "index.json"), "w") as fh:
+    path = os.path.join(OUT, "index.json")
+    with open(path, "w") as fh:
         json.dump(index, fh, indent=1)
         fh.write("\n")
+    with open(path, "rb") as fh:
+        body = fh.read()
+    with open(path + ".sig", "w") as fh:
+        fh.write(key.sign(body).hex() + "\n")
+    print("signed with public key " + public_hex(key))
     print("%d packages, %d files" % (len(PACKAGES), sum(len(p["files"]) for p in PACKAGES)))
 
 

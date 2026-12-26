@@ -641,6 +641,72 @@ impl Browser {
         })
     }
 
+    fn measure(doc: &Doc, blocks: &[Block], imgs: &[Img], depth: u8) -> (i32, i32) {
+        let (mut mx, mut mn) = (0, 0);
+        for b in blocks {
+            let pad = b.indent as i32 * 22 + b.ml as i32 + match b.kind { Kind::Item => 20, Kind::Quote => 16, _ => 0 };
+            let (a, c) = match b.kind {
+                Kind::Field(id) => match doc.fields.get(id as usize).and_then(|f| Self::field_wh(f, 600)) {
+                    Some((w, _)) => (w, w),
+                    None => (0, 0),
+                },
+                Kind::Image(id) => match (imgs.get(id as usize), doc.images.get(id as usize)) {
+                    (Some(Img::Ready(bm)), Some(r)) => {
+                        let w = if r.w > 0 { r.w as i32 } else { bm.w };
+                        (w, 40.min(w))
+                    }
+                    (_, Some(r)) if r.w > 0 => (r.w as i32, 40.min(r.w as i32)),
+                    _ => {
+                        let t = b.spans.first().map(|s| s.text.as_str()).unwrap_or("");
+                        let w = if t.is_empty() { 0 } else { gfx::text_width_sz(t, 14, false) + 12 };
+                        (w, w.min(60))
+                    }
+                },
+                Kind::Rule => (0, 0),
+                Kind::Grid(gid) => match doc.grids.get(gid as usize) {
+                    Some(g) if depth < 5 => Self::measure_grid(doc, g, imgs, depth + 1),
+                    _ => (0, 0),
+                },
+                Kind::Pre => {
+                    let mut text = String::new();
+                    for sp in &b.spans {
+                        text.push_str(&sp.text);
+                    }
+                    let longest = text.split('\n').map(|l| l.chars().count()).max().unwrap_or(0) as i32;
+                    (longest * font::CW + 28, (longest.min(12)) * font::CW)
+                }
+                _ => {
+                    let size = match b.kind {
+                        Kind::Heading(n) => [30, 25, 21, 18, 16, 16][(n as usize).clamp(1, 6) - 1],
+                        _ => b.spans.iter().find(|s| !s.text.trim().is_empty()).and_then(|s| s.size).unwrap_or(16),
+                    };
+                    let (mut line_w, mut best, mut word_best) = (0, 0, 0);
+                    for sp in &b.spans {
+                        let bold = sp.bold || matches!(b.kind, Kind::Heading(_));
+                        let msize = if sp.mono { font::MONO } else { sp.size.unwrap_or(size) };
+                        let tw = |t: &str| if sp.mono { font::CW * t.len() as i32 } else { gfx::text_width_sz(t, msize, bold) };
+                        for (si, seg) in sp.text.split('\n').enumerate() {
+                            if si > 0 {
+                                best = best.max(line_w);
+                                line_w = 0;
+                            }
+                            for word in seg.split(' ').filter(|w| !w.is_empty()) {
+                                let w = tw(word);
+                                word_best = word_best.max(w);
+                                line_w += w + tw(" ");
+                            }
+                        }
+                    }
+                    best = best.max(line_w);
+                    (best, word_best)
+                }
+            };
+            mx = mx.max(a + pad);
+            mn = mn.max(c + pad);
+        }
+        (mx, mn)
+    }
+
     }
 
     fn max_scroll(&self) -> i32 {

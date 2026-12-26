@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::css::{self, Align, El, Rule, Style};
+use crate::css::{self, Align, Disp, El, Rule, Style, Track};
 
 #[derive(Clone)]
 pub struct Span {
@@ -70,6 +70,34 @@ impl Cell {
     }
 }
 
+#[derive(Clone)]
+pub struct Grid {
+    pub kind: GridKind,
+    pub rows: Vec<Vec<Cell>>,
+    pub border: bool,
+    pub gap: i16,
+    pub justify: u8,
+    pub wrap: bool,
+    pub tracks: Vec<Track>,
+    pub auto_min: u16,
+    pub center: bool,
+    pub width: Option<(u16, bool)>,
+}
+
+struct Open {
+    grid: Grid,
+    saved: Vec<Block>,
+    stray: Vec<Block>,
+    cell: Option<Cell>,
+    anon: bool,
+    row: Vec<Cell>,
+    depth: usize,
+    base: usize,
+}
+
+const MAX_GRIDS: usize = 300;
+const MAX_NEST: usize = 5;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum FieldKind {
     Text,
@@ -123,6 +151,7 @@ pub struct Doc {
     pub forms: Vec<Form>,
     pub fields: Vec<Field>,
     pub sheets: Vec<String>,
+    pub grids: Vec<Grid>,
 }
 
 #[derive(Clone)]
@@ -253,6 +282,7 @@ struct B {
     sel: Option<usize>,
     opt: Option<(Option<String>, bool, String)>,
     btn: Option<usize>,
+    open_grids: Vec<Open>,
 }
 
 fn flag(attrs: &str, name: &str) -> bool {
@@ -741,7 +771,7 @@ pub fn parse(html: &str, base: &str) -> Doc {
 }
 
 pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None };
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None, open_grids: Vec::new() };
     for sheet in sheets {
         css::parse_sheet(sheet, &mut b.rules);
     }

@@ -72,6 +72,12 @@ fn trust() -> Trust {
     }
 }
 
+fn verify_signature(key: &[u8; 32], body: &[u8], sig_text: &[u8]) -> Result<(), String> {
+    let text = core::str::from_utf8(sig_text).map_err(|_| "the signature file is not text".to_string())?;
+    let raw = hex_bytes(text).filter(|b| b.len() == 64).ok_or("the signature file is not a 64-byte hex signature")?;
+    let pk = ed25519_compact::PublicKey::from_slice(key).map_err(|_| "the trusted public key is invalid".to_string())?;
+    let sig = ed25519_compact::Signature::from_slice(&raw).map_err(|_| "the signature is malformed".to_string())?;
+    pk.verify(body, &sig).map_err(|_| "the index signature does not match the trusted key".to_string())
 }
 
 fn start(t: &mut Terminal) -> net::Job {

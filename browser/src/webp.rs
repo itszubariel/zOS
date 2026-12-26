@@ -341,3 +341,140 @@ fn decode_image(br: &mut Bits, w: usize, h: usize, level0: bool, transforms: &mu
     Some(px)
 }
 
+struct Transform {
+    ty: u32,
+    bits: u32,
+    data: Vec<u32>,
+    xsize: usize,
+    table: Vec<u32>,
+}
+
+fn add_px(a: u32, b: u32) -> u32 {
+    let ag = (a & 0xff00ff00).wrapping_add(b & 0xff00ff00) & 0xff00ff00;
+    let rb = (a & 0x00ff00ff).wrapping_add(b & 0x00ff00ff) & 0x00ff00ff;
+    ag | rb
+}
+
+fn avg2(a: u32, b: u32) -> u32 {
+    let mut o = 0;
+    for s in [0, 8, 16, 24] {
+        o |= ((((a >> s) & 255) + ((b >> s) & 255)) / 2) << s;
+    }
+    o
+}
+
+fn clamp8(v: i32) -> u32 {
+    v.clamp(0, 255) as u32
+}
+
+fn predict(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
+    match mode {
+        0 | 14 | 15 => 0xff000000,
+        1 => l,
+        2 => t,
+        3 => tr,
+        4 => tl,
+        5 => avg2(avg2(l, tr), t),
+        6 => avg2(l, tl),
+        7 => avg2(l, t),
+        8 => avg2(tl, t),
+        9 => avg2(t, tr),
+        10 => avg2(avg2(l, tl), avg2(t, tr)),
+        11 => {
+            let (mut pl, mut pt) = (0i32, 0i32);
+            for s in [0, 8, 16, 24] {
+                let (lc, tc, tlc) = (((l >> s) & 255) as i32, ((t >> s) & 255) as i32, ((tl >> s) & 255) as i32);
+                let p = lc + tc - tlc;
+                pl += (p - lc).abs();
+                pt += (p - tc).abs();
+            }
+            if pl < pt { l } else { t }
+        }
+        12 => {
+            let mut o = 0;
+            for s in [0, 8, 16, 24] {
+                let v = ((l >> s) & 255) as i32 + ((t >> s) & 255) as i32 - ((tl >> s) & 255) as i32;
+                o |= clamp8(v) << s;
+            }
+            o
+        }
+        _ => {
+            let a = avg2(l, t);
+            let mut o = 0;
+            for s in [0, 8, 16, 24] {
+                let ac = ((a >> s) & 255) as i32;
+                let bc = ((tl >> s) & 255) as i32;
+                o |= clamp8(ac + (ac - bc) / 2) << s;
+            }
+            o
+        }
+    }
+}
+
+fn inverse(t: &Transform, px: Vec<u32>, w: usize, h: usize) -> Option<(Vec<u32>, usize)> {
+    match t.ty {
+        0 => {
+            let mut px = px;
+            let bw = div_round_up(w, t.bits);
+            for x in 0..w {
+                px[x] = if x == 0 { add_px(px[x], 0xff000000) } else { add_px(px[x], px[x - 1]) };
+            }
+            for y in 1..h {
+                px[y * w] = add_px(px[y * w], px[(y - 1) * w]);
+                for x in 1..w {
+                    let i = y * w + x;
+                    let mode = (t.data[(y >> t.bits) * bw + (x >> t.bits)] >> 8) & 15;
+                    let tr = px[i - w + 1];
+                    let p = predict(mode, px[i - 1], px[i - w], tr, px[i - w - 1]);
+                    px[i] = add_px(px[i], p);
+                }
+            }
+            Some((px, w))
+        }
+        1 => {
+            let mut px = px;
+            let bw = div_round_up(w, t.bits);
+            let d = |t: i32, c: i32| (t as i8 as i32 * c as i8 as i32) >> 5;
+            for y in 0..h {
+                for x in 0..w {
+                    let e = t.data[(y >> t.bits) * bw + (x >> t.bits)];
+                    let (g2r, g2b, r2b) = ((e & 255) as i32, ((e >> 8) & 255) as i32, ((e >> 16) & 255) as i32);
+                    let i = y * w + x;
+                    let c = px[i];
+                    let (green, mut red, mut blue) = (((c >> 8) & 255) as i32, ((c >> 16) & 255) as i32, (c & 255) as i32);
+                    red = (red + d(g2r, green)) & 255;
+                    blue = (blue + d(g2b, green)) & 255;
+                    blue = (blue + d(r2b, red)) & 255;
+                    px[i] = (c & 0xff00ff00) | (red as u32) << 16 | blue as u32;
+                }
+            }
+            Some((px, w))
+        }
+        2 => {
+            let mut px = px;
+            for c in px.iter_mut() {
+                let g = (*c >> 8) & 255;
+                let r = (((*c >> 16) & 255) + g) & 255;
+                let b = ((*c & 255) + g) & 255;
+                *c = (*c & 0xff00ff00) | r << 16 | b;
+            }
+            Some((px, w))
+        }
+        _ => {
+            let full = t.xsize;
+            let per = 1usize << t.bits;
+            let bpp = 8 >> t.bits;
+            let mask = (1u32 << bpp) - 1;
+            let mut out = vec![0u32; full * h];
+            for y in 0..h {
+                for x in 0..full {
+                    let packed = (px[y * w + (x >> t.bits)] >> 8) & 255;
+                    let idx = if t.bits == 0 { packed } else { (packed >> ((x & (per - 1)) as u32 * bpp)) & mask } as usize;
+                    out[y * full + x] = t.table.get(idx).copied().unwrap_or(0);
+                }
+            }
+            Some((out, full))
+        }
+    }
+}
+

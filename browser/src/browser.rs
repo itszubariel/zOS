@@ -707,6 +707,53 @@ impl Browser {
         (mx, mn)
     }
 
+    fn table_cols(doc: &Doc, g: &html::Grid, imgs: &[Img], depth: u8) -> (Vec<i32>, Vec<i32>) {
+        let n = g.rows.iter().map(|r| r.iter().map(|c| c.span as usize).sum::<usize>()).max().unwrap_or(0).min(40);
+        let mut nat = alloc::vec![0i32; n];
+        let mut min = alloc::vec![0i32; n];
+        let pad = 2 * CELL_PAD + 1;
+        for pass in 0..2 {
+            for row in &g.rows {
+                let mut col = 0;
+                for c in row {
+                    let span = (c.span as usize).max(1);
+                    if col + span > n {
+                        break;
+                    }
+                    let (mut a, mut m) = Self::measure(doc, &c.blocks, imgs, depth);
+                    a += pad;
+                    m += pad;
+                    if let Some((w, false)) = c.width {
+                        a = a.max(w as i32 + pad);
+                        m = m.max(w as i32 + pad).min(a);
+                    }
+                    m = m.min(a);
+                    if span == 1 && pass == 0 {
+                        nat[col] = nat[col].max(a);
+                        min[col] = min[col].max(m);
+                    } else if span > 1 && pass == 1 {
+                        let have: i32 = nat[col..col + span].iter().sum();
+                        if a > have {
+                            let add = (a - have) / span as i32 + 1;
+                            for k in col..col + span {
+                                nat[k] += add;
+                            }
+                        }
+                        let have: i32 = min[col..col + span].iter().sum();
+                        if m > have {
+                            let add = (m - have) / span as i32 + 1;
+                            for k in col..col + span {
+                                min[k] += add;
+                            }
+                        }
+                    }
+                    col += span;
+                }
+            }
+        }
+        (nat, min)
+    }
+
     }
 
     fn max_scroll(&self) -> i32 {

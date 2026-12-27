@@ -161,6 +161,23 @@ async fn once(u: &Url, prog: &Progress) -> Result<Response, String> {
     r
 }
 
+async fn fetch_intermediate(url: &str, prog: &Progress) -> bool {
+    let p = fetch_opts(url, false, false);
+    loop {
+        if alive(prog).is_err() {
+            cancel(&p);
+            return false;
+        }
+        if p.borrow().result.is_some() {
+            break;
+        }
+        super::yield_now().await;
+    }
+    let Some(Ok(r)) = p.borrow_mut().result.take() else { return false };
+    r.status == 200 && r.body.len() < 16 * 1024 && super::verify::add_intermediate(&r.body)
+}
+
+async fn once_inner(u: &Url, prog: &Progress) -> Result<Response, String> {
     if !super::present() {
         return Err("no network adapter found".into());
     }

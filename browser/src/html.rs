@@ -152,6 +152,9 @@ pub struct Doc {
     pub fields: Vec<Field>,
     pub sheets: Vec<String>,
     pub grids: Vec<Grid>,
+    pub sheet_media: Vec<String>,
+    pub media_w: i32,
+    pub media_breaks: Vec<i32>,
 }
 
 #[derive(Clone)]
@@ -283,6 +286,7 @@ struct B {
     opt: Option<(Option<String>, bool, String)>,
     btn: Option<usize>,
     open_grids: Vec<Open>,
+    env: css::Env,
 }
 
 fn flag(attrs: &str, name: &str) -> bool {

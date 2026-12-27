@@ -166,6 +166,7 @@ pub struct Browser {
     focus: Option<u16>,
     styles: Option<Styles>,
     pending_post: Option<Vec<u8>>,
+    win_w: i32,
 }
 
 const HOME: &str = "<h1>zOS Browser</h1>\
@@ -214,6 +215,7 @@ impl Browser {
             focus: None,
             styles: None,
             pending_post: None,
+            win_w: 900,
         };
         b.home();
         if let Some(a) = arg {

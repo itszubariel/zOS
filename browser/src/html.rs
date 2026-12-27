@@ -939,14 +939,21 @@ fn find_ci(h: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     h[from..].windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle)).map(|p| p + from)
 }
 
-pub fn parse(html: &str, base: &str) -> Doc {
-    parse_with(html, base, &[])
+pub fn parse(html: &str, base: &str, env: css::Env) -> Doc {
+    parse_with(html, base, &[], env)
 }
 
-pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None, open_grids: Vec::new() };
-    for sheet in sheets {
-        css::parse_sheet(sheet, &mut b.rules);
+pub fn parse_with(html: &str, base: &str, sheets: &[(String, String)], env: css::Env) -> Doc {
+    let width = env.width;
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None, open_grids: Vec::new(), env };
+    b.doc.media_w = width;
+    for (media, sheet) in sheets {
+        if media.trim().is_empty() {
+            css::parse_sheet(sheet, &mut b.rules, &mut b.env);
+        } else {
+            let wrapped = format!("@media {} {{ {} }}", media, sheet);
+            css::parse_sheet(&wrapped, &mut b.rules, &mut b.env);
+        }
     }
     let s = html.as_bytes();
     let mut i = 0;
@@ -1027,6 +1034,7 @@ pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
     }
     b.end_grids_to(0);
     b.flush();
+    b.doc.media_breaks = core::mem::take(&mut b.env.breaks);
     b.doc.title = b.doc.title.trim().to_string();
     b.doc
 }

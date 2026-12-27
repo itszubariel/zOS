@@ -11,6 +11,10 @@ pub fn init() -> usize {
 
 pub fn poll() {
     xhci::poll();
+    if msc::take_changed() {
+        crate::drivers::block::rescan_usb();
+        crate::fs::mount::scan();
+    }
 }
 
 pub fn list() -> alloc::vec::Vec<alloc::string::String> {

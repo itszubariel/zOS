@@ -26,6 +26,13 @@ fn letter(n: usize) -> char {
     (b'a' + (n % 26) as u8) as char
 }
 
+fn add_usb(list: &mut Vec<Disk>) {
+    for (i, d) in msc::probe() {
+        let name = alloc::format!("sd{}", letter(list.iter().filter(|x| matches!(x.backend, Backend::Ahci(_) | Backend::Usb(_))).count()));
+        list.push(Disk { name, model: d.model, sectors: d.sectors, backend: Backend::Usb(i) });
+    }
+}
+
 pub fn scan() -> usize {
     let list = unsafe { &mut *(&raw mut DISKS) };
     list.clear();
@@ -36,6 +43,7 @@ pub fn scan() -> usize {
     for (i, d) in nvme::probe().into_iter().enumerate() {
         list.push(Disk { name: alloc::format!("nvme{}n1", i), model: d.model, sectors: d.sectors, backend: Backend::Nvme(i) });
     }
+    add_usb(list);
     list.len()
 }
 

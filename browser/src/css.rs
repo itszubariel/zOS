@@ -304,6 +304,36 @@ fn query(q: &str, env: &mut Env) -> bool {
     ok != negate
 }
 
+pub fn media_matches(cond: &str, env: &mut Env) -> bool {
+    let c = cond.trim().to_ascii_lowercase();
+    if c.is_empty() {
+        return true;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (i, ch) in c.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&c[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&c[start..]);
+    let mut any = false;
+    for p in parts {
+        if query(p, env) {
+            any = true;
+        }
+    }
+    any
+}
+
+pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>, env: &mut Env) {
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
     let b = text.as_bytes();
     let mut i = 0;

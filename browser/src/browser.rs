@@ -227,7 +227,7 @@ impl Browser {
     }
 
     fn home(&mut self) {
-        let doc = Rc::new(html::parse(HOME, "about:home"));
+        let doc = Rc::new(html::parse(HOME, "about:home", crate::css::Env::new(900, true)));
         self.push_entry("about:home".to_string(), doc);
         self.input.clear();
         self.cursor = 0;
@@ -241,7 +241,7 @@ impl Browser {
         }
         let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
         let vals = initial_vals(&doc);
-        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false, tls: "", vals, post: self.pending_post.take() });
+        self.entries.push(Entry { url, doc, scroll: 0, imgs, error: false, verified: false, tls: "", vals, post: self.pending_post.take(), src: None });
         self.idx = self.entries.len() - 1;
         self.scroll = 0;
         self.layout = None;
@@ -252,7 +252,7 @@ impl Browser {
         if replace && !self.entries.is_empty() {
             let imgs = (0..doc.images.len()).map(|_| Img::Queued).collect();
             let vals = initial_vals(&doc);
-            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false, tls: "", vals, post: self.pending_post.take() };
+            self.entries[self.idx] = Entry { url, doc, scroll: self.scroll, imgs, error, verified: false, tls: "", vals, post: self.pending_post.take(), src: None };
             self.layout = None;
             self.focus = None;
         } else {
@@ -362,7 +362,7 @@ impl Browser {
                     return;
                 }
                 error = true;
-                html::parse(&errpage::page(&url, &e, earlier.as_deref(), SEARCH), "about:error")
+                html::parse(&errpage::page(&url, &e, earlier.as_deref(), SEARCH), "about:error", crate::css::Env::new(900, true))
             }
             Ok(r) => {
                 verified = r.verified;
@@ -385,11 +385,11 @@ impl Browser {
                 }
                 if is_html {
                     let text = String::from_utf8_lossy(&r.body).to_string();
-                    let d = html::parse(&text, &r.url);
+                    let d = html::parse(&text, &r.url, self.media_env());
                     if !d.sheets.is_empty() {
                         let progs: Vec<Progress> = d.sheets.iter().map(|u| http::fetch(u)).collect();
                         let texts = alloc::vec![None; progs.len()];
-                        self.styles = Some(Styles { url: url.clone(), text, note: status_note, verified, tls, replace, post: self.pending_post.take(), progs, texts, started: self.now });
+                        self.styles = Some(Styles { url: url.clone(), text, note: status_note, verified, tls, replace, post: self.pending_post.take(), progs, texts, media: d.sheet_media.clone(), started: self.now });
                         self.status = "Loading styles".to_string();
                         return;
                     }
@@ -1333,7 +1333,7 @@ impl App for Browser {
             self.status = format!("Loading styles ({}/{})", got, st.texts.len());
             changed = true;
             if got == st.texts.len() || self.now.saturating_sub(st.started) > 10_000 {
-                let sheets: Vec<String> = st.texts.iter().map(|t| t.clone().unwrap_or_default()).collect();
+                let sheets: Vec<(String, String)> = st.texts.iter().enumerate().map(|(i, t)| (st.media.get(i).cloned().unwrap_or_default(), t.clone().unwrap_or_default())).collect();
                 let (url, text, note, replace, verified, tls) = (st.url.clone(), st.text.clone(), st.note.clone(), st.replace, st.verified, st.tls);
                 self.pending_post = st.post.clone();
                 self.styles = None;

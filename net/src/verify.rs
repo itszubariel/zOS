@@ -78,6 +78,22 @@ fn pem_to_der(b: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn aia_url(c: &Certificate) -> Option<String> {
+    let e = extension(c, rfc5280::ID_PE_AUTHORITY_INFO_ACCESS)?;
+    let aia = AuthorityInfoAccessSyntax::from_der(e.extn_value.as_bytes()).ok()?;
+    for d in aia.0.iter() {
+        if d.access_method == rfc5280::ID_AD_CA_ISSUERS {
+            if let GeneralName::UniformResourceIdentifier(u) = &d.access_location {
+                let u = u.as_str();
+                if u.starts_with("http://") && u.len() < 300 {
+                    return Some(u.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn roots() -> Vec<&'static [u8]> {
     let mut v = Vec::new();
     let mut i = 0;

@@ -661,6 +661,26 @@ impl Xhci {
         Ok(())
     }
 
+    fn pointer_layouts(&mut self, slot: u8, found: &[Found]) -> Vec<(u8, Ep, hid::Layout)> {
+        let mut out = Vec::new();
+        for f in found {
+            if f.class != 3 || f.ep.is_none() || f.hid_len == 0 || (f.subclass == 1 && f.protocol == 1) {
+                continue;
+            }
+            let mut desc = alloc::vec![0u8; (f.hid_len as usize).min(512)];
+            if self.get(slot, 0x81, 6, 0x2200, f.interface as u16, &mut desc).is_err() {
+                continue;
+            }
+            if let Some(l) = hid::parse_descriptor(&desc) {
+                if f.subclass == 1 && f.protocol == 2 && !l.absolute {
+                    continue;
+                }
+                out.push((f.interface, f.ep.unwrap(), l));
+            }
+        }
+        out
+    }
+
     fn add_interrupt_ep(&mut self, slot: u8, speed: u8, ep: Ep, kind: hid::Kind) -> Result<(), u8> {
         let csz = self.csz;
         let dci = (ep.addr & 0xF) * 2 + 1;

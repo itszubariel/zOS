@@ -52,6 +52,32 @@ pub fn add_intermediate(bytes: &[u8]) -> bool {
     true
 }
 
+fn pem_to_der(b: &[u8]) -> Option<Vec<u8>> {
+    let t = core::str::from_utf8(b).ok()?;
+    let start = t.find("-----BEGIN CERTIFICATE-----")? + 27;
+    let end = t[start..].find("-----END CERTIFICATE-----")? + start;
+    let mut out = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0);
+    for ch in t[start..end].bytes() {
+        let v = match ch {
+            b'A'..=b'Z' => ch - b'A',
+            b'a'..=b'z' => ch - b'a' + 26,
+            b'0'..=b'9' => ch - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        } as u32;
+        acc = acc << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 pub fn roots() -> Vec<&'static [u8]> {
     let mut v = Vec::new();
     let mut i = 0;

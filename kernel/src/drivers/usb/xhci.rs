@@ -681,6 +681,47 @@ impl Xhci {
         out
     }
 
+    fn add_bulk(&mut self, slot: u8, bi: Ep, bo: Ep) -> Result<(), u8> {
+        let csz = self.csz;
+        let dci_in = (bi.addr & 0xF) * 2 + 1;
+        let dci_out = (bo.addr & 0xF) * 2;
+        let in_ring = Ring::new();
+        let out_ring = Ring::new();
+        let in_ctx = self.devices[slot as usize].as_ref().unwrap().in_ctx;
+        {
+            let dev = self.devices[slot as usize].as_mut().unwrap();
+            dev.max_dci = dev.max_dci.max(dci_in).max(dci_out);
+            dev.slot_dw[0] = (dev.slot_dw[0] & !(0x1F << 27)) | ((dev.max_dci as u32) << 27);
+        }
+        unsafe {
+            core::ptr::write_bytes(in_ctx, 0, csz * 33);
+            self.ctx(in_ctx, 0).add(1).write(1 | (1 << dci_in) | (1 << dci_out));
+            let dev = self.devices[slot as usize].as_ref().unwrap();
+            let sc = self.ctx(in_ctx, 1);
+            for (i, v) in dev.slot_dw.iter().enumerate() {
+                sc.add(i).write(*v);
+            }
+            for (dci, ty, ep, ring) in [(dci_in, 6u32, bi, &in_ring), (dci_out, 2u32, bo, &out_ring)] {
+                let mps = (ep.mps & 0x7FF) as u32;
+                let ec = self.ctx(in_ctx, dci as usize + 1);
+                ec.write(0);
+                ec.add(1).write((3 << 1) | (ty << 3) | ((ep.burst as u32) << 8) | (mps << 16));
+                let dq = ring.phys() | 1;
+                ec.add(2).write(dq as u32);
+                ec.add(3).write((dq >> 32) as u32);
+                ec.add(4).write(mps);
+            }
+        }
+        self.command(in_ctx as u64, (CMD_CONFIGURE << 10) | ((slot as u32) << 24))?;
+        let buf = dma(64 * 1024 * 2, 64 * 1024);
+        let buf = ((buf as usize + 0xFFFF) & !0xFFFF) as *mut u8;
+        let dev = self.devices[slot as usize].as_mut().unwrap();
+        dev.bulk = Some(Bulk { inp: BulkEp { dci: dci_in, ring: in_ring }, out: BulkEp { dci: dci_out, ring: out_ring }, buf, disk: usize::MAX });
+        let id = msc::register(slot);
+        dev.bulk.as_mut().unwrap().disk = id;
+        Ok(())
+    }
+
     fn add_interrupt_ep(&mut self, slot: u8, speed: u8, ep: Ep, kind: hid::Kind) -> Result<(), u8> {
         let csz = self.csz;
         let dci = (ep.addr & 0xF) * 2 + 1;

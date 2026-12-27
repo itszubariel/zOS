@@ -1,3 +1,4 @@
+use super::exfat;
 use super::fat32::{self, Vol};
 use crate::drivers::block;
 use alloc::string::String;
@@ -6,7 +7,60 @@ use alloc::vec::Vec;
 pub struct Mount {
     pub name: String,
     pub disk: usize,
-    pub vol: Vol,
+    pub vol: Volume,
+}
+
+pub enum Volume {
+    Fat(Vol),
+    Ex(exfat::Vol),
+}
+
+macro_rules! dispatch {
+    ($self:ident, $v:ident => $e:expr) => {
+        match $self {
+            Volume::Fat($v) => $e,
+            Volume::Ex($v) => $e,
+        }
+    };
+}
+
+impl Volume {
+    pub fn stat(&mut self, p: &str) -> Option<(bool, usize)> {
+        dispatch!(self, v => v.stat(p))
+    }
+    pub fn list(&mut self, p: &str) -> Option<Vec<(String, bool, usize)>> {
+        dispatch!(self, v => v.list(p))
+    }
+    pub fn read(&mut self, p: &str) -> Option<Vec<u8>> {
+        dispatch!(self, v => v.read(p))
+    }
+    pub fn write(&mut self, p: &str, d: &[u8]) -> Result<(), &'static str> {
+        dispatch!(self, v => v.write(p, d))
+    }
+    pub fn mkdir(&mut self, p: &str) -> Result<(), &'static str> {
+        dispatch!(self, v => v.mkdir(p))
+    }
+    pub fn remove(&mut self, p: &str) -> Result<(), &'static str> {
+        dispatch!(self, v => v.remove(p))
+    }
+    pub fn rename(&mut self, a: &str, b: &str) -> Result<(), &'static str> {
+        dispatch!(self, v => v.rename(a, b))
+    }
+    pub fn free_clusters(&mut self) -> u32 {
+        dispatch!(self, v => v.free_clusters())
+    }
+    pub fn clusters(&self) -> u32 {
+        dispatch!(self, v => v.clusters)
+    }
+    pub fn total_bytes(&self) -> u64 {
+        dispatch!(self, v => v.total_bytes())
+    }
+    pub fn kind(&self) -> &'static str {
+        dispatch!(self, v => v.kind())
+    }
+    pub fn label(&self) -> &str {
+        dispatch!(self, v => v.label.as_str())
+    }
 }
 
 pub struct Part {
@@ -52,7 +106,7 @@ fn partitions(disk: usize, dname: &str, total: u64) -> Vec<(String, u64, u64)> {
     if !block::read(disk, 0, &mut s0) {
         return out;
     }
-    if fat32::is_fat32(&s0) {
+    if fat32::is_fat32(&s0) || fat32::is_fat16(&s0) || exfat::is_exfat(&s0) {
         found(&mut out, dname.into(), 0, total);
         return out;
     }
@@ -106,11 +160,16 @@ pub fn scan() -> usize {
         for (name, start, sectors) in partitions(di, &d.name, d.sectors) {
             let mut b = [0u8; 512];
             let ok = block::read(di, start, &mut b);
-            let kind = if ok && fat32::is_fat32(&b) { "FAT32" } else if ok && &b[3..11] == b"NTFS    " { "NTFS" } else if ok && &b[3..11] == b"EXFAT   " { "exFAT" } else { "unknown" };
+            let kind = if ok && fat32::is_fat32(&b) { "FAT32" } else if ok && fat32::is_fat16(&b) { "FAT16" } else if ok && &b[3..11] == b"NTFS    " { "NTFS" } else if ok && &b[3..11] == b"EXFAT   " { "exFAT" } else { "unknown" };
             let mut mounted = false;
-            if kind == "FAT32" {
+            if kind == "FAT32" || kind == "FAT16" {
                 if let Ok(vol) = Vol::mount(di, start, sectors) {
-                    mounts().push(Mount { name: name.clone(), disk: di, vol });
+                    mounts().push(Mount { name: name.clone(), disk: di, vol: Volume::Fat(vol) });
+                    mounted = true;
+                }
+            } else if kind == "exFAT" {
+                if let Ok(vol) = exfat::Vol::mount(di, start, sectors) {
+                    mounts().push(Mount { name: name.clone(), disk: di, vol: Volume::Ex(vol) });
                     mounted = true;
                 }
             }

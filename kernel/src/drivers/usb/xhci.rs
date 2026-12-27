@@ -1,4 +1,4 @@
-use super::hid;
+use super::{hid, msc};
 use crate::arch;
 use crate::drivers::{pci, pit};
 use alloc::alloc::{Layout, alloc_zeroed};
@@ -15,6 +15,8 @@ const CMD_DISABLE_SLOT: u32 = 10;
 const CMD_ADDRESS: u32 = 11;
 const CMD_CONFIGURE: u32 = 12;
 const CMD_EVALUATE: u32 = 13;
+const CMD_RESET_EP: u32 = 14;
+const CMD_SET_DEQ: u32 = 16;
 const EV_TRANSFER: u32 = 32;
 const EV_COMMAND: u32 = 33;
 const EV_PORT: u32 = 34;
@@ -88,7 +90,20 @@ struct IntEp {
     errors: u8,
 }
 
+struct BulkEp {
+    dci: u8,
+    ring: Ring,
+}
+
+struct Bulk {
+    inp: BulkEp,
+    out: BulkEp,
+    buf: *mut u8,
+    disk: usize,
+}
+
 struct Device {
+    bulk: Option<Bulk>,
     slot: u8,
     root_port: u8,
     ep0: Ring,
@@ -120,6 +135,7 @@ struct Xhci {
     devices: Vec<Option<Device>>,
     cmd_done: Option<(u8, u8)>,
     xfer_done: Option<(u8, u8, u32)>,
+    bulk_done: Option<(u8, u8, u32)>,
     ports_dirty: bool,
     attached: Vec<u8>,
 }
@@ -181,8 +197,12 @@ pub fn list() -> Vec<alloc::string::String> {
         };
         let what = if d.hub {
             "hub"
+        } else if d.bulk.is_some() {
+            "storage"
         } else if d.eps.iter().any(|e| e.kind == hid::Kind::Keyboard) {
             "keyboard"
+        } else if d.eps.iter().any(|e| matches!(e.kind, hid::Kind::Pointer(_))) {
+            "pointer (tablet or mouse)"
         } else if d.eps.iter().any(|e| e.kind == hid::Kind::Mouse) {
             "mouse"
         } else {
@@ -299,6 +319,7 @@ pub fn init() -> bool {
             devices,
             cmd_done: None,
             xfer_done: None,
+            bulk_done: None,
             ports_dirty: false,
             attached: Vec::new(),
         });
@@ -356,6 +377,8 @@ impl Xhci {
                     let ep = ((e.c >> 16) & 0x1F) as u8;
                     if ep == 1 {
                         self.xfer_done = Some((code, slot, e.s & 0xFF_FFFF));
+                    } else if matches!(self.devices.get(slot as usize), Some(Some(d)) if d.bulk.as_ref().map(|b| b.inp.dci == ep || b.out.dci == ep).unwrap_or(false)) {
+                        self.bulk_done = Some((code, ep, e.s & 0xFF_FFFF));
                     } else {
                         self.interrupt_event(slot, ep, code, e.s & 0xFF_FFFF);
                     }
@@ -480,6 +503,7 @@ impl Xhci {
         for s in 1..self.devices.len() {
             let gone = matches!(&self.devices[s], Some(d) if d.root_port == port);
             if gone {
+                msc::unregister(s as u8);
                 let _ = self.command(0, (CMD_DISABLE_SLOT << 10) | ((s as u32) << 24));
                 self.devices[s] = None;
                 unsafe { self.dcbaa.add(s).write(0) };
@@ -547,7 +571,7 @@ impl Xhci {
             ec.add(3).write((dq >> 32) as u32);
             ec.add(4).write(8);
         }
-        self.devices[slot as usize] = Some(Device { slot, root_port: root, ep0, out_ctx, in_ctx, slot_dw, max_dci: 1, eps: Vec::new(), speed, route, vid: 0, pid: 0, hub: false });
+        self.devices[slot as usize] = Some(Device { bulk: None, slot, root_port: root, ep0, out_ctx, in_ctx, slot_dw, max_dci: 1, eps: Vec::new(), speed, route, vid: 0, pid: 0, hub: false });
         self.command(in_ctx as u64, (CMD_ADDRESS << 10) | ((slot as u32) << 24))?;
 
         let mut dd = [0u8; 18];
@@ -579,10 +603,18 @@ impl Xhci {
             d.hub = is_hub;
         }
         let hid_eps: Vec<&Found> = found.iter().filter(|f| f.class == 3 && f.subclass == 1 && (f.protocol == 1 || f.protocol == 2) && f.ep.is_some()).collect();
-        if !is_hub && hid_eps.is_empty() {
+        let pointers: Vec<(u8, Ep, hid::Layout)> = if is_hub { Vec::new() } else { self.pointer_layouts(slot, &found) };
+        let storage = found.iter().find(|f| f.class == 8 && f.subclass == 6 && f.protocol == 0x50 && f.bulk_in.is_some() && f.bulk_out.is_some());
+        if !is_hub && hid_eps.is_empty() && storage.is_none() && pointers.is_empty() {
             return Ok(());
         }
         self.set(slot, 0x00, 9, cfg[5] as u16, 0)?;
+
+        if let Some(f) = storage {
+            let (bi, bo) = (f.bulk_in.unwrap(), f.bulk_out.unwrap());
+            self.add_bulk(slot, bi, bo)?;
+            return Ok(());
+        }
 
         if is_hub {
             if depth + 1 >= MAX_DEPTH {
@@ -613,7 +645,13 @@ impl Xhci {
             return Ok(());
         }
 
-        for f in hid_eps {
+        let taken: Vec<u8> = pointers.iter().map(|p| p.0).collect();
+        for (iface, ep, layout) in pointers {
+            let Some(idx) = hid::add_layout(layout) else { continue };
+            let _ = self.set(slot, 0x21, 0x0A, 0, iface as u16);
+            self.add_interrupt_ep(slot, speed, ep, hid::Kind::Pointer(idx))?;
+        }
+        for f in hid_eps.into_iter().filter(|f| !taken.contains(&f.interface)) {
             let kind = if f.protocol == 1 { hid::Kind::Keyboard } else { hid::Kind::Mouse };
             let _ = self.set(slot, 0x21, 0x0B, 0, f.interface as u16);
             let _ = self.set(slot, 0x21, 0x0A, 0, f.interface as u16);
@@ -621,6 +659,109 @@ impl Xhci {
             self.add_interrupt_ep(slot, speed, ep, kind)?;
         }
         Ok(())
+    }
+
+    fn pointer_layouts(&mut self, slot: u8, found: &[Found]) -> Vec<(u8, Ep, hid::Layout)> {
+        let mut out = Vec::new();
+        for f in found {
+            if f.class != 3 || f.ep.is_none() || f.hid_len == 0 || (f.subclass == 1 && f.protocol == 1) {
+                continue;
+            }
+            let mut desc = alloc::vec![0u8; (f.hid_len as usize).min(512)];
+            if self.get(slot, 0x81, 6, 0x2200, f.interface as u16, &mut desc).is_err() {
+                continue;
+            }
+            if let Some(l) = hid::parse_descriptor(&desc) {
+                if f.subclass == 1 && f.protocol == 2 && !l.absolute {
+                    continue;
+                }
+                out.push((f.interface, f.ep.unwrap(), l));
+            }
+        }
+        out
+    }
+
+    fn add_bulk(&mut self, slot: u8, bi: Ep, bo: Ep) -> Result<(), u8> {
+        let csz = self.csz;
+        let dci_in = (bi.addr & 0xF) * 2 + 1;
+        let dci_out = (bo.addr & 0xF) * 2;
+        let in_ring = Ring::new();
+        let out_ring = Ring::new();
+        let in_ctx = self.devices[slot as usize].as_ref().unwrap().in_ctx;
+        {
+            let dev = self.devices[slot as usize].as_mut().unwrap();
+            dev.max_dci = dev.max_dci.max(dci_in).max(dci_out);
+            dev.slot_dw[0] = (dev.slot_dw[0] & !(0x1F << 27)) | ((dev.max_dci as u32) << 27);
+        }
+        unsafe {
+            core::ptr::write_bytes(in_ctx, 0, csz * 33);
+            self.ctx(in_ctx, 0).add(1).write(1 | (1 << dci_in) | (1 << dci_out));
+            let dev = self.devices[slot as usize].as_ref().unwrap();
+            let sc = self.ctx(in_ctx, 1);
+            for (i, v) in dev.slot_dw.iter().enumerate() {
+                sc.add(i).write(*v);
+            }
+            for (dci, ty, ep, ring) in [(dci_in, 6u32, bi, &in_ring), (dci_out, 2u32, bo, &out_ring)] {
+                let mps = (ep.mps & 0x7FF) as u32;
+                let ec = self.ctx(in_ctx, dci as usize + 1);
+                ec.write(0);
+                ec.add(1).write((3 << 1) | (ty << 3) | ((ep.burst as u32) << 8) | (mps << 16));
+                let dq = ring.phys() | 1;
+                ec.add(2).write(dq as u32);
+                ec.add(3).write((dq >> 32) as u32);
+                ec.add(4).write(mps);
+            }
+        }
+        self.command(in_ctx as u64, (CMD_CONFIGURE << 10) | ((slot as u32) << 24))?;
+        let buf = dma(64 * 1024 * 2, 64 * 1024);
+        let buf = ((buf as usize + 0xFFFF) & !0xFFFF) as *mut u8;
+        let dev = self.devices[slot as usize].as_mut().unwrap();
+        dev.bulk = Some(Bulk { inp: BulkEp { dci: dci_in, ring: in_ring }, out: BulkEp { dci: dci_out, ring: out_ring }, buf, disk: usize::MAX });
+        let id = msc::register(slot);
+        dev.bulk.as_mut().unwrap().disk = id;
+        Ok(())
+    }
+
+    fn bulk_xfer(&mut self, slot: u8, dir_in: bool, len: usize) -> Result<usize, u8> {
+        let db = self.db;
+        self.bulk_done = None;
+        let dci;
+        {
+            let Some(Some(dev)) = self.devices.get_mut(slot as usize) else { return Err(0xFE) };
+            let Some(b) = dev.bulk.as_mut() else { return Err(0xFE) };
+            let ep = if dir_in { &mut b.inp } else { &mut b.out };
+            dci = ep.dci;
+            ep.ring.push(b.buf as u64, len as u32, (TRB_NORMAL << 10) | (1 << 5));
+        }
+        w32(db + 4 * slot as usize, dci as u32);
+        let t = pit::ms() + 5000;
+        loop {
+            self.events();
+            if let Some((code, ep, residual)) = self.bulk_done.take() {
+                if ep != dci {
+                    continue;
+                }
+                return if code == 1 || code == 13 { Ok(len.saturating_sub(residual as usize)) } else { Err(code) };
+            }
+            if pit::ms() >= t {
+                return Err(0xFF);
+            }
+            arch::wait_for_interrupt();
+        }
+    }
+
+    fn clear_halt(&mut self, slot: u8, dir_in: bool) {
+        let (dci, addr, deq) = {
+            let Some(Some(dev)) = self.devices.get_mut(slot as usize) else { return };
+            let Some(b) = dev.bulk.as_mut() else { return };
+            let ep = if dir_in { &mut b.inp } else { &mut b.out };
+            let at = ep.ring.phys() + (ep.ring.enq as u64) * 16;
+            let addr = (ep.dci / 2) | if dir_in { 0x80 } else { 0 };
+            (ep.dci, addr, at | ep.ring.cycle as u64)
+        };
+        let _ = self.command(0, (CMD_RESET_EP << 10) | ((dci as u32) << 16) | ((slot as u32) << 24));
+        let _ = self.command(deq, (CMD_SET_DEQ << 10) | ((dci as u32) << 16) | ((slot as u32) << 24));
+        let _ = self.set(slot, 0x02, 1, 0, addr as u16);
     }
 
     fn add_interrupt_ep(&mut self, slot: u8, speed: u8, ep: Ep, kind: hid::Kind) -> Result<(), u8> {
@@ -722,14 +863,18 @@ struct Ep {
     addr: u8,
     mps: u16,
     interval: u8,
+    burst: u8,
 }
 
 struct Found {
+    bulk_in: Option<Ep>,
+    bulk_out: Option<Ep>,
     class: u8,
     subclass: u8,
     protocol: u8,
     interface: u8,
     ep: Option<Ep>,
+    hid_len: u16,
 }
 
 fn parse_config(cfg: &[u8]) -> Vec<Found> {
@@ -741,12 +886,30 @@ fn parse_config(cfg: &[u8]) -> Vec<Found> {
             break;
         }
         match cfg[i + 1] {
-            4 if l >= 9 => v.push(Found { interface: cfg[i + 2], class: cfg[i + 5], subclass: cfg[i + 6], protocol: cfg[i + 7], ep: None }),
+            4 if l >= 9 => v.push(Found { interface: cfg[i + 2], class: cfg[i + 5], subclass: cfg[i + 6], protocol: cfg[i + 7], ep: None, bulk_in: None, bulk_out: None, hid_len: 0 }),
+            0x21 if l >= 9 => {
+                if let Some(f) = v.last_mut() {
+                    if cfg[i + 6] == 0x22 {
+                        f.hid_len = u16::from_le_bytes([cfg[i + 7], cfg[i + 8]]);
+                    }
+                }
+            }
             5 if l >= 7 => {
                 if let Some(f) = v.last_mut() {
                     let addr = cfg[i + 2];
+                    let mut ep = Ep { addr, mps: u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]), interval: cfg[i + 6], burst: 0 };
+                    if i + l + 3 <= cfg.len() && cfg[i + l] >= 3 && cfg[i + l + 1] == 0x30 {
+                        ep.burst = cfg[i + l + 2];
+                    }
                     if addr & 0x80 != 0 && cfg[i + 3] & 3 == 3 && f.ep.is_none() {
-                        f.ep = Some(Ep { addr, mps: u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]), interval: cfg[i + 6] });
+                        f.ep = Some(ep);
+                    }
+                    if cfg[i + 3] & 3 == 2 {
+                        if addr & 0x80 != 0 && f.bulk_in.is_none() {
+                            f.bulk_in = Some(ep);
+                        } else if addr & 0x80 == 0 && f.bulk_out.is_none() {
+                            f.bulk_out = Some(ep);
+                        }
                     }
                 }
             }
@@ -755,4 +918,36 @@ fn parse_config(cfg: &[u8]) -> Vec<Found> {
         i += l;
     }
     v
+}
+
+pub fn bulk_transfer(slot: u8, dir_in: bool, data: &mut [u8], out: Option<&[u8]>) -> Result<usize, u8> {
+    let h = x().ok_or(0xFEu8)?;
+    let len = if dir_in { data.len() } else { out.map(|o| o.len()).unwrap_or(0) };
+    if len > 64 * 1024 {
+        return Err(0xFC);
+    }
+    let buf = match h.devices.get(slot as usize) {
+        Some(Some(d)) => d.bulk.as_ref().map(|b| b.buf).ok_or(0xFEu8)?,
+        _ => return Err(0xFE),
+    };
+    if !dir_in {
+        if let Some(o) = out {
+            unsafe { core::ptr::copy_nonoverlapping(o.as_ptr(), buf, o.len()) };
+        }
+    }
+    let r = h.bulk_xfer(slot, dir_in, len);
+    match r {
+        Ok(n) => {
+            if dir_in {
+                unsafe { core::ptr::copy_nonoverlapping(buf, data.as_mut_ptr(), n.min(data.len())) };
+            }
+            Ok(n)
+        }
+        Err(code) => {
+            if code == 6 {
+                h.clear_halt(slot, dir_in);
+            }
+            Err(code)
+        }
+    }
 }

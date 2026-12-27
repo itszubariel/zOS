@@ -26,7 +26,7 @@ all in one freestanding kernel image.
 - **Desktop:** software-rendered, native-resolution compositor with a KDE-style panel, virtual desktops,
   window snapping, an Alt+Space launcher, and dark/light modes.
 - **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser, Player.
-- **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot. SATA (AHCI) and NVMe disks with FAT32 partitions (MBR or GPT) are mounted under `/mnt/<name>` and can be read and written from the terminal and the Files app (`lsblk`, `mount`, `df`).
+- **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot. SATA (AHCI), NVMe and USB mass-storage disks with FAT16, FAT32 or exFAT partitions (MBR or GPT, or a bare disk) are mounted under `/mnt/<name>` and can be read and written from the terminal and the Files app (`lsblk`, `mount`, `df`).
 - **User mode:** programs run in ring 3 with their own page tables, preemptive scheduling and a small syscall interface; ELF programs in `/bin` (`hello`, `counter`, `zcalc`, ...) start from the terminal (`run`, `ps`, `kill`). The `user/` crate is the tiny standard library for writing more.
 - **CPU:** every core found in the ACPI tables is started (`cpus`, `smptest`); extra cores run parallel jobs, the desktop and user programs stay on the boot core.
 - **Sound:** an Intel AC'97 driver and a WAV player (Player app, `play`, `beep`, `volume`) with a startup chime.
@@ -111,7 +111,7 @@ See `docs/ARCHITECTURE.md` for how the pieces fit together.
 Done so far is in [CHANGELOG.md](CHANGELOG.md). What is planned, roughly in order:
 
 - **User space:** run the existing apps (Terminal, Notes, Snake) as programs instead of inside the kernel, `fork`/`exec`, pipes, and a per-core scheduler so user programs can use the other CPU cores.
-- **Hardware:** Intel HD Audio, USB mass storage and tablets, exFAT/NTFS/FAT16, interrupt-driven USB and disk drivers, and testing on real machines.
+- **Hardware:** Intel HD Audio, NTFS, interrupt-driven USB and disk drivers, and testing on real machines.
 - **Network and web:** more CSS in the browser (padding, borders, floats), revocation checks, and eventually a JavaScript engine.
 - **Project:** publish prebuilt ISOs, sign the packages, more packages, and a paste service for Notes.
 

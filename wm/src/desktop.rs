@@ -437,8 +437,15 @@ impl Desktop {
     }
 
     fn handle_mouse_event(&mut self, ev: mouse::MouseEvent) {
-        self.mx = (self.mx + ev.dx).clamp(0, self.w - 1);
-        self.my = (self.my + ev.dy).clamp(0, self.h - 1);
+        let (mut dx, mut dy) = (ev.dx, ev.dy);
+        if ev.abs {
+            let nx = (ev.ax * (self.w - 1) / 32767).clamp(0, self.w - 1);
+            let ny = (ev.ay * (self.h - 1) / 32767).clamp(0, self.h - 1);
+            dx = nx - self.mx;
+            dy = ny - self.my;
+        }
+        self.mx = (self.mx + dx).clamp(0, self.w - 1);
+        self.my = (self.my + dy).clamp(0, self.h - 1);
         let (mx, my) = (self.mx, self.my);
         let prev = self.buttons;
         self.buttons = ev.buttons;
@@ -599,7 +606,7 @@ impl Desktop {
                 self.windows[i].app.mouse(MouseEv { x: mx - cr.x, y: my - cr.y, kind: MouseKind::Down(b) });
                 self.capture = Some(id);
             }
-        } else if ev.dx != 0 || ev.dy != 0 {
+        } else if dx != 0 || dy != 0 {
             if let Some(i) = self.window_at(mx, my) {
                 if i == self.windows.len() - 1 {
                     let cr = Self::client_rect(&self.windows[i]);

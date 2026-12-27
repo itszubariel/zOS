@@ -3,6 +3,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 const EOC: u32 = 0x0FFF_FFFF;
+const VROOT: u32 = 0x4000_0000;
 const ATTR_DIR: u8 = 0x10;
 const ATTR_LFN: u8 = 0x0F;
 const ATTR_VOLUME: u8 = 0x08;
@@ -24,6 +25,9 @@ pub struct Vol {
     mirror: bool,
     active_fat: u32,
     fsinfo: u32,
+    bits: u8,
+    root_start: u64,
+    root_sectors: u32,
     pub label: String,
     fat_cache: Option<(u32, [u8; 512])>,
     free_hint: u32,
@@ -53,6 +57,20 @@ fn le16(b: &[u8], o: usize) -> u32 {
 }
 fn le32(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+pub fn is_fat16(sec: &[u8]) -> bool {
+    sec.len() >= 512
+        && sec[510] == 0x55
+        && sec[511] == 0xAA
+        && le16(sec, 11) == 512
+        && sec[13] != 0
+        && sec[13].is_power_of_two()
+        && le16(sec, 14) != 0
+        && sec[16] != 0
+        && le16(sec, 17) != 0
+        && le16(sec, 22) != 0
+        && (le16(sec, 19) != 0 || le32(sec, 32) != 0)
 }
 
 pub fn is_fat32(sec: &[u8]) -> bool {
@@ -101,7 +119,13 @@ fn dos_stamp() -> (u16, u16) {
 impl Vol {
     pub fn mount(disk: usize, start: u64, sectors: u64) -> R<Vol> {
         let mut b = [0u8; 512];
-        if !block::read(disk, start, &mut b) || !is_fat32(&b) {
+        if !block::read(disk, start, &mut b) {
+            return Err("disk read error");
+        }
+        if is_fat16(&b) {
+            return Self::mount16(disk, start, sectors, &b);
+        }
+        if !is_fat32(&b) {
             return Err("not FAT32");
         }
         let spc = b[13] as u32;
@@ -136,6 +160,9 @@ impl Vol {
             mirror: flags & 0x80 == 0,
             active_fat: flags & 0xF,
             fsinfo: le16(&b, 48),
+            bits: 32,
+            root_start: 0,
+            root_sectors: 0,
             label: label.trim().into(),
             fat_cache: None,
             free_hint: 2,
@@ -143,6 +170,63 @@ impl Vol {
             fsinfo_changed: false,
         };
         v.load_fsinfo();
+        if let Some(l) = v.root_label() {
+            v.label = l;
+        }
+        if v.label == "NO NAME" {
+            v.label.clear();
+        }
+        Ok(v)
+    }
+
+    fn mount16(disk: usize, start: u64, sectors: u64, b: &[u8; 512]) -> R<Vol> {
+        let spc = b[13] as u32;
+        let reserved = le16(b, 14);
+        let nfats = b[16] as u32;
+        let root_entries = le16(b, 17);
+        let fat_sectors = le16(b, 22);
+        let total = if le16(b, 19) != 0 { le16(b, 19) as u64 } else { le32(b, 32) as u64 };
+        let total = if total == 0 || total > sectors { sectors } else { total };
+        let root_sectors = (root_entries * 32).div_ceil(512);
+        let root_start = reserved as u64 + nfats as u64 * fat_sectors as u64;
+        let data_start = root_start + root_sectors as u64;
+        if total <= data_start {
+            return Err("bad geometry");
+        }
+        let clusters = ((total - data_start) / spc as u64) as u32;
+        if !(4085..65525).contains(&clusters) {
+            return Err("not FAT16");
+        }
+        if root_sectors % spc != 0 {
+            return Err("this FAT16 root folder size is not supported");
+        }
+        let mut label = String::new();
+        for &c in &b[43..54] {
+            label.push(c as char);
+        }
+        let mut v = Vol {
+            disk,
+            start,
+            total_sectors: total,
+            spc,
+            reserved,
+            nfats,
+            fat_sectors,
+            root: VROOT,
+            data_start,
+            clusters,
+            mirror: true,
+            active_fat: 0,
+            fsinfo: 0,
+            bits: 16,
+            root_start,
+            root_sectors,
+            label: label.trim().into(),
+            fat_cache: None,
+            free_hint: 2,
+            free_count: None,
+            fsinfo_changed: false,
+        };
         if let Some(l) = v.root_label() {
             v.label = l;
         }
@@ -176,6 +260,9 @@ impl Vol {
         self.spc as usize * 512
     }
     fn cluster_lba(&self, c: u32) -> u64 {
+        if c >= VROOT {
+            return self.root_start + (c - VROOT) as u64 * self.spc as u64;
+        }
         self.data_start + (c as u64 - 2) * self.spc as u64
     }
 
@@ -190,18 +277,30 @@ impl Vol {
     }
 
     fn fat_get(&mut self, c: u32) -> R<u32> {
+        if self.bits == 16 {
+            let s = self.fat_sector(c / 256)?;
+            let v = le16(s, (c % 256) as usize * 2);
+            return Ok(if v >= 0xFFF8 { EOC } else if v == 0xFFF7 { 0x0FFF_FFF7 } else { v });
+        }
         let s = self.fat_sector(c / 128)?;
         let o = (c % 128) as usize * 4;
         Ok(le32(s, o) & 0x0FFF_FFFF)
     }
 
     fn fat_set(&mut self, c: u32, v: u32) -> R<()> {
-        let idx = c / 128;
+        let (per, width) = if self.bits == 16 { (256, 2) } else { (128, 4) };
+        let idx = c / per;
+        let bits16 = self.bits == 16;
         let sec = {
             let s = self.fat_sector(idx)?;
-            let o = (c % 128) as usize * 4;
-            let old = le32(s, o);
-            s[o..o + 4].copy_from_slice(&((old & 0xF000_0000) | (v & 0x0FFF_FFFF)).to_le_bytes());
+            let o = (c % per) as usize * width;
+            if bits16 {
+                let w: u16 = if v >= 0x0FFF_FFF8 { 0xFFFF } else { v as u16 };
+                s[o..o + 2].copy_from_slice(&w.to_le_bytes());
+            } else {
+                let old = le32(s, o);
+                s[o..o + 4].copy_from_slice(&((old & 0xF000_0000) | (v & 0x0FFF_FFFF)).to_le_bytes());
+            }
             *s
         };
         if self.mirror {
@@ -220,6 +319,9 @@ impl Vol {
     }
 
     fn chain(&mut self, first: u32) -> R<Vec<u32>> {
+        if first >= VROOT {
+            return Ok((0..self.root_sectors / self.spc).map(|i| VROOT + i).collect());
+        }
         let mut v = Vec::new();
         let mut c = first;
         while c >= 2 && c < self.clusters + 2 {
@@ -604,6 +706,9 @@ impl Vol {
             let first_free = start.unwrap_or(total_slots);
             let have_free_tail = if run > 0 { run } else { 0 };
             let missing = needed - have_free_tail;
+            if self.bits == 16 && chain.first().map(|c| *c >= VROOT).unwrap_or(false) {
+                return Err("the root folder is full");
+            }
             let per_cluster = self.cluster_bytes() / 32;
             let extra = missing.div_ceil(per_cluster);
             let new = self.alloc(extra)?;
@@ -844,6 +949,10 @@ impl Vol {
             }
         }
         n
+    }
+
+    pub fn kind(&self) -> &'static str {
+        if self.bits == 16 { "FAT16" } else { "FAT32" }
     }
 
     pub fn total_bytes(&self) -> u64 {

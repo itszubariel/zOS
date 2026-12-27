@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.26.0] - 2026-12-27
+USB storage, tablets, FAT16 and exFAT.
+
+### Added
+- USB mass storage (bulk-only transport, SCSI READ/WRITE(10)): a stick shows up as the next `sdX` disk, is mounted under `/mnt`
+  and can be plugged in or pulled out while zOS runs.
+- FAT16 read/write next to FAT32, and exFAT read/write (long names, folders that grow, files stored contiguously or chained).
+  `lsblk`, `mount` and `df` show the filesystem type.
+- USB report-descriptor parsing and absolute pointers: a `usb-tablet` moves the cursor to the exact spot and clicks work.
+
+### Changed
+- Disks are named in the order found: SATA and USB share the `sd` letters, NVMe keeps `nvme0n1`.
+
+### Known issues
+- Bulk-only transport only (no UASP), 512-byte-sector sticks only, one transfer at a time and polled, so it is slow.
+- FAT16 volumes whose fixed root folder is not a whole number of clusters are not mounted, and that root cannot grow ("root folder is full").
+- exFAT: no timestamps updates on folders, no volume-dirty flag, files are limited to 48 MiB when read, and a file with extended
+  entries from other systems loses them when renamed.
+- Tested in QEMU only (usb-storage and usb-tablet), checked with fsck.fat and fsck.exfat; not tried on real sticks or tablets.
+
 ## [0.25.0] - 2026-12-27
 Browser and TLS: @media queries, name constraints and missing intermediates.
 

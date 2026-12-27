@@ -1,4 +1,4 @@
-use super::{ahci, nvme};
+use super::{ahci, nvme, usb::msc};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 pub enum Backend {
     Ahci(usize),
     Nvme(usize),
+    Usb(usize),
 }
 
 pub struct Disk {
@@ -25,6 +26,19 @@ fn letter(n: usize) -> char {
     (b'a' + (n % 26) as u8) as char
 }
 
+fn add_usb(list: &mut Vec<Disk>) {
+    for (i, d) in msc::probe() {
+        let name = alloc::format!("sd{}", letter(list.iter().filter(|x| matches!(x.backend, Backend::Ahci(_) | Backend::Usb(_))).count()));
+        list.push(Disk { name, model: d.model, sectors: d.sectors, backend: Backend::Usb(i) });
+    }
+}
+
+pub fn rescan_usb() {
+    let list = unsafe { &mut *(&raw mut DISKS) };
+    list.retain(|d| !matches!(d.backend, Backend::Usb(_)));
+    add_usb(list);
+}
+
 pub fn scan() -> usize {
     let list = unsafe { &mut *(&raw mut DISKS) };
     list.clear();
@@ -35,6 +49,7 @@ pub fn scan() -> usize {
     for (i, d) in nvme::probe().into_iter().enumerate() {
         list.push(Disk { name: alloc::format!("nvme{}n1", i), model: d.model, sectors: d.sectors, backend: Backend::Nvme(i) });
     }
+    add_usb(list);
     list.len()
 }
 
@@ -46,6 +61,7 @@ pub fn read(disk: usize, lba: u64, buf: &mut [u8]) -> bool {
     match d.backend {
         Backend::Ahci(i) => ahci::read(i, lba, buf),
         Backend::Nvme(i) => nvme::read(i, lba, buf),
+        Backend::Usb(i) => msc::read(i, lba, buf),
     }
 }
 
@@ -57,5 +73,6 @@ pub fn write(disk: usize, lba: u64, buf: &[u8]) -> bool {
     match d.backend {
         Backend::Ahci(i) => ahci::write(i, lba, buf),
         Backend::Nvme(i) => nvme::write(i, lba, buf),
+        Backend::Usb(i) => msc::write(i, lba, buf),
     }
 }

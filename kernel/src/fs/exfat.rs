@@ -815,3 +815,25 @@ impl Vol {
         self.insert_set(&ddir, &set)
     }
 
+    pub fn free_clusters(&mut self) -> u32 {
+        if let Some(f) = self.free_count {
+            return f;
+        }
+        let mut n = 0;
+        for c in 2..self.clusters + 2 {
+            if !self.bit(c) {
+                n += 1;
+            }
+        }
+        self.free_count = Some(n);
+        n
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.clusters as u64 * self.cb() as u64
+    }
+
+    pub fn kind(&self) -> &'static str {
+        "exFAT"
+    }
+}

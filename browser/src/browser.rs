@@ -195,6 +195,33 @@ fn encode(q: &str) -> String {
 }
 
 impl Browser {
+    fn media_env(&self) -> crate::css::Env {
+        crate::css::Env::new(self.win_w, crate::css::luminance(col::win()) < 128)
+    }
+
+    fn reparse_if_needed(&mut self, w: i32) {
+        self.win_w = w;
+        let Some(e) = self.entries.get(self.idx) else { return };
+        let Some(src) = e.src.clone() else { return };
+        let old = e.doc.media_w;
+        if old == w || !e.doc.media_breaks.iter().any(|&b| (old >= b) != (w >= b) || (old > b) != (w > b)) {
+            return;
+        }
+        let d = Self::html_doc(html::parse_with(&src.text, &src.url, &src.sheets, self.media_env()), src.note.clone());
+        let e = &mut self.entries[self.idx];
+        let same_fields = d.fields.len() == e.doc.fields.len();
+        let same_images = d.images.len() == e.doc.images.len() && d.images.iter().zip(e.doc.images.iter()).all(|(a, b)| a.url == b.url);
+        if !same_fields {
+            e.vals = initial_vals(&d);
+            self.focus = None;
+        }
+        if !same_images {
+            e.imgs = (0..d.images.len()).map(|_| Img::Queued).collect();
+        }
+        e.doc = Rc::new(d);
+        self.layout = None;
+    }
+
     pub fn new(arg: Option<String>) -> Browser {
         let mut b = Browser {
             entries: Vec::new(),
@@ -1534,6 +1561,7 @@ impl App for Browser {
 
     fn draw(&mut self, c: &Canvas, focused: bool) {
         self.view_h = c.h - TOOL_H - STATUS_H;
+        self.reparse_if_needed(c.w);
         c.fill(col::win());
         if self.layout.as_ref().map(|l| l.width != c.w).unwrap_or(true) {
             if let Some(e) = self.entries.get(self.idx) {

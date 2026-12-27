@@ -1,3 +1,4 @@
+pub mod exfat;
 pub mod fat32;
 pub mod mount;
 
@@ -24,7 +25,7 @@ fn reads() -> &'static mut BTreeMap<String, alloc::boxed::Box<Vec<u8>>> {
     unsafe { &mut *(&raw mut READS) }
 }
 
-fn volume(p: &str) -> Option<(&'static mut fat32::Vol, String)> {
+fn volume(p: &str) -> Option<(&'static mut mount::Volume, String)> {
     let (i, sub) = mount::route(p)?;
     Some((&mut mount::mounts()[i].vol, sub))
 }

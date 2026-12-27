@@ -38,6 +38,14 @@ struct Entry {
     tls: &'static str,
     vals: Vec<FieldVal>,
     post: Option<Vec<u8>>,
+    src: Option<Rc<Source>>,
+}
+
+struct Source {
+    text: String,
+    url: String,
+    sheets: Vec<(String, String)>,
+    note: Option<String>,
 }
 
 fn initial_vals(doc: &Doc) -> Vec<FieldVal> {
@@ -54,6 +62,7 @@ struct Styles {
     post: Option<Vec<u8>>,
     progs: Vec<Progress>,
     texts: Vec<Option<String>>,
+    media: Vec<String>,
     started: u64,
 }
 
@@ -344,6 +353,7 @@ impl Browser {
         let mut error = false;
         let mut verified = false;
         let mut tls = "";
+        let mut keep_src: Option<Rc<Source>> = None;
         let doc = match res {
             Err(e) => {
                 if e == http::CANCELLED {
@@ -381,6 +391,9 @@ impl Browser {
                         self.status = "Loading styles".to_string();
                         return;
                     }
+                    if !d.media_breaks.is_empty() {
+                        keep_src = Some(Rc::new(Source { text, url: r.url.clone(), sheets: Vec::new(), note: status_note.clone() }));
+                    }
                     Self::html_doc(d, status_note)
                 } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") {
                     let text = html::ascii(&String::from_utf8_lossy(&r.body));
@@ -398,6 +411,7 @@ impl Browser {
             }
         };
         self.place(url, Rc::new(doc), error, replace);
+        self.entries[self.idx].src = keep_src;
         self.entries[self.idx].verified = verified;
         self.entries[self.idx].tls = tls;
         self.status.clear();
@@ -1321,8 +1335,10 @@ impl App for Browser {
                 let (url, text, note, replace, verified, tls) = (st.url.clone(), st.text.clone(), st.note.clone(), st.replace, st.verified, st.tls);
                 self.pending_post = st.post.clone();
                 self.styles = None;
-                let d = Self::html_doc(html::parse_with(&text, &url, &sheets), note);
+                let d = Self::html_doc(html::parse_with(&text, &url, &sheets, self.media_env()), note.clone());
+                let src = if d.media_breaks.is_empty() { None } else { Some(Rc::new(Source { text, url: url.clone(), sheets, note })) };
                 self.place(url, Rc::new(d), false, replace);
+                self.entries[self.idx].src = src;
                 self.entries[self.idx].verified = verified;
                 self.entries[self.idx].tls = tls;
                 self.status.clear();

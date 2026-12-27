@@ -335,17 +335,34 @@ pub fn media_matches(cond: &str, env: &mut Env) -> bool {
 
 pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>, env: &mut Env) {
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
+    parse_into(&text, rules, env, 0);
+    rules.sort_by_key(|r| (r.spec, r.order));
+}
+
+fn parse_into(text: &str, rules: &mut Vec<Rule>, env: &mut Env, depth: u8) {
     let b = text.as_bytes();
     let mut i = 0;
     while i < b.len() && rules.len() < MAX_RULES {
+        let rest = text[i..].trim_start();
+        let skipped = text[i..].len() - rest.len();
+        if rest.starts_with('@') {
+            let semi = rest.find(';');
+            let brace = rest.find('{');
+            if let Some(sc) = semi {
+                if brace.map(|b| sc < b).unwrap_or(true) {
+                    i += skipped + sc + 1;
+                    continue;
+                }
+            }
+        }
         let Some(open) = text[i..].find('{').map(|p| p + i) else { break };
         let head = text[i..open].trim();
-        let mut depth = 1;
+        let mut level = 1;
         let mut j = open + 1;
-        while j < b.len() && depth > 0 {
+        while j < b.len() && level > 0 {
             match b[j] {
-                b'{' => depth += 1,
-                b'}' => depth -= 1,
+                b'{' => level += 1,
+                b'}' => level -= 1,
                 _ => {}
             }
             j += 1;
@@ -353,6 +370,18 @@ pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>, env: &mut Env) {
         let body = &text[open + 1..j.saturating_sub(1).max(open + 1)];
         i = j;
         if head.starts_with('@') {
+            let lower = head.to_ascii_lowercase();
+            if depth < 4 {
+                if let Some(cond) = lower.strip_prefix("@media") {
+                    if media_matches(cond, env) {
+                        parse_into(body, rules, env, depth + 1);
+                    }
+                } else if lower.starts_with("@supports") || lower.starts_with("@layer") || lower.starts_with("@container") {
+                    if !lower.contains("not ") {
+                        parse_into(body, rules, env, depth + 1);
+                    }
+                }
+            }
             continue;
         }
         let decls = parse_decls(body);
@@ -363,7 +392,6 @@ pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>, env: &mut Env) {
             }
         }
     }
-    rules.sort_by_key(|r| (r.spec, r.order));
 }
 
 fn simple_matches(s: &Simple, el: &El) -> bool {

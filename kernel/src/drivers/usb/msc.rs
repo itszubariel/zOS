@@ -120,3 +120,24 @@ fn init(u: &mut Unit) -> bool {
     true
 }
 
+pub struct Found {
+    pub model: String,
+    pub sectors: u64,
+}
+
+pub fn probe() -> Vec<(usize, Found)> {
+    let mut out = Vec::new();
+    for (i, u) in units().iter_mut().enumerate() {
+        if u.slot == 0 {
+            continue;
+        }
+        if !u.ready {
+            u.ready = init(u);
+        }
+        if u.ready {
+            out.push((i, Found { model: u.model.clone(), sectors: u.sectors }));
+        }
+    }
+    out
+}
+

@@ -1,3 +1,4 @@
+use super::exfat;
 use super::fat32::{self, Vol};
 use crate::drivers::block;
 use alloc::string::String;
@@ -6,7 +7,23 @@ use alloc::vec::Vec;
 pub struct Mount {
     pub name: String,
     pub disk: usize,
-    pub vol: Vol,
+    pub vol: Volume,
+}
+
+pub enum Volume {
+    Fat(Vol),
+    Ex(exfat::Vol),
+}
+
+macro_rules! dispatch {
+    ($self:ident, $v:ident => $e:expr) => {
+        match $self {
+            Volume::Fat($v) => $e,
+            Volume::Ex($v) => $e,
+        }
+    };
+}
+
 }
 
 pub struct Part {

@@ -90,7 +90,20 @@ struct IntEp {
     errors: u8,
 }
 
+struct BulkEp {
+    dci: u8,
+    ring: Ring,
+}
+
+struct Bulk {
+    inp: BulkEp,
+    out: BulkEp,
+    buf: *mut u8,
+    disk: usize,
+}
+
 struct Device {
+    bulk: Option<Bulk>,
     slot: u8,
     root_port: u8,
     ep0: Ring,
@@ -122,6 +135,7 @@ struct Xhci {
     devices: Vec<Option<Device>>,
     cmd_done: Option<(u8, u8)>,
     xfer_done: Option<(u8, u8, u32)>,
+    bulk_done: Option<(u8, u8, u32)>,
     ports_dirty: bool,
     attached: Vec<u8>,
 }
@@ -301,6 +315,7 @@ pub fn init() -> bool {
             devices,
             cmd_done: None,
             xfer_done: None,
+            bulk_done: None,
             ports_dirty: false,
             attached: Vec::new(),
         });
@@ -549,7 +564,7 @@ impl Xhci {
             ec.add(3).write((dq >> 32) as u32);
             ec.add(4).write(8);
         }
-        self.devices[slot as usize] = Some(Device { slot, root_port: root, ep0, out_ctx, in_ctx, slot_dw, max_dci: 1, eps: Vec::new(), speed, route, vid: 0, pid: 0, hub: false });
+        self.devices[slot as usize] = Some(Device { bulk: None, slot, root_port: root, ep0, out_ctx, in_ctx, slot_dw, max_dci: 1, eps: Vec::new(), speed, route, vid: 0, pid: 0, hub: false });
         self.command(in_ctx as u64, (CMD_ADDRESS << 10) | ((slot as u32) << 24))?;
 
         let mut dd = [0u8; 18];

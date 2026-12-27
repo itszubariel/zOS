@@ -750,6 +750,20 @@ impl Xhci {
         }
     }
 
+    fn clear_halt(&mut self, slot: u8, dir_in: bool) {
+        let (dci, addr, deq) = {
+            let Some(Some(dev)) = self.devices.get_mut(slot as usize) else { return };
+            let Some(b) = dev.bulk.as_mut() else { return };
+            let ep = if dir_in { &mut b.inp } else { &mut b.out };
+            let at = ep.ring.phys() + (ep.ring.enq as u64) * 16;
+            let addr = (ep.dci / 2) | if dir_in { 0x80 } else { 0 };
+            (ep.dci, addr, at | ep.ring.cycle as u64)
+        };
+        let _ = self.command(0, (CMD_RESET_EP << 10) | ((dci as u32) << 16) | ((slot as u32) << 24));
+        let _ = self.command(deq, (CMD_SET_DEQ << 10) | ((dci as u32) << 16) | ((slot as u32) << 24));
+        let _ = self.set(slot, 0x02, 1, 0, addr as u16);
+    }
+
     fn add_interrupt_ep(&mut self, slot: u8, speed: u8, ep: Ep, kind: hid::Kind) -> Result<(), u8> {
         let csz = self.csz;
         let dci = (ep.addr & 0xF) * 2 + 1;

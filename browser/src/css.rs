@@ -185,6 +185,14 @@ impl Env {
     }
 }
 
+fn media_length(v: &str) -> Option<i32> {
+    let v = v.trim();
+    if v == "0" {
+        return Some(0);
+    }
+    length(v, 16)
+}
+
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
     let b = text.as_bytes();
     let mut i = 0;

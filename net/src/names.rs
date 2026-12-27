@@ -47,3 +47,44 @@ fn ip_in(ip: &[u8], base: &[u8]) -> bool {
     (0..n).all(|i| ip[i] & base[n + i] == base[i] & base[n + i])
 }
 
+pub fn allowed(ca: &Certificate, names: &Names) -> Result<(), String> {
+    let Some(exts) = ca.tbs_certificate.extensions.as_ref() else { return Ok(()) };
+    let Some(e) = exts.iter().find(|e| e.extn_id == rfc5280::ID_CE_NAME_CONSTRAINTS) else { return Ok(()) };
+    let nc = NameConstraints::from_der(e.extn_value.as_bytes()).map_err(|_| "malformed name constraints".to_string())?;
+    if let Some(ex) = &nc.excluded_subtrees {
+        for st in ex.iter() {
+            match &st.base {
+                GeneralName::DnsName(b) => {
+                    if let Some(n) = names.dns.iter().find(|n| dns_in(n, b.as_str())) {
+                        return Err(format!("{} is excluded by a name constraint of an issuing authority", n));
+                    }
+                }
+                GeneralName::IpAddress(b) => {
+                    if names.ips.iter().any(|ip| ip_in(ip, b.as_bytes())) {
+                        return Err("an address of the certificate is excluded by a name constraint of an issuing authority".to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(pe) = &nc.permitted_subtrees {
+        let dns_rules: Vec<&str> = pe.iter().filter_map(|s| if let GeneralName::DnsName(b) = &s.base { Some(b.as_str()) } else { None }).collect();
+        if !dns_rules.is_empty() {
+            for n in &names.dns {
+                if !dns_rules.iter().any(|b| dns_in(n, b)) {
+                    return Err(format!("{} is outside the names the issuing authority may sign for", n));
+                }
+            }
+        }
+        let ip_rules: Vec<&[u8]> = pe.iter().filter_map(|s| if let GeneralName::IpAddress(b) = &s.base { Some(b.as_bytes()) } else { None }).collect();
+        if !ip_rules.is_empty() {
+            for ip in &names.ips {
+                if !ip_rules.iter().any(|b| ip_in(ip, b)) {
+                    return Err("an address of the certificate is outside what the issuing authority may sign for".to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}

@@ -197,8 +197,12 @@ pub fn list() -> Vec<alloc::string::String> {
         };
         let what = if d.hub {
             "hub"
+        } else if d.bulk.is_some() {
+            "storage"
         } else if d.eps.iter().any(|e| e.kind == hid::Kind::Keyboard) {
             "keyboard"
+        } else if d.eps.iter().any(|e| matches!(e.kind, hid::Kind::Pointer(_))) {
+            "pointer (tablet or mouse)"
         } else if d.eps.iter().any(|e| e.kind == hid::Kind::Mouse) {
             "mouse"
         } else {
@@ -373,6 +377,8 @@ impl Xhci {
                     let ep = ((e.c >> 16) & 0x1F) as u8;
                     if ep == 1 {
                         self.xfer_done = Some((code, slot, e.s & 0xFF_FFFF));
+                    } else if matches!(self.devices.get(slot as usize), Some(Some(d)) if d.bulk.as_ref().map(|b| b.inp.dci == ep || b.out.dci == ep).unwrap_or(false)) {
+                        self.bulk_done = Some((code, ep, e.s & 0xFF_FFFF));
                     } else {
                         self.interrupt_event(slot, ep, code, e.s & 0xFF_FFFF);
                     }

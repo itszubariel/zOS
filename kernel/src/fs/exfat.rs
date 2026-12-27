@@ -173,3 +173,100 @@ impl Vol {
         Ok(v)
     }
 
+    fn rd(&self, rel: u64, buf: &mut [u8]) -> R<()> {
+        if block::read(self.disk, self.start + rel, buf) { Ok(()) } else { Err("disk read error") }
+    }
+    fn wr(&self, rel: u64, buf: &[u8]) -> R<()> {
+        if block::write(self.disk, self.start + rel, buf) { Ok(()) } else { Err("disk write error") }
+    }
+
+    fn cb(&self) -> usize {
+        512usize << self.spc_shift
+    }
+    fn lba(&self, c: u32) -> u64 {
+        self.heap_off + ((c as u64 - 2) << self.spc_shift)
+    }
+
+    fn fat_get(&self, c: u32) -> R<u32> {
+        let mut s = [0u8; 512];
+        self.rd(self.fat_off + (c as u64 * 4) / 512, &mut s)?;
+        Ok(le32(&s, (c as usize * 4) % 512))
+    }
+
+    fn fat_set(&self, c: u32, v: u32) -> R<()> {
+        let lba = self.fat_off + (c as u64 * 4) / 512;
+        let mut s = [0u8; 512];
+        self.rd(lba, &mut s)?;
+        let o = (c as usize * 4) % 512;
+        s[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        self.wr(lba, &s)
+    }
+
+    fn clusters_of(&self, p: Place) -> R<Vec<u32>> {
+        let cb = self.cb() as u64;
+        let mut v = Vec::new();
+        if p.first < 2 {
+            return Ok(v);
+        }
+        if p.nochain {
+            let n = p.len.div_ceil(cb);
+            if n > self.clusters as u64 {
+                return Err("corrupt folder");
+            }
+            for i in 0..n {
+                v.push(p.first + i as u32);
+            }
+            return Ok(v);
+        }
+        let mut c = p.first;
+        while (2..self.clusters + 2).contains(&c) {
+            v.push(c);
+            if v.len() as u32 > self.clusters {
+                return Err("corrupt cluster chain");
+            }
+            let n = self.fat_get(c)?;
+            if n == EOC || n < 2 || n == 0xFFFF_FFF7 {
+                break;
+            }
+            c = n;
+        }
+        Ok(v)
+    }
+
+    fn read_place(&self, p: Place, size: usize) -> R<Vec<u8>> {
+        let chain = self.clusters_of(p)?;
+        let cb = self.cb();
+        let want = if size == usize::MAX { chain.len() * cb } else { size.min(chain.len() * cb) };
+        let mut out = alloc::vec![0u8; chain.len() * cb];
+        let mut i = 0;
+        while i * cb < want {
+            let mut run = 1;
+            while i + run < chain.len() && chain[i + run] == chain[i] + run as u32 && (run + 1) * cb <= 1024 * 1024 && (i + run) * cb < want {
+                run += 1;
+            }
+            self.rd(self.lba(chain[i]), &mut out[i * cb..(i + run) * cb])?;
+            i += run;
+        }
+        out.truncate(want);
+        Ok(out)
+    }
+
+    fn patch(&self, chain: &[u32], off: usize, bytes: &[u8]) -> R<()> {
+        let cb = self.cb();
+        let mut done = 0;
+        while done < bytes.len() {
+            let pos = off + done;
+            let c = *chain.get(pos / cb).ok_or("folder overflow")?;
+            let within = pos % cb;
+            let n = (cb - within).min(bytes.len() - done);
+            let sec_off = within / 512 * 512;
+            let last = (within + n).div_ceil(512) * 512;
+            let mut buf = alloc::vec![0u8; last - sec_off];
+            self.rd(self.lba(c) + (sec_off / 512) as u64, &mut buf)?;
+            buf[within - sec_off..within - sec_off + n].copy_from_slice(&bytes[done..done + n]);
+            self.wr(self.lba(c) + (sec_off / 512) as u64, &buf)?;
+            done += n;
+        }
+        Ok(())
+    }
+

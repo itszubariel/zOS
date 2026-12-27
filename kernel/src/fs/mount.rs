@@ -24,6 +24,43 @@ macro_rules! dispatch {
     };
 }
 
+impl Volume {
+    pub fn stat(&mut self, p: &str) -> Option<(bool, usize)> {
+        dispatch!(self, v => v.stat(p))
+    }
+    pub fn list(&mut self, p: &str) -> Option<Vec<(String, bool, usize)>> {
+        dispatch!(self, v => v.list(p))
+    }
+    pub fn read(&mut self, p: &str) -> Option<Vec<u8>> {
+        dispatch!(self, v => v.read(p))
+    }
+    pub fn write(&mut self, p: &str, d: &[u8]) -> Result<(), &'static str> {
+        dispatch!(self, v => v.write(p, d))
+    }
+    pub fn mkdir(&mut self, p: &str) -> Result<(), &'static str> {
+        dispatch!(self, v => v.mkdir(p))
+    }
+    pub fn remove(&mut self, p: &str) -> Result<(), &'static str> {
+        dispatch!(self, v => v.remove(p))
+    }
+    pub fn rename(&mut self, a: &str, b: &str) -> Result<(), &'static str> {
+        dispatch!(self, v => v.rename(a, b))
+    }
+    pub fn free_clusters(&mut self) -> u32 {
+        dispatch!(self, v => v.free_clusters())
+    }
+    pub fn clusters(&self) -> u32 {
+        dispatch!(self, v => v.clusters)
+    }
+    pub fn total_bytes(&self) -> u64 {
+        dispatch!(self, v => v.total_bytes())
+    }
+    pub fn kind(&self) -> &'static str {
+        dispatch!(self, v => v.kind())
+    }
+    pub fn label(&self) -> &str {
+        dispatch!(self, v => v.label.as_str())
+    }
 }
 
 pub struct Part {

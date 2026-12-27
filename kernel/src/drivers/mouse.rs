@@ -7,6 +7,9 @@ pub struct MouseEvent {
     pub dy: i32,
     pub wheel: i32,
     pub buttons: u8,
+    pub abs: bool,
+    pub ax: i32,
+    pub ay: i32,
 }
 
 static QUEUE: Ring<MouseEvent, 256> = Ring::new();
@@ -93,7 +96,7 @@ fn feed(b: u8) {
         let dy = p[2] as i32 - (((p[0] as i32) << 3) & 0x100);
         let wheel = if LEN == 4 { ((p[3] & 0x0f) as i8 as i32).wrapping_shl(0) } else { 0 };
         let wheel = if wheel > 7 { wheel - 16 } else { wheel };
-        QUEUE.push(MouseEvent { dx, dy: -dy, wheel, buttons: p[0] & 7 });
+        QUEUE.push(MouseEvent { dx, dy: -dy, wheel, buttons: p[0] & 7, abs: false, ax: 0, ay: 0 });
     }
 }
 

@@ -150,3 +150,23 @@ pub fn released() {
         PREV_MODS = 0;
     }
 }
+
+#[derive(Clone, Copy)]
+pub struct Axis {
+    pub off: u32,
+    pub bits: u32,
+    pub min: i32,
+    pub max: i32,
+}
+
+#[derive(Clone)]
+pub struct Layout {
+    pub id: Option<u8>,
+    pub x: Axis,
+    pub y: Axis,
+    pub wheel: Option<Axis>,
+    pub btn_off: u32,
+    pub btn_count: u32,
+    pub absolute: bool,
+}
+

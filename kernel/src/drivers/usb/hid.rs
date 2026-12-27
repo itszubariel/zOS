@@ -306,3 +306,20 @@ pub fn parse_descriptor(d: &[u8]) -> Option<Layout> {
     None
 }
 
+fn extract(d: &[u8], off: u32, bits: u32, signed_v: bool) -> Option<i32> {
+    if bits == 0 || bits > 32 || ((off + bits) as usize).div_ceil(8) > d.len() {
+        return None;
+    }
+    let mut v: u64 = 0;
+    for k in 0..bits {
+        let bit = off + k;
+        if d[(bit / 8) as usize] >> (bit % 8) & 1 != 0 {
+            v |= 1 << k;
+        }
+    }
+    if signed_v && bits < 32 && v & (1 << (bits - 1)) != 0 {
+        v |= !0u64 << bits;
+    }
+    Some(v as i64 as i32)
+}
+

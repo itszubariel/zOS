@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 pub enum Kind {
     Keyboard,
     Mouse,
+    Pointer(u8),
 }
 
 const MODS: [(u8, u8, bool); 8] = [
@@ -79,6 +80,7 @@ pub fn report(kind: Kind, d: &[u8]) {
     match kind {
         Kind::Keyboard => keyboard_report(d),
         Kind::Mouse => mouse_report(d),
+        Kind::Pointer(i) => pointer_report(i as usize, d),
     }
 }
 
@@ -323,3 +325,30 @@ fn extract(d: &[u8], off: u32, bits: u32, signed_v: bool) -> Option<i32> {
     Some(v as i64 as i32)
 }
 
+fn pointer_report(i: usize, d: &[u8]) {
+    let layouts: &Vec<Layout> = unsafe { &*(&raw const LAYOUTS) };
+    let Some(l) = layouts.get(i) else { return };
+    if let Some(id) = l.id {
+        if d.first() != Some(&id) {
+            return;
+        }
+    }
+    let get = |a: &Axis| extract(d, a.off, a.bits, a.min < 0);
+    let (Some(x), Some(y)) = (get(&l.x), get(&l.y)) else { return };
+    let wheel = l.wheel.as_ref().and_then(|a| get(a)).map(|w| -w).unwrap_or(0);
+    let mut buttons = 0u8;
+    for k in 0..l.btn_count.min(3) {
+        if extract(d, l.btn_off + k, 1, false) == Some(1) {
+            buttons |= 1 << k;
+        }
+    }
+    if l.absolute {
+        let norm = |v: i32, a: &Axis| -> i32 {
+            let span = (a.max as i64 - a.min as i64).max(1);
+            (((v as i64 - a.min as i64) * 32767) / span).clamp(0, 32767) as i32
+        };
+        mouse::inject_abs(norm(x, &l.x), norm(y, &l.y), wheel, buttons);
+    } else {
+        mouse::inject(x, y, wheel, buttons);
+    }
+}

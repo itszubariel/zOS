@@ -270,3 +270,129 @@ impl Vol {
         Ok(())
     }
 
+    fn up(&self, c: u16) -> u16 {
+        match self.upcase.get(c as usize) {
+            Some(u) => *u,
+            None => {
+                if self.upcase.is_empty() && (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
+            }
+        }
+    }
+
+    fn fold(&self, s: &str) -> Vec<u16> {
+        s.encode_utf16().map(|c| self.up(c)).collect()
+    }
+
+    fn name_hash(&self, name: &str) -> u16 {
+        let mut h: u16 = 0;
+        for c in self.fold(name) {
+            for b in c.to_le_bytes() {
+                h = rot16(h).wrapping_add(b as u16);
+            }
+        }
+        h
+    }
+
+    fn parse_dir(&self, data: &[u8], parent: Place) -> Vec<Ent> {
+        let mut out = Vec::new();
+        let n = data.len() / 32;
+        let mut i = 0;
+        while i < n {
+            let e = &data[i * 32..i * 32 + 32];
+            if e[0] == 0 {
+                break;
+            }
+            if e[0] == 0x85 {
+                let sec = e[1] as usize;
+                if sec >= 2 && i + sec < n && data[(i + 1) * 32] == 0xC0 {
+                    let st = &data[(i + 1) * 32..(i + 2) * 32];
+                    let name_len = st[3] as usize;
+                    let mut units: Vec<u16> = Vec::new();
+                    for k in 2..=sec {
+                        let f = &data[(i + k) * 32..(i + k + 1) * 32];
+                        if f[0] != 0xC1 {
+                            break;
+                        }
+                        for j in 0..15 {
+                            units.push(le16(f, 2 + j * 2));
+                        }
+                    }
+                    units.truncate(name_len);
+                    out.push(Ent {
+                        name: String::from_utf16_lossy(&units),
+                        attr: le16(e, 4),
+                        first: le32(st, 20),
+                        size: le64(st, 24),
+                        nochain: st[1] & 2 != 0,
+                        parent,
+                        pos: i * 32,
+                        count: sec + 1,
+                    });
+                }
+                i += sec + 1;
+                continue;
+            }
+            i += 1;
+        }
+        out
+    }
+
+    fn root_place(&self) -> Place {
+        Place { first: self.root, nochain: false, len: u64::MAX }
+    }
+
+    fn read_dir(&self, p: Place) -> R<Vec<Ent>> {
+        let data = self.read_place(p, usize::MAX)?;
+        let data = if p.len != u64::MAX { data[..data.len().min(p.len as usize)].to_vec() } else { data };
+        Ok(self.parse_dir(&data, p))
+    }
+
+    fn walk(&self, path: &str) -> R<Option<Ent>> {
+        let mut cur = Ent { name: String::new(), attr: ATTR_DIR, first: self.root, size: u64::MAX, nochain: false, parent: self.root_place(), pos: 0, count: 0 };
+        for comp in path.split('/').filter(|c| !c.is_empty()) {
+            if !cur.is_dir() {
+                return Ok(None);
+            }
+            let want = self.fold(comp);
+            let ents = self.read_dir(cur.place())?;
+            match ents.into_iter().find(|e| self.fold(&e.name) == want) {
+                Some(e) => cur = e,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(cur))
+    }
+
+    fn split(path: &str) -> (&str, &str) {
+        let p = path.trim_end_matches('/');
+        match p.rfind('/') {
+            Some(i) => (&p[..i], &p[i + 1..]),
+            None => ("", p),
+        }
+    }
+
+    pub fn stat(&mut self, path: &str) -> Option<(bool, usize)> {
+        self.walk(path).ok().flatten().map(|e| (e.is_dir(), if e.is_dir() { 0 } else { e.size as usize }))
+    }
+
+    pub fn list(&mut self, path: &str) -> Option<Vec<(String, bool, usize)>> {
+        let d = self.walk(path).ok()??;
+        if !d.is_dir() {
+            return None;
+        }
+        let mut v: Vec<(String, bool, usize)> = self.read_dir(d.place()).ok()?.into_iter().map(|e| (e.name.clone(), e.is_dir(), if e.is_dir() { 0 } else { e.size as usize })).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        Some(v)
+    }
+
+    pub fn read(&mut self, path: &str) -> Option<Vec<u8>> {
+        let e = self.walk(path).ok()??;
+        if e.is_dir() || e.size as usize > MAX_READ {
+            return None;
+        }
+        if e.size == 0 {
+            return Some(Vec::new());
+        }
+        self.read_place(e.place(), e.size as usize).ok()
+    }
+

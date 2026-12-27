@@ -274,18 +274,30 @@ impl Vol {
     }
 
     fn fat_get(&mut self, c: u32) -> R<u32> {
+        if self.bits == 16 {
+            let s = self.fat_sector(c / 256)?;
+            let v = le16(s, (c % 256) as usize * 2);
+            return Ok(if v >= 0xFFF8 { EOC } else if v == 0xFFF7 { 0x0FFF_FFF7 } else { v });
+        }
         let s = self.fat_sector(c / 128)?;
         let o = (c % 128) as usize * 4;
         Ok(le32(s, o) & 0x0FFF_FFFF)
     }
 
     fn fat_set(&mut self, c: u32, v: u32) -> R<()> {
-        let idx = c / 128;
+        let (per, width) = if self.bits == 16 { (256, 2) } else { (128, 4) };
+        let idx = c / per;
+        let bits16 = self.bits == 16;
         let sec = {
             let s = self.fat_sector(idx)?;
-            let o = (c % 128) as usize * 4;
-            let old = le32(s, o);
-            s[o..o + 4].copy_from_slice(&((old & 0xF000_0000) | (v & 0x0FFF_FFFF)).to_le_bytes());
+            let o = (c % per) as usize * width;
+            if bits16 {
+                let w: u16 = if v >= 0x0FFF_FFF8 { 0xFFFF } else { v as u16 };
+                s[o..o + 2].copy_from_slice(&w.to_le_bytes());
+            } else {
+                let old = le32(s, o);
+                s[o..o + 4].copy_from_slice(&((old & 0xF000_0000) | (v & 0x0FFF_FFFF)).to_le_bytes());
+            }
             *s
         };
         if self.mirror {

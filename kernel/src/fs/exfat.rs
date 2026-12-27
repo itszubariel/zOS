@@ -671,3 +671,147 @@ impl Vol {
         self.patch(&chain, e.pos, &bytes)
     }
 
+    pub fn write(&mut self, path: &str, data: &[u8]) -> R<()> {
+        let r = self.write_inner(path, data);
+        let f = self.flush_bitmap();
+        r.and(f)
+    }
+
+    fn write_inner(&mut self, path: &str, data: &[u8]) -> R<()> {
+        let (dir, name) = self.parent_dir(path)?;
+        if !valid_name(&name) {
+            return Err("invalid file name");
+        }
+        let existing = self.find_in(&dir, &name)?;
+        if let Some(e) = &existing {
+            if e.is_dir() {
+                return Err("is a directory");
+            }
+        }
+        let cb = self.cb();
+        let n = data.len().div_ceil(cb);
+        let (first, contiguous) = self.alloc(n)?;
+        if n > 0 {
+            let chain = if contiguous { (0..n as u32).map(|i| first + i).collect() } else { self.clusters_of(Place { first, nochain: false, len: data.len() as u64 })? };
+            if let Err(e) = self.write_clusters(&chain, data) {
+                let _ = self.free_place(Place { first, nochain: contiguous, len: data.len() as u64 });
+                return Err(e);
+            }
+        }
+        let first_out = if n == 0 { 0 } else { first };
+        let nochain = n > 0 && contiguous;
+        match existing {
+            Some(e) => {
+                let chain = self.clusters_of(e.parent)?;
+                let pdata = self.read_place(e.parent, usize::MAX)?;
+                let mut set = pdata[e.pos..e.pos + e.count * 32].to_vec();
+                let t = stamp();
+                set[12..16].copy_from_slice(&t.to_le_bytes());
+                set[32 + 1] = if first_out == 0 { 1 } else if nochain { 3 } else { 1 };
+                set[32 + 8..32 + 16].copy_from_slice(&(data.len() as u64).to_le_bytes());
+                set[32 + 20..32 + 24].copy_from_slice(&first_out.to_le_bytes());
+                set[32 + 24..32 + 32].copy_from_slice(&(data.len() as u64).to_le_bytes());
+                Self::set_checksum(&mut set);
+                self.patch(&chain, e.pos, &set)?;
+                if e.first >= 2 {
+                    self.free_place(e.place())?;
+                }
+            }
+            None => {
+                let set = self.build_set(&name, 0x20, first_out, data.len() as u64, nochain);
+                if let Err(e) = self.insert_set(&dir, &set) {
+                    let _ = self.free_place(Place { first, nochain: contiguous, len: data.len() as u64 });
+                    return Err(e);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn mkdir(&mut self, path: &str) -> R<()> {
+        let r = self.mkdir_inner(path);
+        let f = self.flush_bitmap();
+        r.and(f)
+    }
+
+    fn mkdir_inner(&mut self, path: &str) -> R<()> {
+        let (dir, name) = self.parent_dir(path)?;
+        if !valid_name(&name) {
+            return Err("invalid folder name");
+        }
+        if self.find_in(&dir, &name)?.is_some() {
+            return Err("already exists");
+        }
+        let (c, _) = self.alloc(1)?;
+        let cb = self.cb();
+        self.write_clusters(&[c], &[])?;
+        self.fat_set(c, EOC)?;
+        let set = self.build_set(&name, ATTR_DIR, c, cb as u64, false);
+        if let Err(e) = self.insert_set(&dir, &set) {
+            self.set_bit(c, false);
+            let _ = self.fat_set(c, 0);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, path: &str) -> R<()> {
+        let r = self.remove_inner(path);
+        let f = self.flush_bitmap();
+        r.and(f)
+    }
+
+    fn remove_inner(&mut self, path: &str) -> R<()> {
+        let e = self.walk(path)?.ok_or("no such file or directory")?;
+        if e.size == u64::MAX {
+            return Err("cannot remove the root folder");
+        }
+        self.remove_ent(&e)
+    }
+
+    fn remove_ent(&mut self, e: &Ent) -> R<()> {
+        if e.is_dir() {
+            for c in self.read_dir(e.place())? {
+                self.remove_ent(&c)?;
+            }
+        }
+        self.mark_deleted(e)?;
+        if e.first >= 2 {
+            self.free_place(e.place())?;
+        }
+        Ok(())
+    }
+
+    pub fn rename(&mut self, from: &str, to: &str) -> R<()> {
+        let r = self.rename_inner(from, to);
+        let f = self.flush_bitmap();
+        r.and(f)
+    }
+
+    fn rename_inner(&mut self, from: &str, to: &str) -> R<()> {
+        let e = self.walk(from)?.ok_or("no such file or directory")?;
+        if e.size == u64::MAX {
+            return Err("cannot move the root folder");
+        }
+        let (ddir, name) = self.parent_dir(to)?;
+        if !valid_name(&name) {
+            return Err("invalid name");
+        }
+        if let Some(x) = self.find_in(&ddir, &name)? {
+            if x.pos != e.pos || x.parent.first != e.parent.first {
+                return Err("destination exists");
+            }
+        }
+        if e.is_dir() {
+            let dest = to.trim_end_matches('/');
+            let src = from.trim_end_matches('/');
+            if dest.starts_with(&alloc::format!("{}/", src)) {
+                return Err("cannot move a folder into itself");
+            }
+        }
+        let set = self.build_set(&name, e.attr, e.first, e.size, e.nochain);
+        self.mark_deleted(&e)?;
+        let ddir = self.walk(Self::split(to).0)?.ok_or("no such directory")?;
+        self.insert_set(&ddir, &set)
+    }
+

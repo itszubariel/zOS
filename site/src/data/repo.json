@@ -1,8 +1,8 @@
 {
-  "version": "0.24.0",
-  "rustLines": 21620,
-  "rustFiles": 100,
+  "version": "0.25.0",
+  "rustLines": 22114,
+  "rustFiles": 101,
   "crates": 8,
-  "releases": 26,
-  "date": "2026-12-28"
+  "releases": 27,
+  "date": "2026-12-29"
 }

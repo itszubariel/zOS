@@ -152,6 +152,9 @@ pub struct Doc {
     pub fields: Vec<Field>,
     pub sheets: Vec<String>,
     pub grids: Vec<Grid>,
+    pub sheet_media: Vec<String>,
+    pub media_w: i32,
+    pub media_breaks: Vec<i32>,
 }
 
 #[derive(Clone)]
@@ -283,6 +286,7 @@ struct B {
     opt: Option<(Option<String>, bool, String)>,
     btn: Option<usize>,
     open_grids: Vec<Open>,
+    env: css::Env,
 }
 
 fn flag(attrs: &str, name: &str) -> bool {
@@ -723,15 +727,17 @@ impl B {
             }
             "link" => {
                 let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
-                let media_ok = attr(attrs, "media").map(|m| {
-                    let m = m.to_ascii_lowercase();
-                    m.trim().is_empty() || m.contains("screen") || m.contains("all")
-                }).unwrap_or(true);
+                let media_text = attr(attrs, "media").unwrap_or_default();
+                let media_ok = {
+                    let m = media_text.to_ascii_lowercase();
+                    m.trim().is_empty() || m.contains("screen") || m.contains("all") || m.contains('(')
+                };
                 if rel.split_whitespace().any(|r| r == "stylesheet") && !rel.contains("alternate") && media_ok && self.doc.sheets.len() < 4 {
                     if let Some(h) = attr(attrs, "href") {
                         let h = h.trim();
                         if !h.is_empty() && !h.starts_with("data:") {
                             self.doc.sheets.push(net::url::join(&self.base, h));
+                            self.doc.sheet_media.push(media_text.trim().to_string());
                         }
                     }
                 }
@@ -933,14 +939,21 @@ fn find_ci(h: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     h[from..].windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle)).map(|p| p + from)
 }
 
-pub fn parse(html: &str, base: &str) -> Doc {
-    parse_with(html, base, &[])
+pub fn parse(html: &str, base: &str, env: css::Env) -> Doc {
+    parse_with(html, base, &[], env)
 }
 
-pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
-    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None, open_grids: Vec::new() };
-    for sheet in sheets {
-        css::parse_sheet(sheet, &mut b.rules);
+pub fn parse_with(html: &str, base: &str, sheets: &[(String, String)], env: css::Env) -> Doc {
+    let width = env.width;
+    let mut b = B { doc: Doc::default(), cur: Vec::new(), bold: 0, mono: 0, link: None, pre: 0, heading: None, lists: Vec::new(), quote: 0, item: None, in_title: false, skip: None, base: base.to_string(), rules: Vec::new(), stack: Vec::new(), form: None, since_field: true, sel: None, opt: None, btn: None, open_grids: Vec::new(), env };
+    b.doc.media_w = width;
+    for (media, sheet) in sheets {
+        if media.trim().is_empty() {
+            css::parse_sheet(sheet, &mut b.rules, &mut b.env);
+        } else {
+            let wrapped = format!("@media {} {{ {} }}", media, sheet);
+            css::parse_sheet(&wrapped, &mut b.rules, &mut b.env);
+        }
     }
     let s = html.as_bytes();
     let mut i = 0;
@@ -993,10 +1006,15 @@ pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
                             }
                         }
                         if name == "style" {
-                            let media_ok = attr(attrs, "media").map(|m| { let m = m.to_ascii_lowercase(); m.is_empty() || m.contains("screen") || m.contains("all") }).unwrap_or(true);
+                            let media = attr(attrs, "media").unwrap_or_default();
+                            let mut env = core::mem::replace(&mut b.env, css::Env::new(0, true));
+                            let media_ok = css::media_matches(&media, &mut env);
+                            b.env = env;
                             if media_ok {
                                 if let Ok(t) = core::str::from_utf8(&s[i..end]) {
-                                    css::parse_sheet(t, &mut b.rules);
+                                    let mut env = core::mem::replace(&mut b.env, css::Env::new(0, true));
+                                    css::parse_sheet(t, &mut b.rules, &mut env);
+                                    b.env = env;
                                 }
                             }
                         }
@@ -1016,6 +1034,7 @@ pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
     }
     b.end_grids_to(0);
     b.flush();
+    b.doc.media_breaks = core::mem::take(&mut b.env.breaks);
     b.doc.title = b.doc.title.trim().to_string();
     b.doc
 }

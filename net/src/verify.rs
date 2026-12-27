@@ -9,7 +9,7 @@ use embedded_tls::{CertificateEntryRef, CertificateRef, CertificateVerifyRef, Si
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use x509_cert::der::{Decode, Encode};
 use x509_cert::ext::pkix::name::GeneralName;
-use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectAltName};
+use x509_cert::ext::pkix::{AuthorityInfoAccessSyntax, BasicConstraints, ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectAltName};
 use x509_cert::spki::SubjectPublicKeyInfoOwned;
 use x509_cert::Certificate;
 
@@ -17,6 +17,99 @@ const MAX_DEPTH: usize = 6;
 const ROOTS: &[u8] = include_bytes!("roots.bin");
 
 pub type Reason = Rc<RefCell<Option<String>>>;
+
+const MAX_EXTRA: usize = 24;
+
+struct Extra {
+    certs: Vec<Vec<u8>>,
+    aia: Option<String>,
+}
+
+static mut EXTRA: Extra = Extra { certs: Vec::new(), aia: None };
+
+fn extra() -> &'static mut Extra {
+    unsafe { &mut *core::ptr::addr_of_mut!(EXTRA) }
+}
+
+pub fn take_aia() -> Option<String> {
+    extra().aia.take()
+}
+
+pub fn add_intermediate(bytes: &[u8]) -> bool {
+    let der = pem_to_der(bytes).unwrap_or_else(|| bytes.to_vec());
+    let Ok(cert) = Certificate::from_der(&der) else { return false };
+    if !may_sign(&cert, 0) {
+        return false;
+    }
+    let ex = extra();
+    if ex.certs.iter().any(|c| *c == der) {
+        return false;
+    }
+    if ex.certs.len() >= MAX_EXTRA {
+        ex.certs.remove(0);
+    }
+    ex.certs.push(der);
+    true
+}
+
+fn pem_to_der(b: &[u8]) -> Option<Vec<u8>> {
+    let t = core::str::from_utf8(b).ok()?;
+    let start = t.find("-----BEGIN CERTIFICATE-----")? + 27;
+    let end = t[start..].find("-----END CERTIFICATE-----")? + start;
+    let mut out = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0);
+    for ch in t[start..end].bytes() {
+        let v = match ch {
+            b'A'..=b'Z' => ch - b'A',
+            b'a'..=b'z' => ch - b'a' + 26,
+            b'0'..=b'9' => ch - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        } as u32;
+        acc = acc << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+fn aia_url(c: &Certificate) -> Option<String> {
+    let e = extension(c, rfc5280::ID_PE_AUTHORITY_INFO_ACCESS)?;
+    let aia = AuthorityInfoAccessSyntax::from_der(e.extn_value.as_bytes()).ok()?;
+    for d in aia.0.iter() {
+        if d.access_method == rfc5280::ID_AD_CA_ISSUERS {
+            if let GeneralName::UniformResourceIdentifier(u) = &d.access_location {
+                let u = u.as_str();
+                if u.starts_with("http://") && u.len() < 300 {
+                    return Some(u.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn missing_issuer(chain: &[Certificate]) -> Option<String> {
+    let mut cur = 0;
+    let mut seen = alloc::vec![0usize];
+    loop {
+        let c = &chain[cur];
+        let issuer = c.tbs_certificate.issuer.to_der().ok()?;
+        let next = chain.iter().enumerate().position(|(i, x)| !seen.contains(&i) && x.tbs_certificate.subject.to_der().ok().as_deref() == Some(&issuer[..]) && signed_by(c, x));
+        match next {
+            Some(n) => {
+                seen.push(n);
+                cur = n;
+            }
+            None => return aia_url(c),
+        }
+    }
+}
 
 pub fn roots() -> Vec<&'static [u8]> {
     let mut v = Vec::new();
@@ -106,9 +199,22 @@ pub fn verify_chain(ders: &[&[u8]], host: &str, now: Option<u64>) -> Result<Subj
     if chain.is_empty() {
         return Err("the server sent no certificate".to_string());
     }
+    for der in extra().certs.iter() {
+        if let Ok(c) = Certificate::from_der(der) {
+            chain.push(c);
+        }
+    }
     check_leaf(&chain[0], host, now)?;
     let anchors = roots();
-    build_path(&chain, 0, &anchors, now, 0, &mut alloc::vec![0])?;
+    let names = crate::names::of_leaf(&chain[0]);
+    let mut why: Option<String> = None;
+    if let Err(e) = build_path(&chain, 0, &anchors, now, 0, &mut alloc::vec![0], &names, &mut why) {
+        if let Some(w) = why {
+            return Err(w);
+        }
+        extra().aia = missing_issuer(&chain);
+        return Err(e);
+    }
     Ok(chain[0].tbs_certificate.subject_public_key_info.clone())
 }
 
@@ -283,7 +389,7 @@ fn may_sign(ca: &Certificate, below: usize) -> bool {
     true
 }
 
-fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u64>, below: usize, used: &mut Vec<usize>) -> Result<(), String> {
+fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u64>, below: usize, used: &mut Vec<usize>, names: &crate::names::Names, why: &mut Option<String>) -> Result<(), String> {
     if used.len() > MAX_DEPTH {
         return Err("the certificate chain is too long".to_string());
     }
@@ -296,7 +402,13 @@ fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u
             continue;
         }
         if may_sign(&root, below) && signed_by(cert, &root) {
-            return Ok(());
+            match crate::names::allowed(&root, names) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    *why = Some(e);
+                    continue;
+                }
+            }
         }
     }
     for (i, cand) in chain.iter().enumerate() {
@@ -307,8 +419,12 @@ fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u
         if subject != issuer_der || !may_sign(cand, below) || in_validity(cand, now).is_err() || !signed_by(cert, cand) {
             continue;
         }
+        if let Err(e) = crate::names::allowed(cand, names) {
+            *why = Some(e);
+            continue;
+        }
         used.push(i);
-        let r = build_path(chain, i, anchors, now, below + 1, used);
+        let r = build_path(chain, i, anchors, now, below + 1, used, names, why);
         used.pop();
         if r.is_ok() {
             return Ok(());

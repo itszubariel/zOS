@@ -173,19 +173,196 @@ pub fn parse_decls(body: &str) -> Vec<(String, String)> {
     v
 }
 
-pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>) {
+pub struct Env {
+    pub width: i32,
+    pub dark: bool,
+    pub breaks: Vec<i32>,
+}
+
+impl Env {
+    pub fn new(width: i32, dark: bool) -> Env {
+        Env { width, dark, breaks: Vec::new() }
+    }
+}
+
+fn media_length(v: &str) -> Option<i32> {
+    let v = v.trim();
+    if v == "0" {
+        return Some(0);
+    }
+    length(v, 16)
+}
+
+fn feature(f: &str, env: &mut Env) -> bool {
+    let f = f.trim();
+    for op in ["<=", ">=", "<", ">", "="] {
+        if f.contains(op) {
+            let parts: Vec<&str> = f.split(op).map(|p| p.trim()).collect();
+            if parts.len() == 2 {
+                let (name_first, val) = if parts[0] == "width" { (true, parts[1]) } else if parts[1] == "width" { (false, parts[0]) } else { return false };
+                let Some(n) = media_length(val) else { return false };
+                env.breaks.push(n);
+                let w = env.width;
+                return match (op, name_first) {
+                    ("<=", true) | (">=", false) => w <= n,
+                    (">=", true) | ("<=", false) => w >= n,
+                    ("<", true) | (">", false) => w < n,
+                    (">", true) | ("<", false) => w > n,
+                    _ => w == n,
+                };
+            }
+            if parts.len() == 3 && parts[1] == "width" && (op == "<=" || op == "<") {
+                let (Some(lo), Some(hi)) = (media_length(parts[0]), media_length(parts[2])) else { return false };
+                env.breaks.push(lo);
+                env.breaks.push(hi);
+                let w = env.width;
+                return if op == "<=" { w >= lo && w <= hi } else { w > lo && w < hi };
+            }
+            return false;
+        }
+    }
+    let (name, val) = match f.split_once(':') {
+        Some((n, v)) => (n.trim(), v.trim()),
+        None => (f, ""),
+    };
+    match name {
+        "min-width" | "max-width" => {
+            let Some(n) = media_length(val) else { return false };
+            env.breaks.push(n);
+            if name == "min-width" { env.width >= n } else { env.width <= n }
+        }
+        "min-height" | "max-height" | "min-device-width" | "max-device-width" => true,
+        "prefers-color-scheme" => (val == "dark") == env.dark && (val == "dark" || val == "light"),
+        "prefers-reduced-motion" | "prefers-contrast" | "prefers-reduced-transparency" | "forced-colors" | "inverted-colors" => val == "no-preference" || val == "none",
+        "orientation" => val == "landscape",
+        "hover" | "any-hover" => val == "hover",
+        "pointer" | "any-pointer" => val == "fine",
+        "color" | "monochrome" => name == "color",
+        "min-resolution" | "-webkit-min-device-pixel-ratio" | "min--moz-device-pixel-ratio" => val.trim_end_matches("dppx").trim_end_matches('x').trim().parse::<f32>().map(|v| v <= 1.0).unwrap_or(false),
+        "max-resolution" | "-webkit-max-device-pixel-ratio" => val.trim_end_matches("dppx").trim_end_matches('x').trim().parse::<f32>().map(|v| v >= 1.0).unwrap_or(false),
+        "display-mode" => val == "browser",
+        _ => false,
+    }
+}
+
+fn query(q: &str, env: &mut Env) -> bool {
+    let mut q = q.trim().to_string();
+    let mut negate = false;
+    if let Some(r) = q.strip_prefix("not ") {
+        negate = true;
+        q = r.trim().to_string();
+    }
+    if let Some(r) = q.strip_prefix("only ") {
+        q = r.trim().to_string();
+    }
+    let mut ok = true;
+    let mut rest = q.as_str();
+    let mut first = true;
+    while !rest.trim().is_empty() {
+        rest = rest.trim_start();
+        if let Some(r) = rest.strip_prefix("and ").or_else(|| rest.strip_prefix("and(")) {
+            rest = if rest.starts_with("and(") { &rest[3..] } else { r };
+            continue;
+        }
+        if rest.starts_with('(') {
+            let mut depth = 0;
+            let mut end = rest.len();
+            for (i, ch) in rest.char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let inner = &rest[1..end.min(rest.len())];
+            let inner_ok = if inner.trim_start().starts_with('(') || inner.trim_start().starts_with("not ") {
+                let t = inner.trim();
+                if let Some(r) = t.strip_prefix("not ") { !query(r, env) } else { query(t, env) }
+            } else {
+                feature(inner, env)
+            };
+            ok &= inner_ok;
+            rest = rest.get(end + 1..).unwrap_or("");
+        } else {
+            let end = rest.find(|c: char| c.is_whitespace() || c == '(').unwrap_or(rest.len());
+            let word = &rest[..end];
+            if first {
+                ok &= matches!(word, "screen" | "all");
+            } else if word != "and" {
+                ok = false;
+            }
+            rest = &rest[end..];
+        }
+        first = false;
+    }
+    ok != negate
+}
+
+pub fn media_matches(cond: &str, env: &mut Env) -> bool {
+    let c = cond.trim().to_ascii_lowercase();
+    if c.is_empty() {
+        return true;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (i, ch) in c.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&c[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&c[start..]);
+    let mut any = false;
+    for p in parts {
+        if query(p, env) {
+            any = true;
+        }
+    }
+    any
+}
+
+pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>, env: &mut Env) {
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
+    parse_into(&text, rules, env, 0);
+    rules.sort_by_key(|r| (r.spec, r.order));
+}
+
+fn parse_into(text: &str, rules: &mut Vec<Rule>, env: &mut Env, depth: u8) {
     let b = text.as_bytes();
     let mut i = 0;
     while i < b.len() && rules.len() < MAX_RULES {
+        let rest = text[i..].trim_start();
+        let skipped = text[i..].len() - rest.len();
+        if rest.starts_with('@') {
+            let semi = rest.find(';');
+            let brace = rest.find('{');
+            if let Some(sc) = semi {
+                if brace.map(|b| sc < b).unwrap_or(true) {
+                    i += skipped + sc + 1;
+                    continue;
+                }
+            }
+        }
         let Some(open) = text[i..].find('{').map(|p| p + i) else { break };
         let head = text[i..open].trim();
-        let mut depth = 1;
+        let mut level = 1;
         let mut j = open + 1;
-        while j < b.len() && depth > 0 {
+        while j < b.len() && level > 0 {
             match b[j] {
-                b'{' => depth += 1,
-                b'}' => depth -= 1,
+                b'{' => level += 1,
+                b'}' => level -= 1,
                 _ => {}
             }
             j += 1;
@@ -193,6 +370,18 @@ pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>) {
         let body = &text[open + 1..j.saturating_sub(1).max(open + 1)];
         i = j;
         if head.starts_with('@') {
+            let lower = head.to_ascii_lowercase();
+            if depth < 4 {
+                if let Some(cond) = lower.strip_prefix("@media") {
+                    if media_matches(cond, env) {
+                        parse_into(body, rules, env, depth + 1);
+                    }
+                } else if lower.starts_with("@supports") || lower.starts_with("@layer") || lower.starts_with("@container") {
+                    if !lower.contains("not ") {
+                        parse_into(body, rules, env, depth + 1);
+                    }
+                }
+            }
             continue;
         }
         let decls = parse_decls(body);
@@ -203,7 +392,6 @@ pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>) {
             }
         }
     }
-    rules.sort_by_key(|r| (r.spec, r.order));
 }
 
 fn simple_matches(s: &Simple, el: &El) -> bool {

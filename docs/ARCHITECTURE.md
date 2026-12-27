@@ -69,6 +69,12 @@ boxes and radios, the selected option, the button that was used) and either appe
 `http::post_form` (POST); redirects other than 307 and 308 turn a POST into a GET. Reloading a page that came from a POST sends
 it again.
 
+`@media` rules are evaluated while parsing, against a `css::Env` (window width, dark or light theme): `min-width`, `max-width`,
+range syntax such as `(width >= 600px)`, `prefers-color-scheme`, `and`, `not`, commas, and the media types `screen` and `all`;
+`@supports`, `@layer` and `@container` blocks are applied as if they matched. Every width that a query compared with is kept in
+`Doc::media_breaks`; when the window is resized across one of them the history entry's source (the HTML plus the fetched
+stylesheets) is parsed again, so a page reacts to the window width without a reload. Pages without width queries are not kept.
+
 Layout is a recursive function over blocks. A `<table>` becomes one `Kind::Grid` block that owns its rows and cells, and every
 cell owns its own list of blocks, so tables nest. A container with `display: flex` (row direction) or a `display: grid` with
 `grid-template-columns` becomes a grid block in the same way, one cell per child element. `flow()` lays out a list of blocks inside
@@ -120,8 +126,13 @@ is zOS's own `TlsVerifier`: it builds a path from the server's leaf through the 
 `net/src/roots.bin`, and checks on the way that every issuer is a CA allowed to sign (basic constraints, path length,
 key usage), the dates, the server-auth usage, and that the leaf's subject alternative names match the host (wildcards
 only for one leading label, IP addresses against IP entries). Signatures: RSA PKCS#1 v1.5, ECDSA P-256 and P-384 for
-certificates; ECDSA and RSA-PSS for the handshake. Not implemented: name constraints, revocation (CRL/OCSP),
-fetching missing intermediates, RSA-PSS certificate signatures.
+certificates; ECDSA and RSA-PSS for the handshake. `net/src/names.rs` applies the name constraints of every CA on the path to
+the leaf's DNS and IP names (permitted and excluded subtrees). Servers that forget to send an intermediate are handled in
+two steps because the verifier is synchronous: when no path is found, `verify_chain` remembers the `caIssuers` address of the
+last certificate it could follow (`http://` only); `http.rs` then fetches it, hands it to `verify::add_intermediate` (which keeps up
+to 24 for the session, DER or PEM) and connects again, up to four times, since the missing piece can be several links long.
+The fetched certificate is untrusted data like any other: it only helps if its signatures chain to a root. Not implemented:
+revocation (CRL/OCSP), RSA-PSS certificate signatures, PKCS#7 bundles from `caIssuers`.
 `embedded-tls` lives in `vendor/` with a one-line patch that makes the certificate types nameable (see `PATCHES.md`).
 `roots.bin` is regenerated from a PEM bundle with `tools/gen_roots.rs`.
 

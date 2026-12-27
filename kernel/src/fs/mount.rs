@@ -106,7 +106,7 @@ fn partitions(disk: usize, dname: &str, total: u64) -> Vec<(String, u64, u64)> {
     if !block::read(disk, 0, &mut s0) {
         return out;
     }
-    if fat32::is_fat32(&s0) {
+    if fat32::is_fat32(&s0) || fat32::is_fat16(&s0) || exfat::is_exfat(&s0) {
         found(&mut out, dname.into(), 0, total);
         return out;
     }
@@ -160,11 +160,16 @@ pub fn scan() -> usize {
         for (name, start, sectors) in partitions(di, &d.name, d.sectors) {
             let mut b = [0u8; 512];
             let ok = block::read(di, start, &mut b);
-            let kind = if ok && fat32::is_fat32(&b) { "FAT32" } else if ok && &b[3..11] == b"NTFS    " { "NTFS" } else if ok && &b[3..11] == b"EXFAT   " { "exFAT" } else { "unknown" };
+            let kind = if ok && fat32::is_fat32(&b) { "FAT32" } else if ok && fat32::is_fat16(&b) { "FAT16" } else if ok && &b[3..11] == b"NTFS    " { "NTFS" } else if ok && &b[3..11] == b"EXFAT   " { "exFAT" } else { "unknown" };
             let mut mounted = false;
-            if kind == "FAT32" {
+            if kind == "FAT32" || kind == "FAT16" {
                 if let Ok(vol) = Vol::mount(di, start, sectors) {
-                    mounts().push(Mount { name: name.clone(), disk: di, vol });
+                    mounts().push(Mount { name: name.clone(), disk: di, vol: Volume::Fat(vol) });
+                    mounted = true;
+                }
+            } else if kind == "exFAT" {
+                if let Ok(vol) = exfat::Vol::mount(di, start, sectors) {
+                    mounts().push(Mount { name: name.clone(), disk: di, vol: Volume::Ex(vol) });
                     mounted = true;
                 }
             }

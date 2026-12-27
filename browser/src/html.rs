@@ -727,15 +727,17 @@ impl B {
             }
             "link" => {
                 let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
-                let media_ok = attr(attrs, "media").map(|m| {
-                    let m = m.to_ascii_lowercase();
-                    m.trim().is_empty() || m.contains("screen") || m.contains("all")
-                }).unwrap_or(true);
+                let media_text = attr(attrs, "media").unwrap_or_default();
+                let media_ok = {
+                    let m = media_text.to_ascii_lowercase();
+                    m.trim().is_empty() || m.contains("screen") || m.contains("all") || m.contains('(')
+                };
                 if rel.split_whitespace().any(|r| r == "stylesheet") && !rel.contains("alternate") && media_ok && self.doc.sheets.len() < 4 {
                     if let Some(h) = attr(attrs, "href") {
                         let h = h.trim();
                         if !h.is_empty() && !h.starts_with("data:") {
                             self.doc.sheets.push(net::url::join(&self.base, h));
+                            self.doc.sheet_media.push(media_text.trim().to_string());
                         }
                     }
                 }
@@ -997,10 +999,15 @@ pub fn parse_with(html: &str, base: &str, sheets: &[String]) -> Doc {
                             }
                         }
                         if name == "style" {
-                            let media_ok = attr(attrs, "media").map(|m| { let m = m.to_ascii_lowercase(); m.is_empty() || m.contains("screen") || m.contains("all") }).unwrap_or(true);
+                            let media = attr(attrs, "media").unwrap_or_default();
+                            let mut env = core::mem::replace(&mut b.env, css::Env::new(0, true));
+                            let media_ok = css::media_matches(&media, &mut env);
+                            b.env = env;
                             if media_ok {
                                 if let Ok(t) = core::str::from_utf8(&s[i..end]) {
-                                    css::parse_sheet(t, &mut b.rules);
+                                    let mut env = core::mem::replace(&mut b.env, css::Env::new(0, true));
+                                    css::parse_sheet(t, &mut b.rules, &mut env);
+                                    b.env = env;
                                 }
                             }
                         }

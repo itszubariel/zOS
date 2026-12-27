@@ -119,7 +119,13 @@ fn dos_stamp() -> (u16, u16) {
 impl Vol {
     pub fn mount(disk: usize, start: u64, sectors: u64) -> R<Vol> {
         let mut b = [0u8; 512];
-        if !block::read(disk, start, &mut b) || !is_fat32(&b) {
+        if !block::read(disk, start, &mut b) {
+            return Err("disk read error");
+        }
+        if is_fat16(&b) {
+            return Self::mount16(disk, start, sectors, &b);
+        }
+        if !is_fat32(&b) {
             return Err("not FAT32");
         }
         let spc = b[13] as u32;
@@ -164,6 +170,63 @@ impl Vol {
             fsinfo_changed: false,
         };
         v.load_fsinfo();
+        if let Some(l) = v.root_label() {
+            v.label = l;
+        }
+        if v.label == "NO NAME" {
+            v.label.clear();
+        }
+        Ok(v)
+    }
+
+    fn mount16(disk: usize, start: u64, sectors: u64, b: &[u8; 512]) -> R<Vol> {
+        let spc = b[13] as u32;
+        let reserved = le16(b, 14);
+        let nfats = b[16] as u32;
+        let root_entries = le16(b, 17);
+        let fat_sectors = le16(b, 22);
+        let total = if le16(b, 19) != 0 { le16(b, 19) as u64 } else { le32(b, 32) as u64 };
+        let total = if total == 0 || total > sectors { sectors } else { total };
+        let root_sectors = (root_entries * 32).div_ceil(512);
+        let root_start = reserved as u64 + nfats as u64 * fat_sectors as u64;
+        let data_start = root_start + root_sectors as u64;
+        if total <= data_start {
+            return Err("bad geometry");
+        }
+        let clusters = ((total - data_start) / spc as u64) as u32;
+        if !(4085..65525).contains(&clusters) {
+            return Err("not FAT16");
+        }
+        if root_sectors % spc != 0 {
+            return Err("this FAT16 root folder size is not supported");
+        }
+        let mut label = String::new();
+        for &c in &b[43..54] {
+            label.push(c as char);
+        }
+        let mut v = Vol {
+            disk,
+            start,
+            total_sectors: total,
+            spc,
+            reserved,
+            nfats,
+            fat_sectors,
+            root: VROOT,
+            data_start,
+            clusters,
+            mirror: true,
+            active_fat: 0,
+            fsinfo: 0,
+            bits: 16,
+            root_start,
+            root_sectors,
+            label: label.trim().into(),
+            fat_cache: None,
+            free_hint: 2,
+            free_count: None,
+            fsinfo_changed: false,
+        };
         if let Some(l) = v.root_label() {
             v.label = l;
         }

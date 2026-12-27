@@ -919,3 +919,35 @@ fn parse_config(cfg: &[u8]) -> Vec<Found> {
     }
     v
 }
+
+pub fn bulk_transfer(slot: u8, dir_in: bool, data: &mut [u8], out: Option<&[u8]>) -> Result<usize, u8> {
+    let h = x().ok_or(0xFEu8)?;
+    let len = if dir_in { data.len() } else { out.map(|o| o.len()).unwrap_or(0) };
+    if len > 64 * 1024 {
+        return Err(0xFC);
+    }
+    let buf = match h.devices.get(slot as usize) {
+        Some(Some(d)) => d.bulk.as_ref().map(|b| b.buf).ok_or(0xFEu8)?,
+        _ => return Err(0xFE),
+    };
+    if !dir_in {
+        if let Some(o) = out {
+            unsafe { core::ptr::copy_nonoverlapping(o.as_ptr(), buf, o.len()) };
+        }
+    }
+    let r = h.bulk_xfer(slot, dir_in, len);
+    match r {
+        Ok(n) => {
+            if dir_in {
+                unsafe { core::ptr::copy_nonoverlapping(buf, data.as_mut_ptr(), n.min(data.len())) };
+            }
+            Ok(n)
+        }
+        Err(code) => {
+            if code == 6 {
+                h.clear_halt(slot, dir_in);
+            }
+            Err(code)
+        }
+    }
+}

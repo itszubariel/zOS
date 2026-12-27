@@ -389,7 +389,7 @@ fn may_sign(ca: &Certificate, below: usize) -> bool {
     true
 }
 
-fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u64>, below: usize, used: &mut Vec<usize>) -> Result<(), String> {
+fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u64>, below: usize, used: &mut Vec<usize>, names: &crate::names::Names, why: &mut Option<String>) -> Result<(), String> {
     if used.len() > MAX_DEPTH {
         return Err("the certificate chain is too long".to_string());
     }
@@ -402,7 +402,13 @@ fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u
             continue;
         }
         if may_sign(&root, below) && signed_by(cert, &root) {
-            return Ok(());
+            match crate::names::allowed(&root, names) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    *why = Some(e);
+                    continue;
+                }
+            }
         }
     }
     for (i, cand) in chain.iter().enumerate() {
@@ -413,8 +419,12 @@ fn build_path(chain: &[Certificate], at: usize, anchors: &[&[u8]], now: Option<u
         if subject != issuer_der || !may_sign(cand, below) || in_validity(cand, now).is_err() || !signed_by(cert, cand) {
             continue;
         }
+        if let Err(e) = crate::names::allowed(cand, names) {
+            *why = Some(e);
+            continue;
+        }
         used.push(i);
-        let r = build_path(chain, i, anchors, now, below + 1, used);
+        let r = build_path(chain, i, anchors, now, below + 1, used, names, why);
         used.pop();
         if r.is_ok() {
             return Ok(());

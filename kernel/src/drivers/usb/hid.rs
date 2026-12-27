@@ -1,4 +1,5 @@
 use super::super::{keyboard, mouse, pit};
+use alloc::vec::Vec;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -168,5 +169,16 @@ pub struct Layout {
     pub btn_off: u32,
     pub btn_count: u32,
     pub absolute: bool,
+}
+
+static mut LAYOUTS: Vec<Layout> = Vec::new();
+
+pub fn add_layout(l: Layout) -> Option<u8> {
+    let v = unsafe { &mut *(&raw mut LAYOUTS) };
+    if v.len() >= 16 {
+        return None;
+    }
+    v.push(l);
+    Some((v.len() - 1) as u8)
 }
 

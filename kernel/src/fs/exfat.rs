@@ -396,3 +396,127 @@ impl Vol {
         self.read_place(e.place(), e.size as usize).ok()
     }
 
+    fn bit(&self, c: u32) -> bool {
+        let i = (c - 2) as usize;
+        self.bitmap[i / 8] >> (i % 8) & 1 != 0
+    }
+
+    fn set_bit(&mut self, c: u32, on: bool) {
+        let i = (c - 2) as usize;
+        if on {
+            self.bitmap[i / 8] |= 1 << (i % 8);
+        } else {
+            self.bitmap[i / 8] &= !(1 << (i % 8));
+        }
+        let b = i / 8;
+        self.dirty = Some(match self.dirty {
+            Some((lo, hi)) => (lo.min(b), hi.max(b)),
+            None => (b, b),
+        });
+    }
+
+    fn flush_bitmap(&mut self) -> R<()> {
+        let Some((lo, hi)) = self.dirty.take() else { return Ok(()) };
+        let chain = self.clusters_of(Place { first: self.bitmap_first, nochain: false, len: self.bitmap_len as u64 }).ok().filter(|c| c.len() * self.cb() >= self.bitmap_len).unwrap_or_else(|| (0..self.bitmap_len.div_ceil(self.cb()) as u32).map(|i| self.bitmap_first + i).collect());
+        let (lo, hi) = (lo / 512 * 512, ((hi / 512) + 1) * 512);
+        let hi = hi.min(self.bitmap.len().div_ceil(512) * 512);
+        let mut buf = self.bitmap[lo..hi.min(self.bitmap.len())].to_vec();
+        buf.resize(hi - lo, 0);
+        self.patch(&chain, lo, &buf)
+    }
+
+    fn alloc(&mut self, n: usize) -> R<(u32, bool)> {
+        if n == 0 {
+            return Ok((0, true));
+        }
+        let total = self.clusters;
+        let mut c = self.hint.max(2);
+        let mut run = 0usize;
+        let mut run_start = 0u32;
+        let mut scanned = 0u32;
+        while scanned < total {
+            if c >= total + 2 {
+                c = 2;
+                run = 0;
+            }
+            if !self.bit(c) {
+                if run == 0 {
+                    run_start = c;
+                }
+                run += 1;
+                if run == n {
+                    for k in 0..n as u32 {
+                        self.set_bit(run_start + k, true);
+                    }
+                    self.hint = run_start + n as u32;
+                    if let Some(f) = self.free_count.as_mut() {
+                        *f = f.saturating_sub(n as u32);
+                    }
+                    return Ok((run_start, true));
+                }
+            } else {
+                run = 0;
+            }
+            c += 1;
+            scanned += 1;
+        }
+        let mut got: Vec<u32> = Vec::with_capacity(n);
+        for c in 2..total + 2 {
+            if !self.bit(c) {
+                got.push(c);
+                if got.len() == n {
+                    break;
+                }
+            }
+        }
+        if got.len() < n {
+            return Err("disk full");
+        }
+        for w in 0..got.len() {
+            self.set_bit(got[w], true);
+            self.fat_set(got[w], if w + 1 < got.len() { got[w + 1] } else { EOC })?;
+        }
+        if let Some(f) = self.free_count.as_mut() {
+            *f = f.saturating_sub(n as u32);
+        }
+        Ok((got[0], false))
+    }
+
+    fn free_place(&mut self, p: Place) -> R<()> {
+        for c in self.clusters_of(p)? {
+            if (2..self.clusters + 2).contains(&c) {
+                self.set_bit(c, false);
+                if !p.nochain {
+                    self.fat_set(c, 0)?;
+                }
+                if c < self.hint {
+                    self.hint = c;
+                }
+                if let Some(f) = self.free_count.as_mut() {
+                    *f += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write_clusters(&self, chain: &[u32], data: &[u8]) -> R<()> {
+        let cb = self.cb();
+        let mut i = 0;
+        while i < chain.len() {
+            let mut run = 1;
+            while i + run < chain.len() && chain[i + run] == chain[i] + run as u32 && (run + 1) * cb <= 1024 * 1024 {
+                run += 1;
+            }
+            let mut buf = alloc::vec![0u8; run * cb];
+            let from = i * cb;
+            let to = ((i + run) * cb).min(data.len());
+            if from < to {
+                buf[..to - from].copy_from_slice(&data[from..to]);
+            }
+            self.wr(self.lba(chain[i]), &buf)?;
+            i += run;
+        }
+        Ok(())
+    }
+

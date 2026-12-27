@@ -1,4 +1,5 @@
 pub mod hid;
+pub mod msc;
 pub mod xhci;
 
 pub fn init() -> usize {

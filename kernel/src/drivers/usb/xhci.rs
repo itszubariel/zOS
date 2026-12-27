@@ -1,4 +1,4 @@
-use super::hid;
+use super::{hid, msc};
 use crate::arch;
 use crate::drivers::{pci, pit};
 use alloc::alloc::{Layout, alloc_zeroed};
@@ -503,6 +503,7 @@ impl Xhci {
         for s in 1..self.devices.len() {
             let gone = matches!(&self.devices[s], Some(d) if d.root_port == port);
             if gone {
+                msc::unregister(s as u8);
                 let _ = self.command(0, (CMD_DISABLE_SLOT << 10) | ((s as u32) << 24));
                 self.devices[s] = None;
                 unsafe { self.dcbaa.add(s).write(0) };

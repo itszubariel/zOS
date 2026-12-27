@@ -33,6 +33,12 @@ fn add_usb(list: &mut Vec<Disk>) {
     }
 }
 
+pub fn rescan_usb() {
+    let list = unsafe { &mut *(&raw mut DISKS) };
+    list.retain(|d| !matches!(d.backend, Backend::Usb(_)));
+    add_usb(list);
+}
+
 pub fn scan() -> usize {
     let list = unsafe { &mut *(&raw mut DISKS) };
     list.clear();

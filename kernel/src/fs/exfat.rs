@@ -520,3 +520,154 @@ impl Vol {
         Ok(())
     }
 
+    fn set_checksum(set: &mut [u8]) {
+        let mut sum: u16 = 0;
+        for (i, b) in set.iter().enumerate() {
+            if i == 2 || i == 3 {
+                continue;
+            }
+            sum = rot16(sum).wrapping_add(*b as u16);
+        }
+        set[2..4].copy_from_slice(&sum.to_le_bytes());
+    }
+
+    fn build_set(&self, name: &str, attr: u16, first: u32, size: u64, nochain: bool) -> Vec<u8> {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let names = units.len().div_ceil(15);
+        let total = 2 + names;
+        let mut set = alloc::vec![0u8; total * 32];
+        let t = stamp();
+        set[0] = 0x85;
+        set[1] = (total - 1) as u8;
+        set[4..6].copy_from_slice(&attr.to_le_bytes());
+        for off in [8, 12, 16] {
+            set[off..off + 4].copy_from_slice(&t.to_le_bytes());
+        }
+        let s = 32;
+        set[s] = 0xC0;
+        set[s + 1] = if nochain { 3 } else { 1 };
+        set[s + 3] = units.len() as u8;
+        set[s + 4..s + 6].copy_from_slice(&self.name_hash(name).to_le_bytes());
+        set[s + 8..s + 16].copy_from_slice(&size.to_le_bytes());
+        set[s + 20..s + 24].copy_from_slice(&first.to_le_bytes());
+        set[s + 24..s + 32].copy_from_slice(&size.to_le_bytes());
+        for k in 0..names {
+            let o = 64 + k * 32;
+            set[o] = 0xC1;
+            for j in 0..15 {
+                let idx = k * 15 + j;
+                let u = if idx < units.len() { units[idx] } else { 0 };
+                set[o + 2 + j * 2..o + 4 + j * 2].copy_from_slice(&u.to_le_bytes());
+            }
+        }
+        Self::set_checksum(&mut set);
+        set
+    }
+
+    fn place_chain(&self, p: Place) -> R<Vec<u32>> {
+        self.clusters_of(p)
+    }
+
+    fn insert_set(&mut self, dir: &Ent, set: &[u8]) -> R<()> {
+        let dplace = if dir.size == u64::MAX { self.root_place() } else { dir.place() };
+        let data = self.read_place(dplace, usize::MAX)?;
+        let data = if dplace.len != u64::MAX { data[..data.len().min(dplace.len as usize)].to_vec() } else { data };
+        let slots = data.len() / 32;
+        let need = set.len() / 32;
+        let mut end = slots;
+        let mut i = 0;
+        while i < slots {
+            if data[i * 32] == 0 {
+                end = i;
+                break;
+            }
+            i += 1;
+        }
+        let mut start = None;
+        let mut run = 0;
+        let mut k = 0;
+        while k < end {
+            if data[k * 32] & 0x80 == 0 {
+                if run == 0 {
+                    start = Some(k);
+                }
+                run += 1;
+                if run == need {
+                    break;
+                }
+            } else {
+                run = 0;
+                start = None;
+            }
+            k += 1;
+        }
+        let mut chain = self.place_chain(dplace)?;
+        let slot = if run == need {
+            start.unwrap()
+        } else if end + need <= slots {
+            end
+        } else {
+            let place_after = self.extend_dir(dir, &chain)?;
+            chain = place_after;
+            end
+        };
+        self.patch(&chain, slot * 32, set)
+    }
+
+    fn extend_dir(&mut self, dir: &Ent, chain: &[u32]) -> R<Vec<u32>> {
+        let (c, _) = self.alloc(1)?;
+        let cb = self.cb();
+        self.write_clusters(&[c], &[])?;
+        let mut all: Vec<u32> = chain.to_vec();
+        all.push(c);
+        for w in 0..all.len() {
+            self.fat_set(all[w], if w + 1 < all.len() { all[w + 1] } else { EOC })?;
+        }
+        if dir.size != u64::MAX {
+            let new_len = dir.size + cb as u64;
+            let pchain = self.clusters_of(dir.parent)?;
+            let mut hdr = [0u8; 96];
+            let pdata = self.read_place(dir.parent, usize::MAX)?;
+            let pdata = if dir.parent.len != u64::MAX { pdata[..pdata.len().min(dir.parent.len as usize)].to_vec() } else { pdata };
+            let at = dir.pos;
+            let total = dir.count * 32;
+            let mut set = pdata[at..at + total].to_vec();
+            hdr[..0].copy_from_slice(&[]);
+            set[32 + 1] = 1;
+            set[32 + 8..32 + 16].copy_from_slice(&new_len.to_le_bytes());
+            set[32 + 24..32 + 32].copy_from_slice(&new_len.to_le_bytes());
+            Self::set_checksum(&mut set);
+            self.patch(&pchain, at, &set)?;
+        }
+        Ok(all)
+    }
+
+    fn find_in(&self, dir: &Ent, name: &str) -> R<Option<Ent>> {
+        let want = self.fold(name);
+        let p = if dir.size == u64::MAX { self.root_place() } else { dir.place() };
+        Ok(self.read_dir(p)?.into_iter().find(|e| self.fold(&e.name) == want))
+    }
+
+    fn parent_dir(&self, path: &str) -> R<(Ent, String)> {
+        let (dir, name) = Self::split(path);
+        if name.is_empty() {
+            return Err("invalid path");
+        }
+        let parent = self.walk(dir)?.ok_or("no such directory")?;
+        if !parent.is_dir() {
+            return Err("not a directory");
+        }
+        Ok((parent, name.into()))
+    }
+
+    fn mark_deleted(&mut self, e: &Ent) -> R<()> {
+        let chain = self.clusters_of(e.parent)?;
+        let data = self.read_place(e.parent, usize::MAX)?;
+        let set = &data[e.pos..e.pos + e.count * 32];
+        let mut bytes = set.to_vec();
+        for k in 0..e.count {
+            bytes[k * 32] &= 0x7F;
+        }
+        self.patch(&chain, e.pos, &bytes)
+    }
+

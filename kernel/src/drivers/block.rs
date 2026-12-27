@@ -1,4 +1,4 @@
-use super::{ahci, nvme};
+use super::{ahci, nvme, usb::msc};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 pub enum Backend {
     Ahci(usize),
     Nvme(usize),
+    Usb(usize),
 }
 
 pub struct Disk {
@@ -46,6 +47,7 @@ pub fn read(disk: usize, lba: u64, buf: &mut [u8]) -> bool {
     match d.backend {
         Backend::Ahci(i) => ahci::read(i, lba, buf),
         Backend::Nvme(i) => nvme::read(i, lba, buf),
+        Backend::Usb(i) => msc::read(i, lba, buf),
     }
 }
 
@@ -57,5 +59,6 @@ pub fn write(disk: usize, lba: u64, buf: &[u8]) -> bool {
     match d.backend {
         Backend::Ahci(i) => ahci::write(i, lba, buf),
         Backend::Nvme(i) => nvme::write(i, lba, buf),
+        Backend::Usb(i) => msc::write(i, lba, buf),
     }
 }

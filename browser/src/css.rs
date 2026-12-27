@@ -173,7 +173,18 @@ pub fn parse_decls(body: &str) -> Vec<(String, String)> {
     v
 }
 
-pub fn parse_sheet(text: &str, rules: &mut Vec<Rule>) {
+pub struct Env {
+    pub width: i32,
+    pub dark: bool,
+    pub breaks: Vec<i32>,
+}
+
+impl Env {
+    pub fn new(width: i32, dark: bool) -> Env {
+        Env { width, dark, breaks: Vec::new() }
+    }
+}
+
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
     let b = text.as_bytes();
     let mut i = 0;

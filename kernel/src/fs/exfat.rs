@@ -90,3 +90,86 @@ fn valid_name(n: &str) -> bool {
     !n.is_empty() && u <= 255 && n != "." && n != ".." && !n.chars().any(|c| (c as u32) < 32 || "\\/:*?\"<>|".contains(c))
 }
 
+impl Vol {
+    pub fn mount(disk: usize, start: u64, sectors: u64) -> R<Vol> {
+        let mut b = [0u8; 512];
+        if !block::read(disk, start, &mut b) || !is_exfat(&b) {
+            return Err("not exFAT");
+        }
+        let spc_shift = b[109] as u32;
+        if spc_shift > 25 {
+            return Err("bad geometry");
+        }
+        let total = le64(&b, 72).min(sectors);
+        let clusters = le32(&b, 92);
+        let mut v = Vol {
+            disk,
+            start,
+            total_sectors: total,
+            spc_shift,
+            fat_off: le32(&b, 80) as u64,
+            heap_off: le32(&b, 88) as u64,
+            clusters,
+            root: le32(&b, 96),
+            bitmap_first: 0,
+            bitmap_len: 0,
+            bitmap: Vec::new(),
+            dirty: None,
+            upcase: Vec::new(),
+            label: String::new(),
+            hint: 2,
+            free_count: None,
+        };
+        if v.root < 2 || v.root >= clusters + 2 {
+            return Err("bad root folder");
+        }
+        let root = Place { first: v.root, nochain: false, len: u64::MAX };
+        let data = v.read_place(root, usize::MAX)?;
+        let mut upcase_at = None;
+        for e in data.chunks_exact(32) {
+            match e[0] {
+                0x00 => break,
+                0x83 => {
+                    let n = (e[1] as usize).min(11);
+                    let u: Vec<u16> = (0..n).map(|i| le16(e, 2 + i * 2)).collect();
+                    v.label = String::from_utf16_lossy(&u);
+                }
+                0x81 if e[1] & 1 == 0 => {
+                    v.bitmap_first = le32(e, 20);
+                    v.bitmap_len = le64(e, 24) as usize;
+                }
+                0x82 => upcase_at = Some((le32(e, 20), le64(e, 24) as usize)),
+                _ => {}
+            }
+        }
+        if v.bitmap_first < 2 || v.bitmap_len == 0 || v.bitmap_len > MAX_BITMAP || v.bitmap_len < (clusters as usize).div_ceil(8) {
+            return Err("no allocation bitmap");
+        }
+        v.bitmap = v.read_place(Place { first: v.bitmap_first, nochain: false, len: v.bitmap_len as u64 }, v.bitmap_len).or_else(|_| v.read_place(Place { first: v.bitmap_first, nochain: true, len: v.bitmap_len as u64 }, v.bitmap_len))?;
+        if let Some((c, len)) = upcase_at {
+            if len <= 256 * 1024 && c >= 2 {
+                let raw = v.read_place(Place { first: c, nochain: false, len: len as u64 }, len).or_else(|_| v.read_place(Place { first: c, nochain: true, len: len as u64 }, len))?;
+                let words: Vec<u16> = raw.chunks_exact(2).map(|w| u16::from_le_bytes([w[0], w[1]])).collect();
+                let mut table: Vec<u16> = Vec::new();
+                let mut i = 0;
+                while i < words.len() {
+                    if words[i] == 0xFFFF && i + 1 < words.len() {
+                        let skip = words[i + 1] as usize;
+                        for _ in 0..skip {
+                            table.push(table.len() as u16);
+                        }
+                        i += 2;
+                    } else {
+                        table.push(words[i]);
+                        i += 1;
+                    }
+                    if table.len() > 65536 {
+                        break;
+                    }
+                }
+                v.upcase = table;
+            }
+        }
+        Ok(v)
+    }
+

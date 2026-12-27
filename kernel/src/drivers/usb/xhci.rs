@@ -722,6 +722,34 @@ impl Xhci {
         Ok(())
     }
 
+    fn bulk_xfer(&mut self, slot: u8, dir_in: bool, len: usize) -> Result<usize, u8> {
+        let db = self.db;
+        self.bulk_done = None;
+        let dci;
+        {
+            let Some(Some(dev)) = self.devices.get_mut(slot as usize) else { return Err(0xFE) };
+            let Some(b) = dev.bulk.as_mut() else { return Err(0xFE) };
+            let ep = if dir_in { &mut b.inp } else { &mut b.out };
+            dci = ep.dci;
+            ep.ring.push(b.buf as u64, len as u32, (TRB_NORMAL << 10) | (1 << 5));
+        }
+        w32(db + 4 * slot as usize, dci as u32);
+        let t = pit::ms() + 5000;
+        loop {
+            self.events();
+            if let Some((code, ep, residual)) = self.bulk_done.take() {
+                if ep != dci {
+                    continue;
+                }
+                return if code == 1 || code == 13 { Ok(len.saturating_sub(residual as usize)) } else { Err(code) };
+            }
+            if pit::ms() >= t {
+                return Err(0xFF);
+            }
+            arch::wait_for_interrupt();
+        }
+    }
+
     fn add_interrupt_ep(&mut self, slot: u8, speed: u8, ep: Ep, kind: hid::Kind) -> Result<(), u8> {
         let csz = self.csz;
         let dci = (ep.addr & 0xF) * 2 + 1;

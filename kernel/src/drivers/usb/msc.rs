@@ -78,3 +78,45 @@ fn sense(u: &mut Unit) {
     command(u, &[0x03, 0, 0, 0, 18, 0], &mut b, None);
 }
 
+fn init(u: &mut Unit) -> bool {
+    let mut inq = [0u8; 36];
+    if !command(u, &[0x12, 0, 0, 0, 36, 0], &mut inq, None) {
+        return false;
+    }
+    if inq[0] & 0x1F != 0 {
+        return false;
+    }
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().into();
+    let vendor: String = text(&inq[8..16]);
+    let product: String = text(&inq[16..32]);
+    u.model = alloc::format!("{} {}", vendor, product).trim().into();
+    let mut ready = false;
+    let t = pit::ms() + 4000;
+    while pit::ms() < t {
+        let mut none = [0u8; 0];
+        if command(u, &[0, 0, 0, 0, 0, 0], &mut none, None) {
+            ready = true;
+            break;
+        }
+        sense(u);
+        let t2 = pit::ms() + 100;
+        while pit::ms() < t2 {
+            crate::arch::wait_for_interrupt();
+        }
+    }
+    if !ready {
+        return false;
+    }
+    let mut cap = [0u8; 8];
+    if !command(u, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], &mut cap, None) {
+        return false;
+    }
+    let last = u32::from_be_bytes([cap[0], cap[1], cap[2], cap[3]]) as u64;
+    let block = u32::from_be_bytes([cap[4], cap[5], cap[6], cap[7]]);
+    if block != 512 {
+        return false;
+    }
+    u.sectors = last + 1;
+    true
+}
+

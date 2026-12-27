@@ -141,3 +141,43 @@ pub fn probe() -> Vec<(usize, Found)> {
     out
 }
 
+pub fn read(unit: usize, lba: u64, buf: &mut [u8]) -> bool {
+    let Some(u) = units().get_mut(unit) else { return false };
+    if !u.ready || u.slot == 0 {
+        return false;
+    }
+    let mut done = 0;
+    while done < buf.len() {
+        let n = (buf.len() - done).min(64 * 1024);
+        let sectors = (n / 512) as u16;
+        let at = (lba + (done / 512) as u64) as u32;
+        let a = at.to_be_bytes();
+        let cdb = [0x28, 0, a[0], a[1], a[2], a[3], 0, (sectors >> 8) as u8, sectors as u8, 0];
+        if !command(u, &cdb, &mut buf[done..done + n], None) {
+            return false;
+        }
+        done += n;
+    }
+    true
+}
+
+pub fn write(unit: usize, lba: u64, buf: &[u8]) -> bool {
+    let Some(u) = units().get_mut(unit) else { return false };
+    if !u.ready || u.slot == 0 {
+        return false;
+    }
+    let mut done = 0;
+    while done < buf.len() {
+        let n = (buf.len() - done).min(64 * 1024);
+        let sectors = (n / 512) as u16;
+        let at = (lba + (done / 512) as u64) as u32;
+        let a = at.to_be_bytes();
+        let cdb = [0x2A, 0, a[0], a[1], a[2], a[3], 0, (sectors >> 8) as u8, sectors as u8, 0];
+        let mut none = [0u8; 0];
+        if !command(u, &cdb, &mut none, Some(&buf[done..done + n])) {
+            return false;
+        }
+        done += n;
+    }
+    true
+}

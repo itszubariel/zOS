@@ -603,10 +603,18 @@ impl Xhci {
             d.hub = is_hub;
         }
         let hid_eps: Vec<&Found> = found.iter().filter(|f| f.class == 3 && f.subclass == 1 && (f.protocol == 1 || f.protocol == 2) && f.ep.is_some()).collect();
-        if !is_hub && hid_eps.is_empty() {
+        let pointers: Vec<(u8, Ep, hid::Layout)> = if is_hub { Vec::new() } else { self.pointer_layouts(slot, &found) };
+        let storage = found.iter().find(|f| f.class == 8 && f.subclass == 6 && f.protocol == 0x50 && f.bulk_in.is_some() && f.bulk_out.is_some());
+        if !is_hub && hid_eps.is_empty() && storage.is_none() && pointers.is_empty() {
             return Ok(());
         }
         self.set(slot, 0x00, 9, cfg[5] as u16, 0)?;
+
+        if let Some(f) = storage {
+            let (bi, bo) = (f.bulk_in.unwrap(), f.bulk_out.unwrap());
+            self.add_bulk(slot, bi, bo)?;
+            return Ok(());
+        }
 
         if is_hub {
             if depth + 1 >= MAX_DEPTH {
@@ -637,7 +645,13 @@ impl Xhci {
             return Ok(());
         }
 
-        for f in hid_eps {
+        let taken: Vec<u8> = pointers.iter().map(|p| p.0).collect();
+        for (iface, ep, layout) in pointers {
+            let Some(idx) = hid::add_layout(layout) else { continue };
+            let _ = self.set(slot, 0x21, 0x0A, 0, iface as u16);
+            self.add_interrupt_ep(slot, speed, ep, hid::Kind::Pointer(idx))?;
+        }
+        for f in hid_eps.into_iter().filter(|f| !taken.contains(&f.interface)) {
             let kind = if f.protocol == 1 { hid::Kind::Keyboard } else { hid::Kind::Mouse };
             let _ = self.set(slot, 0x21, 0x0B, 0, f.interface as u16);
             let _ = self.set(slot, 0x21, 0x0A, 0, f.interface as u16);

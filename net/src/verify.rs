@@ -199,9 +199,22 @@ pub fn verify_chain(ders: &[&[u8]], host: &str, now: Option<u64>) -> Result<Subj
     if chain.is_empty() {
         return Err("the server sent no certificate".to_string());
     }
+    for der in extra().certs.iter() {
+        if let Ok(c) = Certificate::from_der(der) {
+            chain.push(c);
+        }
+    }
     check_leaf(&chain[0], host, now)?;
     let anchors = roots();
-    build_path(&chain, 0, &anchors, now, 0, &mut alloc::vec![0])?;
+    let names = crate::names::of_leaf(&chain[0]);
+    let mut why: Option<String> = None;
+    if let Err(e) = build_path(&chain, 0, &anchors, now, 0, &mut alloc::vec![0], &names, &mut why) {
+        if let Some(w) = why {
+            return Err(w);
+        }
+        extra().aia = missing_issuer(&chain);
+        return Err(e);
+    }
     Ok(chain[0].tbs_certificate.subject_public_key_info.clone())
 }
 

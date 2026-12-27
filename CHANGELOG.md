@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.25.0] - 2026-12-27
+Browser and TLS: @media queries, name constraints and missing intermediates.
+
+### Added
+- `@media` in the browser's CSS: `min-width`, `max-width`, range syntax (`width >= 600px`), `prefers-color-scheme`, `and`, `not`,
+  comma lists, and `media=""` on `<style>` and `<link>`. Rules inside `@supports` and `@layer` are applied too, and `@import` no
+  longer swallows the next rule.
+- Pages re-evaluate their width queries when the window is resized across a breakpoint.
+- TLS: name constraints of issuing authorities (DNS and IP subtrees, permitted and excluded) are enforced on the server's names.
+- TLS: when a server does not send its intermediate certificate, zOS fetches it from the `caIssuers` address in the
+  certificate (plain HTTP, up to four links) and keeps it for the rest of the session.
+
+### Changed
+- `curl` and the browser show "Fetching the missing intermediate certificate" while that happens.
+
+### Known issues
+- `@media` has no `orientation: portrait`, height queries or container queries (height queries count as true), and
+  `prefers-color-scheme` follows the zOS theme at the time the page was loaded or last re-evaluated.
+- A fetched intermediate is not checked for revocation, and only DER or PEM answers are understood (not PKCS#7 bundles).
+- Name constraints were tested with certificates made for the test, not against a public site that uses them.
+
 ## [0.24.0] - 2026-12-26
 Packages: a signed index and dependencies between packages.
 

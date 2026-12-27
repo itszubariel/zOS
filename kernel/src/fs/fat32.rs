@@ -951,6 +951,10 @@ impl Vol {
         n
     }
 
+    pub fn kind(&self) -> &'static str {
+        if self.bits == 16 { "FAT16" } else { "FAT32" }
+    }
+
     pub fn total_bytes(&self) -> u64 {
         self.clusters as u64 * self.cluster_bytes() as u64
     }

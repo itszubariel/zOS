@@ -746,14 +746,18 @@ struct Ep {
     addr: u8,
     mps: u16,
     interval: u8,
+    burst: u8,
 }
 
 struct Found {
+    bulk_in: Option<Ep>,
+    bulk_out: Option<Ep>,
     class: u8,
     subclass: u8,
     protocol: u8,
     interface: u8,
     ep: Option<Ep>,
+    hid_len: u16,
 }
 
 fn parse_config(cfg: &[u8]) -> Vec<Found> {
@@ -765,12 +769,30 @@ fn parse_config(cfg: &[u8]) -> Vec<Found> {
             break;
         }
         match cfg[i + 1] {
-            4 if l >= 9 => v.push(Found { interface: cfg[i + 2], class: cfg[i + 5], subclass: cfg[i + 6], protocol: cfg[i + 7], ep: None }),
+            4 if l >= 9 => v.push(Found { interface: cfg[i + 2], class: cfg[i + 5], subclass: cfg[i + 6], protocol: cfg[i + 7], ep: None, bulk_in: None, bulk_out: None, hid_len: 0 }),
+            0x21 if l >= 9 => {
+                if let Some(f) = v.last_mut() {
+                    if cfg[i + 6] == 0x22 {
+                        f.hid_len = u16::from_le_bytes([cfg[i + 7], cfg[i + 8]]);
+                    }
+                }
+            }
             5 if l >= 7 => {
                 if let Some(f) = v.last_mut() {
                     let addr = cfg[i + 2];
+                    let mut ep = Ep { addr, mps: u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]), interval: cfg[i + 6], burst: 0 };
+                    if i + l + 3 <= cfg.len() && cfg[i + l] >= 3 && cfg[i + l + 1] == 0x30 {
+                        ep.burst = cfg[i + l + 2];
+                    }
                     if addr & 0x80 != 0 && cfg[i + 3] & 3 == 3 && f.ep.is_none() {
-                        f.ep = Some(Ep { addr, mps: u16::from_le_bytes([cfg[i + 4], cfg[i + 5]]), interval: cfg[i + 6] });
+                        f.ep = Some(ep);
+                    }
+                    if cfg[i + 3] & 3 == 2 {
+                        if addr & 0x80 != 0 && f.bulk_in.is_none() {
+                            f.bulk_in = Some(ep);
+                        } else if addr & 0x80 == 0 && f.bulk_out.is_none() {
+                            f.bulk_out = Some(ep);
+                        }
                     }
                 }
             }

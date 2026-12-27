@@ -260,6 +260,9 @@ impl Vol {
         self.spc as usize * 512
     }
     fn cluster_lba(&self, c: u32) -> u64 {
+        if c >= VROOT {
+            return self.root_start + (c - VROOT) as u64 * self.spc as u64;
+        }
         self.data_start + (c as u64 - 2) * self.spc as u64
     }
 
@@ -316,6 +319,9 @@ impl Vol {
     }
 
     fn chain(&mut self, first: u32) -> R<Vec<u32>> {
+        if first >= VROOT {
+            return Ok((0..self.root_sectors / self.spc).map(|i| VROOT + i).collect());
+        }
         let mut v = Vec::new();
         let mut c = first;
         while c >= 2 && c < self.clusters + 2 {
@@ -700,6 +706,9 @@ impl Vol {
             let first_free = start.unwrap_or(total_slots);
             let have_free_tail = if run > 0 { run } else { 0 };
             let missing = needed - have_free_tail;
+            if self.bits == 16 && chain.first().map(|c| *c >= VROOT).unwrap_or(false) {
+                return Err("the root folder is full");
+            }
             let per_cluster = self.cluster_bytes() / 32;
             let extra = missing.div_ceil(per_cluster);
             let new = self.alloc(extra)?;

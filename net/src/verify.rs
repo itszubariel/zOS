@@ -94,6 +94,23 @@ fn aia_url(c: &Certificate) -> Option<String> {
     None
 }
 
+fn missing_issuer(chain: &[Certificate]) -> Option<String> {
+    let mut cur = 0;
+    let mut seen = alloc::vec![0usize];
+    loop {
+        let c = &chain[cur];
+        let issuer = c.tbs_certificate.issuer.to_der().ok()?;
+        let next = chain.iter().enumerate().position(|(i, x)| !seen.contains(&i) && x.tbs_certificate.subject.to_der().ok().as_deref() == Some(&issuer[..]) && signed_by(c, x));
+        match next {
+            Some(n) => {
+                seen.push(n);
+                cur = n;
+            }
+            None => return aia_url(c),
+        }
+    }
+}
+
 pub fn roots() -> Vec<&'static [u8]> {
     let mut v = Vec::new();
     let mut i = 0;

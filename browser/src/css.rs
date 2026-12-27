@@ -245,6 +245,65 @@ fn feature(f: &str, env: &mut Env) -> bool {
     }
 }
 
+fn query(q: &str, env: &mut Env) -> bool {
+    let mut q = q.trim().to_string();
+    let mut negate = false;
+    if let Some(r) = q.strip_prefix("not ") {
+        negate = true;
+        q = r.trim().to_string();
+    }
+    if let Some(r) = q.strip_prefix("only ") {
+        q = r.trim().to_string();
+    }
+    let mut ok = true;
+    let mut rest = q.as_str();
+    let mut first = true;
+    while !rest.trim().is_empty() {
+        rest = rest.trim_start();
+        if let Some(r) = rest.strip_prefix("and ").or_else(|| rest.strip_prefix("and(")) {
+            rest = if rest.starts_with("and(") { &rest[3..] } else { r };
+            continue;
+        }
+        if rest.starts_with('(') {
+            let mut depth = 0;
+            let mut end = rest.len();
+            for (i, ch) in rest.char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let inner = &rest[1..end.min(rest.len())];
+            let inner_ok = if inner.trim_start().starts_with('(') || inner.trim_start().starts_with("not ") {
+                let t = inner.trim();
+                if let Some(r) = t.strip_prefix("not ") { !query(r, env) } else { query(t, env) }
+            } else {
+                feature(inner, env)
+            };
+            ok &= inner_ok;
+            rest = rest.get(end + 1..).unwrap_or("");
+        } else {
+            let end = rest.find(|c: char| c.is_whitespace() || c == '(').unwrap_or(rest.len());
+            let word = &rest[..end];
+            if first {
+                ok &= matches!(word, "screen" | "all");
+            } else if word != "and" {
+                ok = false;
+            }
+            rest = &rest[end..];
+        }
+        first = false;
+    }
+    ok != negate
+}
+
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
     let b = text.as_bytes();
     let mut i = 0;

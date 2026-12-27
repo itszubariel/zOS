@@ -193,6 +193,58 @@ fn media_length(v: &str) -> Option<i32> {
     length(v, 16)
 }
 
+fn feature(f: &str, env: &mut Env) -> bool {
+    let f = f.trim();
+    for op in ["<=", ">=", "<", ">", "="] {
+        if f.contains(op) {
+            let parts: Vec<&str> = f.split(op).map(|p| p.trim()).collect();
+            if parts.len() == 2 {
+                let (name_first, val) = if parts[0] == "width" { (true, parts[1]) } else if parts[1] == "width" { (false, parts[0]) } else { return false };
+                let Some(n) = media_length(val) else { return false };
+                env.breaks.push(n);
+                let w = env.width;
+                return match (op, name_first) {
+                    ("<=", true) | (">=", false) => w <= n,
+                    (">=", true) | ("<=", false) => w >= n,
+                    ("<", true) | (">", false) => w < n,
+                    (">", true) | ("<", false) => w > n,
+                    _ => w == n,
+                };
+            }
+            if parts.len() == 3 && parts[1] == "width" && (op == "<=" || op == "<") {
+                let (Some(lo), Some(hi)) = (media_length(parts[0]), media_length(parts[2])) else { return false };
+                env.breaks.push(lo);
+                env.breaks.push(hi);
+                let w = env.width;
+                return if op == "<=" { w >= lo && w <= hi } else { w > lo && w < hi };
+            }
+            return false;
+        }
+    }
+    let (name, val) = match f.split_once(':') {
+        Some((n, v)) => (n.trim(), v.trim()),
+        None => (f, ""),
+    };
+    match name {
+        "min-width" | "max-width" => {
+            let Some(n) = media_length(val) else { return false };
+            env.breaks.push(n);
+            if name == "min-width" { env.width >= n } else { env.width <= n }
+        }
+        "min-height" | "max-height" | "min-device-width" | "max-device-width" => true,
+        "prefers-color-scheme" => (val == "dark") == env.dark && (val == "dark" || val == "light"),
+        "prefers-reduced-motion" | "prefers-contrast" | "prefers-reduced-transparency" | "forced-colors" | "inverted-colors" => val == "no-preference" || val == "none",
+        "orientation" => val == "landscape",
+        "hover" | "any-hover" => val == "hover",
+        "pointer" | "any-pointer" => val == "fine",
+        "color" | "monochrome" => name == "color",
+        "min-resolution" | "-webkit-min-device-pixel-ratio" | "min--moz-device-pixel-ratio" => val.trim_end_matches("dppx").trim_end_matches('x').trim().parse::<f32>().map(|v| v <= 1.0).unwrap_or(false),
+        "max-resolution" | "-webkit-max-device-pixel-ratio" => val.trim_end_matches("dppx").trim_end_matches('x').trim().parse::<f32>().map(|v| v >= 1.0).unwrap_or(false),
+        "display-mode" => val == "browser",
+        _ => false,
+    }
+}
+
     let text = strip_comments(&text[..text.len().min(MAX_SHEET)]);
     let b = text.as_bytes();
     let mut i = 0;

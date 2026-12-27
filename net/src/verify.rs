@@ -9,7 +9,7 @@ use embedded_tls::{CertificateEntryRef, CertificateRef, CertificateVerifyRef, Si
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use x509_cert::der::{Decode, Encode};
 use x509_cert::ext::pkix::name::GeneralName;
-use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectAltName};
+use x509_cert::ext::pkix::{AuthorityInfoAccessSyntax, BasicConstraints, ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectAltName};
 use x509_cert::spki::SubjectPublicKeyInfoOwned;
 use x509_cert::Certificate;
 
@@ -17,6 +17,40 @@ const MAX_DEPTH: usize = 6;
 const ROOTS: &[u8] = include_bytes!("roots.bin");
 
 pub type Reason = Rc<RefCell<Option<String>>>;
+
+const MAX_EXTRA: usize = 24;
+
+struct Extra {
+    certs: Vec<Vec<u8>>,
+    aia: Option<String>,
+}
+
+static mut EXTRA: Extra = Extra { certs: Vec::new(), aia: None };
+
+fn extra() -> &'static mut Extra {
+    unsafe { &mut *core::ptr::addr_of_mut!(EXTRA) }
+}
+
+pub fn take_aia() -> Option<String> {
+    extra().aia.take()
+}
+
+pub fn add_intermediate(bytes: &[u8]) -> bool {
+    let der = pem_to_der(bytes).unwrap_or_else(|| bytes.to_vec());
+    let Ok(cert) = Certificate::from_der(&der) else { return false };
+    if !may_sign(&cert, 0) {
+        return false;
+    }
+    let ex = extra();
+    if ex.certs.iter().any(|c| *c == der) {
+        return false;
+    }
+    if ex.certs.len() >= MAX_EXTRA {
+        ex.certs.remove(0);
+    }
+    ex.certs.push(der);
+    true
+}
 
 pub fn roots() -> Vec<&'static [u8]> {
     let mut v = Vec::new();

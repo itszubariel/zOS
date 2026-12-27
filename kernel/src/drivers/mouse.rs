@@ -101,7 +101,11 @@ fn feed(b: u8) {
 }
 
 pub fn inject(dx: i32, dy: i32, wheel: i32, buttons: u8) {
-    QUEUE.push(MouseEvent { dx, dy, wheel, buttons });
+    QUEUE.push(MouseEvent { dx, dy, wheel, buttons, abs: false, ax: 0, ay: 0 });
+}
+
+pub fn inject_abs(ax: i32, ay: i32, wheel: i32, buttons: u8) {
+    QUEUE.push(MouseEvent { dx: 0, dy: 0, wheel, buttons, abs: true, ax, ay });
 }
 
 pub fn pop() -> Option<MouseEvent> {

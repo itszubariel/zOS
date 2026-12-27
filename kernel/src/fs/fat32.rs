@@ -55,6 +55,20 @@ fn le32(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
+pub fn is_fat16(sec: &[u8]) -> bool {
+    sec.len() >= 512
+        && sec[510] == 0x55
+        && sec[511] == 0xAA
+        && le16(sec, 11) == 512
+        && sec[13] != 0
+        && sec[13].is_power_of_two()
+        && le16(sec, 14) != 0
+        && sec[16] != 0
+        && le16(sec, 17) != 0
+        && le16(sec, 22) != 0
+        && (le16(sec, 19) != 0 || le32(sec, 32) != 0)
+}
+
 pub fn is_fat32(sec: &[u8]) -> bool {
     sec.len() >= 512
         && sec[510] == 0x55

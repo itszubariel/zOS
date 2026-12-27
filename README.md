@@ -78,9 +78,9 @@ Terminal: type `help`. Highlights: `ls cd cat mkdir rm mv cp tree`, `echo hi > f
 ## Networking
 
 zOS has an Intel e1000 driver (QEMU's default NIC; many real Intel PCI NICs too), DHCP, DNS, TCP and HTTP. In the terminal: `ifconfig`, `ping`, `traceroute <host>`, `nslookup`, `curl <url>`. `chat listen <port>` and `chat connect <host> <port>` talk to another machine over one TCP connection.
-HTTPS uses TLS 1.3, and TLS 1.2 (ECDHE with AES-128-GCM) for servers that do not speak 1.3 (`curl --tlsv1.2` forces it). It checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, and intermediates must be allowed to sign. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
+HTTPS uses TLS 1.3, and TLS 1.2 (ECDHE with AES-128-GCM) for servers that do not speak 1.3 (`curl --tlsv1.2` forces it). It checks every server certificate: the chain must reach a root from the built-in Mozilla list, the dates and the site name must match, intermediates must be allowed to sign (including their name constraints), and a missing intermediate is fetched from the certificate's own address. A site that fails the check is refused with a warning page (`curl -k` or the browser's "Continue anyway" skips the check on purpose). Certificate dates are checked against the RTC, so a wrong clock shows up as "expired" or "not valid yet".
 
-`browse [url]` (or the launcher) opens the experimental browser: it renders text, links, tables, simple flexbox and grid layouts, and PNG, JPEG, GIF (first frame), lossless WebP and SVG images, and applies a small subset of CSS from `<style>` blocks, linked stylesheets (up to four per page) and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins and `display: none`. Forms work: text fields, text areas, drop-downs, checkboxes, radio buttons and submit buttons send GET and POST requests (Tab moves between fields, Enter submits). Layout is simplified (no floats, absolute positioning or padding and borders on arbitrary boxes) and there is no JavaScript, so most modern sites still look wrong or empty.
+`browse [url]` (or the launcher) opens the experimental browser: it renders text, links, tables, simple flexbox and grid layouts, and PNG, JPEG, GIF (first frame), lossless WebP and SVG images, and applies a small subset of CSS from `<style>` blocks, linked stylesheets (up to four per page) and `style=""` attributes: colours, backgrounds, font size and weight, text alignment, margins, `display: none` and `@media` queries (width, colour scheme; they are evaluated again when you resize the window across a breakpoint). Forms work: text fields, text areas, drop-downs, checkboxes, radio buttons and submit buttons send GET and POST requests (Tab moves between fields, Enter submits). Layout is simplified (no floats, absolute positioning or padding and borders on arbitrary boxes) and there is no JavaScript, so most modern sites still look wrong or empty.
 
 ### Packages, updates and the website
 
@@ -112,7 +112,7 @@ Done so far is in [CHANGELOG.md](CHANGELOG.md). What is planned, roughly in orde
 
 - **User space:** run the existing apps (Terminal, Notes, Snake) as programs instead of inside the kernel, `fork`/`exec`, pipes, and a per-core scheduler so user programs can use the other CPU cores.
 - **Hardware:** Intel HD Audio, USB mass storage and tablets, exFAT/NTFS/FAT16, interrupt-driven USB and disk drivers, and testing on real machines.
-- **Network and web:** `@media` queries and more CSS in the browser, and eventually a JavaScript engine.
+- **Network and web:** more CSS in the browser (padding, borders, floats), revocation checks, and eventually a JavaScript engine.
 - **Project:** publish prebuilt ISOs, sign the packages, more packages, and a paste service for Notes.
 
 ## Contributing

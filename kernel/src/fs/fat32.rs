@@ -3,6 +3,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 const EOC: u32 = 0x0FFF_FFFF;
+const VROOT: u32 = 0x4000_0000;
 const ATTR_DIR: u8 = 0x10;
 const ATTR_LFN: u8 = 0x0F;
 const ATTR_VOLUME: u8 = 0x08;
@@ -24,6 +25,9 @@ pub struct Vol {
     mirror: bool,
     active_fat: u32,
     fsinfo: u32,
+    bits: u8,
+    root_start: u64,
+    root_sectors: u32,
     pub label: String,
     fat_cache: Option<(u32, [u8; 512])>,
     free_hint: u32,
@@ -150,6 +154,9 @@ impl Vol {
             mirror: flags & 0x80 == 0,
             active_fat: flags & 0xF,
             fsinfo: le16(&b, 48),
+            bits: 32,
+            root_start: 0,
+            root_sectors: 0,
             label: label.trim().into(),
             fat_cache: None,
             free_hint: 2,

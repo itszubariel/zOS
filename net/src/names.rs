@@ -27,3 +27,23 @@ pub fn of_leaf(leaf: &Certificate) -> Names {
     n
 }
 
+fn dns_in(name: &str, base: &str) -> bool {
+    let name = name.trim_end_matches('.').to_ascii_lowercase();
+    let base = base.trim_end_matches('.').to_ascii_lowercase();
+    if base.is_empty() {
+        return true;
+    }
+    if let Some(sub) = base.strip_prefix('.') {
+        return name.ends_with(&base) && name.len() > sub.len();
+    }
+    name == base || (name.len() > base.len() && name.ends_with(&base) && name.as_bytes()[name.len() - base.len() - 1] == b'.')
+}
+
+fn ip_in(ip: &[u8], base: &[u8]) -> bool {
+    let n = ip.len();
+    if base.len() != n * 2 {
+        return false;
+    }
+    (0..n).all(|i| ip[i] & base[n + i] == base[i] & base[n + i])
+}
+

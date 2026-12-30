@@ -27,7 +27,7 @@ all in one freestanding kernel image.
   window snapping, an Alt+Space launcher, and dark/light modes.
 - **Apps:** Terminal, Files, Notes, Viewer, Calculator, Clock and calendar, System Monitor, Settings, Snake, Paint, About, Browser, Player.
 - **Storage:** in-memory filesystem that auto-saves to an ATA disk and comes back after a reboot. SATA (AHCI), NVMe and USB mass-storage disks with FAT16, FAT32 or exFAT partitions (MBR or GPT, or a bare disk) are mounted under `/mnt/<name>` and can be read and written from the terminal and the Files app (`lsblk`, `mount`, `df`).
-- **User mode:** programs run in ring 3 with their own page tables, preemptive scheduling and a small syscall interface; ELF programs in `/bin` (`hello`, `counter`, `zcalc`, ...) start from the terminal (`run`, `ps`, `kill`). The `user/` crate is the tiny standard library for writing more.
+- **User mode:** programs run in ring 3 with their own page tables (NX, SMEP and SMAP on), preemptive scheduling, `fork`/`exec`, pipes and signals; ELF programs in `/bin` (`hello`, `zcalc`, `sh`, ...) start from the terminal (`run`, `ps`, `kill`, and `a | b` between programs). Snake and Notes are programs too, drawing through a window protocol. The `user/` crate is the tiny standard library for writing more.
 - **CPU:** every core found in the ACPI tables is started (`cpus`, `smptest`); extra cores run parallel jobs, the desktop and user programs stay on the boot core.
 - **Sound:** an Intel AC'97 driver and a WAV player (Player app, `play`, `beep`, `volume`) with a startup chime.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel), and USB keyboards and mice through an xHCI controller, including behind hubs and hot-plugged (`lsusb` lists them).
@@ -110,7 +110,7 @@ See `docs/ARCHITECTURE.md` for how the pieces fit together.
 ## Roadmap
 Done so far is in [CHANGELOG.md](CHANGELOG.md). What is planned, roughly in order:
 
-- **User space:** run the existing apps (Terminal, Notes, Snake) as programs instead of inside the kernel, `fork`/`exec`, pipes, and a per-core scheduler so user programs can use the other CPU cores.
+- **User space:** run the rest of the apps (Terminal first) as programs instead of inside the kernel, and a per-core scheduler so user programs can use the other CPU cores.
 - **Hardware:** Intel HD Audio, NTFS, interrupt-driven USB and disk drivers, and testing on real machines.
 - **Network and web:** more CSS in the browser (padding, borders, floats), revocation checks, and eventually a JavaScript engine.
 - **Project:** publish prebuilt ISOs, sign the packages, more packages, and a paste service for Notes.

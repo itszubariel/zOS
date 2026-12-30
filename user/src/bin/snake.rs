@@ -82,16 +82,8 @@ impl Snake {
         (140u64).saturating_sub(self.score as u64 * 3).max(65)
     }
 
-impl App for Snake {
-    fn title(&self) -> String {
-        alloc::format!("Snake - {}", self.score)
-    }
-    fn min_size(&self) -> (i32, i32) {
-        (GW * CELL + 40, GH * CELL + 100)
-    }
-
-    fn key(&mut self, e: KeyEvent) {
-        let d = match e.key {
+    fn key(&mut self, k: Key, now: u64) {
+        let d = match k {
             Key::Up | Key::Char('w') => Some((0, -1)),
             Key::Down | Key::Char('s') => Some((0, 1)),
             Key::Left | Key::Char('a') => Some((-1, 0)),
@@ -100,12 +92,12 @@ impl App for Snake {
         };
         match self.state {
             State::Ready | State::Dead => {
-                if matches!(e.key, Key::Char(' ') | Key::Enter) || d.is_some() {
+                if matches!(k, Key::Char(' ') | Key::Enter) || d.is_some() {
                     if self.state == State::Dead {
                         self.reset();
                     }
                     self.state = State::Playing;
-                    self.last_step = self.now;
+                    self.last_step = now;
                 }
             }
             State::Playing => {
@@ -119,11 +111,7 @@ impl App for Snake {
     }
 
     fn tick(&mut self, now: u64) -> bool {
-        self.now = now;
-        if self.state != State::Playing {
-            return false;
-        }
-        if now - self.last_step < self.step_ms() {
+        if self.state != State::Playing || now - self.last_step < self.step_ms() {
             return false;
         }
         self.last_step = now;

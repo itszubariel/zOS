@@ -160,6 +160,23 @@ pub fn cwd() -> String {
     String::from_utf8_lossy(&buf[..n.max(0) as usize]).into_owned()
 }
 
+pub fn getppid() -> u32 {
+    syscall(GETPPID, 0, 0, 0, 0) as u32
+}
+
+pub fn chdir(path: &str) -> bool {
+    syscall(CHDIR, path.as_ptr() as u64, path.len() as u64, 0, 0) == 0
+}
+
+pub fn fork() -> i64 {
+    syscall(FORK, 0, 0, 0, 0)
+}
+
+pub fn exec(path: &str, args: &[&str]) -> i64 {
+    let table: Vec<[u64; 2]> = args.iter().map(|a| [a.as_ptr() as u64, a.len() as u64]).collect();
+    syscall(EXEC, path.as_ptr() as u64, path.len() as u64, table.as_ptr() as u64, table.len() as u64)
+}
+
 pub fn read_line() -> Option<String> {
     let mut line = Vec::new();
     let mut b = [0u8; 1];

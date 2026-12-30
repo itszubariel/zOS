@@ -515,3 +515,17 @@ fn gui_event(ptr: u64) -> i64 {
     }
 }
 
+fn gui_title(ptr: u64, len: u64) -> i64 {
+    let Some(g) = my_gui() else { return ERR };
+    let Some(s) = user_str(ptr, len) else { return ERR };
+    g.borrow_mut().title = s;
+    0
+}
+
+fn gui_textw(ptr: u64, len: u64, size: u64, bold: u64) -> i64 {
+    let Some(s) = user_str(ptr, len) else { return ERR };
+    gui::text_width(&s, size as u16, bold as u8) as i64
+}
+
+#[allow(dead_code)]
+fn _unused(_: PipeEnd) {}

@@ -253,11 +253,20 @@ impl Launch {
     }
 }
 
+struct Built {
+    space: Space,
+    entry: usize,
+    sp: usize,
+    brk: usize,
+}
+
+fn build(full: &str, args: &[String], first_arg: Option<&str>) -> Result<Built, String> {
+    let data = match fs::fs().read(full) {
         Some(d) => d.clone(),
-        None => return Err(alloc::format!("{}: no such file", path)),
+        None => return Err(alloc::format!("{}: no such file", full)),
     };
     let mut space = Space::new().ok_or("out of memory")?;
-    let img = elf::load(&mut space, &data).map_err(|e| alloc::format!("{}: {}", path, e))?;
+    let img = elf::load(&mut space, &data).map_err(|e| alloc::format!("{}: {}", full, e))?;
     let stack_low = vm::USER_TOP - elf::STACK_SIZE;
     let mut a = stack_low;
     while a < vm::USER_TOP {
@@ -267,7 +276,7 @@ impl Launch {
         a += vm::PAGE;
     }
     let mut argv: Vec<String> = Vec::new();
-    argv.push(fs::basename(&full).to_string());
+    argv.push(first_arg.map(|s| s.to_string()).unwrap_or_else(|| fs::basename(full).to_string()));
     argv.extend(args.iter().cloned());
     let mut sp = vm::USER_TOP - 64;
     let mut ptrs: Vec<u64> = Vec::new();
@@ -288,6 +297,8 @@ impl Launch {
     sp -= table.len();
     sp &= !15;
     space.copy_out(sp, &table);
+    Ok(Built { space, entry: img.entry, sp, brk: img.brk })
+}
 
     let mut kstack = alloc::vec![0u8; KSTACK];
     let top = (kstack.as_mut_ptr() as usize + KSTACK) & !15;

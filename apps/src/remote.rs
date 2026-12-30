@@ -186,3 +186,54 @@ impl App for Remote {
         self.min
     }
 
+    fn draw(&mut self, c: &Canvas, focused: bool) {
+        if self.size != (c.w, c.h) {
+            self.size = (c.w, c.h);
+            let mut g = self.gui.borrow_mut();
+            g.w = c.w;
+            g.h = c.h;
+            g.push([gui::EV_RESIZE, c.w, c.h, 0, 0]);
+        }
+        if self.focused != focused {
+            self.focused = focused;
+            self.gui.borrow_mut().push([gui::EV_FOCUS, focused as i32, 0, 0, 0]);
+        }
+        c.fill(col::win());
+        if let Some(e) = &self.fallback {
+            c.text(16, 16, e, col::danger());
+            return;
+        }
+        let ops: Vec<u8> = self.gui.borrow().ops.clone();
+        self.seen = self.gui.borrow().frame;
+        run_ops(c, &ops);
+    }
+
+    fn key(&mut self, e: KeyEvent) {
+        let m = e.ctrl as i32 | (e.alt as i32) << 1 | (e.shift as i32) << 2 | (e.meta as i32) << 3;
+        self.gui.borrow_mut().push([gui::EV_KEY, encode_key(e.key), m, 0, 0]);
+    }
+
+    fn mouse(&mut self, e: MouseEv) {
+        let (kind, delta) = match e.kind {
+            MouseKind::Down(1) => (0, 0),
+            MouseKind::Down(2) => (1, 0),
+            MouseKind::Down(_) => (2, 0),
+            MouseKind::Up => (3, 0),
+            MouseKind::Move => (4, 0),
+            MouseKind::Wheel(d) => (5, d),
+        };
+        self.gui.borrow_mut().push([gui::EV_MOUSE, e.x, e.y, kind, delta]);
+    }
+
+    fn tick(&mut self, _now: u64) -> bool {
+        self.gui.borrow().frame != self.seen
+    }
+
+    fn wants_close(&self) -> bool {
+        if self.fallback.is_some() {
+            return false;
+        }
+        !matches!(proc::exit_code(self.pid), Some(None))
+    }
+}
+

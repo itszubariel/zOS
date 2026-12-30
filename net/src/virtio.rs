@@ -340,13 +340,14 @@ impl VirtioNet {
     pub fn recv(&mut self) -> Option<Vec<u8>> {
         let (id, len) = self.rx.pop_used()?;
         let len = len as usize;
-        let pkt = if len > HDR && len <= BUF {
-            Some(unsafe { core::slice::from_raw_parts(self.rx.buf(id as usize).add(HDR), len - HDR).to_vec() })
+        let hdr = self.hdr;
+        let pkt = if len > hdr && len <= BUF {
+            Some(unsafe { core::slice::from_raw_parts(self.rx.buf(id as usize).add(hdr), len - hdr).to_vec() })
         } else {
             None
         };
         self.rx.push_avail(id);
-        outw(self.io + QUEUE_NOTIFY, 0);
+        self.kick(0);
         pkt.or_else(|| Some(Vec::new())).filter(|p| !p.is_empty())
     }
 

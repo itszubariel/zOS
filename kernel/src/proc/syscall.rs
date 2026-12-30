@@ -427,8 +427,7 @@ fn readdir(ptr: u64, len: u64, buf: u64, cap: u64) -> i64 {
         s.push('\n');
     }
     let n = s.len().min(cap as usize).min(MAX_IO);
-    let Some(p) = super::current() else { return ERR };
-    if !space_of(p).map(|sp| sp.copy_out(buf as usize, &s.as_bytes()[..n])).unwrap_or(false) {
+    if !put(buf, &s.as_bytes()[..n]) {
         return ERR;
     }
     n as i64
@@ -447,7 +446,7 @@ fn getcwd(buf: u64, cap: u64) -> i64 {
     let Some(p) = super::current() else { return ERR };
     let c = p.cwd.clone();
     let n = c.len().min(cap as usize);
-    if !space_of(p).map(|sp| sp.copy_out(buf as usize, &c.as_bytes()[..n])).unwrap_or(false) {
+    if !put(buf, &c.as_bytes()[..n]) {
         return ERR;
     }
     n as i64

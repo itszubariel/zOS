@@ -305,11 +305,27 @@ fn close(fd: u64) -> i64 {
         Some(_) => 0,
         None => ERR,
     }
-    if p.files.len() >= 32 {
+}
+
+fn pipe(ptr: u64) -> i64 {
+    let Some(p) = super::current() else { return ERR };
+    let (r, w) = super::pipe();
+    let rfd = alloc_fd(p, r);
+    if rfd < 0 {
         return ERR;
     }
-    p.files.push(Some(of));
-    p.files.len() as i64 + 2
+    let wfd = alloc_fd(p, w);
+    if wfd < 0 {
+        p.fds[rfd as usize] = None;
+        return ERR;
+    }
+    let mut out = [0u8; 8];
+    out[..4].copy_from_slice(&(rfd as i32).to_le_bytes());
+    out[4..].copy_from_slice(&(wfd as i32).to_le_bytes());
+    if !put(ptr, &out) {
+        return ERR;
+    }
+    0
 }
 
 fn close(fd: u64) -> i64 {

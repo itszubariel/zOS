@@ -584,6 +584,32 @@ fn raise(p: &mut Process, sig: u8) {
     }
 }
 
+pub fn signal(pid: u32, sig: u8) -> bool {
+    let cur = unsafe { CURRENT };
+    let Some(p) = get(pid) else { return false };
+    if let State::Exited(_) = p.state {
+        return false;
+    }
+    if sig == 0 {
+        return true;
+    }
+    if sig >= 32 {
+        return false;
+    }
+    let default_fatal = p.handlers[sig as usize] == 0 && fatal_default(sig);
+    if (sig == SIGKILL || default_fatal) && pid != cur {
+        become_zombie(p, 128 + sig as i32);
+        cleanup(p);
+        return true;
+    }
+    raise(p, sig);
+    true
+}
+
+pub fn kill(pid: u32) -> bool {
+    signal(pid, SIGKILL)
+}
+
 pub fn schedule() {
     if procs().is_empty() {
         return;

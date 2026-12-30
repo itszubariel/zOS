@@ -49,6 +49,17 @@ unsafe extern "C" {
 const KSTACK: usize = 32 * 1024;
 const BRK_MAX: usize = 16 * 1024 * 1024;
 const OUT_LIMIT: usize = 64 * 1024;
+const PIPE_CAP: usize = 64 * 1024;
+const MAX_FDS: usize = 64;
+
+pub const SIGINT: u8 = 2;
+pub const SIGKILL: u8 = 9;
+pub const SIGUSR1: u8 = 10;
+pub const SIGSEGV: u8 = 11;
+pub const SIGUSR2: u8 = 12;
+pub const SIGPIPE: u8 = 13;
+pub const SIGTERM: u8 = 15;
+pub const SIGCHLD: u8 = 17;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum State {

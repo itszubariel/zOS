@@ -777,6 +777,7 @@ pub fn kill_later(pid: u32, ms: u64) {
 
 pub struct Info {
     pub pid: u32,
+    pub ppid: u32,
     pub name: String,
     pub state: &'static str,
     pub pages: usize,
@@ -790,12 +791,14 @@ pub fn list() -> Vec<Info> {
         .iter()
         .map(|p| Info {
             pid: p.pid,
+            ppid: p.ppid,
             name: p.name.clone(),
             state: match p.state {
                 State::Ready => "ready",
                 State::Running => "running",
                 State::Sleeping(_) => "sleeping",
                 State::WaitInput => "input",
+                State::Poll => "waiting",
                 State::Exited(_) => "exited",
             },
             pages: p.space.as_ref().map(|s| s.pages()).unwrap_or(0) + KSTACK / vm::PAGE,

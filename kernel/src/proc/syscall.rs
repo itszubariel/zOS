@@ -1,9 +1,11 @@
-use super::{grow_brk, space_of, OpenFile, State};
+use super::{gui, grow_brk, space_of, Fd, OpenFile, PipeEnd, State};
 use crate::arch::idt::Frame;
 use crate::drivers::pit;
 use crate::fs;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 pub const EXIT: u64 = 0;
 pub const WRITE: u64 = 1;
@@ -20,8 +22,14 @@ pub const STAT: u64 = 11;
 pub const MKDIR: u64 = 12;
 pub const UNLINK: u64 = 13;
 pub const GETCWD: u64 = 14;
+pub const PIPE: u64 = 15;
+pub const DUP2: u64 = 16;
+pub const FORK: u64 = 17;
+pub const EXEC: u64 = 18;
+pub const WAIT: u64 = 19;
 
 const ERR: i64 = -1;
+const EINTR: i64 = -4;
 const MAX_IO: usize = 1 << 20;
 
 fn user_str(ptr: u64, len: u64) -> Option<String> {

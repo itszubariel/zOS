@@ -177,6 +177,32 @@ pub fn exec(path: &str, args: &[&str]) -> i64 {
     syscall(EXEC, path.as_ptr() as u64, path.len() as u64, table.as_ptr() as u64, table.len() as u64)
 }
 
+pub fn wait(pid: i64) -> Option<(u32, i32)> {
+    let mut status = [0u8; 4];
+    loop {
+        let r = syscall(WAIT, pid as u64, status.as_mut_ptr() as u64, 0, 0);
+        if r == -4 {
+            continue;
+        }
+        if r < 0 {
+            return None;
+        }
+        return Some((r as u32, i32::from_le_bytes(status)));
+    }
+}
+
+pub fn pipe() -> Option<(i32, i32)> {
+    let mut fds = [0u8; 8];
+    if syscall(PIPE, fds.as_mut_ptr() as u64, 0, 0, 0) < 0 {
+        return None;
+    }
+    Some((i32::from_le_bytes(fds[..4].try_into().unwrap()), i32::from_le_bytes(fds[4..].try_into().unwrap())))
+}
+
+pub fn dup2(old: i32, new: i32) -> bool {
+    syscall(DUP2, old as u64, new as u64, 0, 0) >= 0
+}
+
 pub fn read_line() -> Option<String> {
     let mut line = Vec::new();
     let mut b = [0u8; 1];

@@ -17,7 +17,8 @@ const CONFIG: u16 = 0x14;
 const F_MAC: u32 = 1 << 5;
 const F_STATUS: u32 = 1 << 16;
 
-const HDR: usize = 10;
+const LEGACY_HDR: usize = 10;
+const MODERN_HDR: usize = 12;
 const BUF: usize = 2048;
 const MAX_Q: usize = 64;
 

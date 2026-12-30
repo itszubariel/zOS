@@ -239,9 +239,20 @@ pub fn get(pid: u32) -> Option<&'static mut Process> {
     procs().iter_mut().find(|p| p.pid == pid).map(|p| &mut **p)
 }
 
-pub fn spawn(path: &str, args: &[String], cwd: &str) -> Result<u32, String> {
-    let full = fs::resolve(cwd, path);
-    let data = match fs::fs().read(&full) {
+pub struct Launch {
+    pub console: Option<ConsoleRef>,
+    pub stdin: Option<Fd>,
+    pub stdout: Option<Fd>,
+    pub ppid: u32,
+    pub gui: Option<gui::GuiRef>,
+}
+
+impl Launch {
+    pub fn plain() -> Launch {
+        Launch { console: None, stdin: None, stdout: None, ppid: 0, gui: None }
+    }
+}
+
         Some(d) => d.clone(),
         None => return Err(alloc::format!("{}: no such file", path)),
     };

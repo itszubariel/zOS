@@ -419,6 +419,42 @@ pub fn fork_current(f: &Frame) -> i64 {
     }
 }
 
+pub fn exec_current(f: &mut Frame, path: &str, args: &[String]) -> Result<(), String> {
+    let p = current().ok_or("no process")?;
+    let full = fs::resolve(&p.cwd, path);
+    let b = build(&full, args, None).map_err(|e| e.replace(&full, path))?;
+    let cr3 = b.space.pml4;
+    p.name = fs::basename(&full).to_string();
+    p.brk = b.brk;
+    p.brk_start = b.brk;
+    p.handlers = [0; 32];
+    p.restorer = 0;
+    p.in_handler = 0;
+    p.pending = 0;
+    vm::load_cr3(cr3);
+    p.space = Some(b.space);
+    f.rip = b.entry as u64;
+    f.rsp = b.sp as u64;
+    f.rflags = 0x202;
+    f.cs = gdt::USER_CS as u64;
+    f.ss = gdt::USER_SS as u64;
+    f.rdi = 0;
+    f.rsi = 0;
+    f.rdx = 0;
+    f.rcx = 0;
+    f.rbx = 0;
+    f.rbp = 0;
+    f.r8 = 0;
+    f.r9 = 0;
+    f.r10 = 0;
+    f.r11 = 0;
+    f.r12 = 0;
+    f.r13 = 0;
+    f.r14 = 0;
+    f.r15 = 0;
+    Ok(())
+}
+
 fn interrupts_on() -> bool {
     let f: u64;
     unsafe { asm!("pushfq", "pop {}", out(reg) f) };

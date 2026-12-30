@@ -545,10 +545,16 @@ pub fn fault(f: &Frame) {
     let cr2: u64;
     unsafe { asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack)) };
     if let Some(p) = current() {
-        let msg = alloc::format!("fault: exception {} err {:#x} at rip {:#x} (cr2 {:#x})\n", f.vec, f.err, f.rip, cr2);
-        p.out.extend_from_slice(msg.as_bytes());
+        let msg = if f.vec == 14 {
+            let what = if f.err & 0x10 != 0 { "execute" } else if f.err & 2 != 0 { "write" } else { "read" };
+            let why = if f.err & 1 != 0 { "protected" } else { "unmapped" };
+            alloc::format!("segmentation fault: {} of {} address {:#x} at rip {:#x}\n", what, why, cr2, f.rip)
+        } else {
+            alloc::format!("fault: exception {} err {:#x} at rip {:#x}\n", f.vec, f.err, f.rip)
+        };
+        p.console.borrow_mut().out.extend_from_slice(msg.as_bytes());
     }
-    exit_current(-11);
+    exit_current(128 + SIGSEGV as i32);
 }
 
 fn cleanup(p: &mut Process) {

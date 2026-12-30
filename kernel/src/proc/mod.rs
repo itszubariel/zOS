@@ -300,8 +300,20 @@ fn build(full: &str, args: &[String], first_arg: Option<&str>) -> Result<Built, 
     Ok(Built { space, entry: img.entry, sp, brk: img.brk })
 }
 
+fn new_kstack() -> (Vec<u8>, usize) {
     let mut kstack = alloc::vec![0u8; KSTACK];
     let top = (kstack.as_mut_ptr() as usize + KSTACK) & !15;
+    (kstack, top)
+}
+
+fn std_fds(l: &Launch) -> Vec<Option<Fd>> {
+    alloc::vec![
+        Some(l.stdin.clone().unwrap_or(Fd::Stdin)),
+        Some(l.stdout.clone().unwrap_or(Fd::Stdout)),
+        Some(Fd::Stderr),
+    ]
+}
+
     let frame = top - 5 * 8;
     unsafe {
         let f = frame as *mut u64;

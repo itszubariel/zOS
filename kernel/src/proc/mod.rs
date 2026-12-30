@@ -367,6 +367,58 @@ pub fn spawn_with(path: &str, args: &[String], cwd: &str, l: Launch) -> Result<u
     }
 }
 
+const MAX_PROCS: usize = 64;
+
+pub fn fork_current(f: &Frame) -> i64 {
+    let Some(parent) = current() else { return -1 };
+    if procs().iter().filter(|p| !matches!(p.state, State::Exited(_))).count() >= MAX_PROCS {
+        return -1;
+    }
+    let Some(space) = parent.space.as_mut().and_then(|s| s.fork()) else { return -1 };
+    let (mut kstack, top) = new_kstack();
+    let _ = &mut kstack;
+    let size = core::mem::size_of::<Frame>();
+    let fp = top - size;
+    unsafe {
+        core::ptr::copy_nonoverlapping(f as *const Frame as *const u8, fp as *mut u8, size);
+        (*(fp as *mut Frame)).rax = 0;
+        let ret = fp - 8;
+        *(ret as *mut u64) = fork_tramp as usize as u64;
+        for i in 1..=6 {
+            *((ret - i * 8) as *mut u64) = 0;
+        }
+        let ksp = ret - 6 * 8;
+        let pid = NEXT_PID;
+        NEXT_PID += 1;
+        let child = Box::new(Process {
+            pid,
+            ppid: parent.pid,
+            name: parent.name.clone(),
+            cwd: parent.cwd.clone(),
+            space: Some(space),
+            kstack: Some(kstack),
+            ksp,
+            state: State::Ready,
+            brk: parent.brk,
+            brk_start: parent.brk_start,
+            console: parent.console.clone(),
+            fds: parent.fds.clone(),
+            started: pit::ms(),
+            ended: 0,
+            slices: 0,
+            pending: 0,
+            handlers: parent.handlers,
+            restorer: parent.restorer,
+            in_handler: 0,
+            reaped: false,
+            gui: None,
+            kill_at: None,
+        });
+        procs().push(child);
+        pid as i64
+    }
+}
+
 fn interrupts_on() -> bool {
     let f: u64;
     unsafe { asm!("pushfq", "pop {}", out(reg) f) };

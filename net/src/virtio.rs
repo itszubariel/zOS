@@ -150,6 +150,22 @@ struct Caps {
     devcfg: Option<(u8, u32)>,
 }
 
+fn bar_base(d: &pci::Dev, bar: u8) -> Option<usize> {
+    let off = 0x10 + bar * 4;
+    let v = pci::read32(d, off);
+    if v & 1 != 0 {
+        return None;
+    }
+    let mut base = (v & !0xF) as u64;
+    if v & 0x6 == 0x4 {
+        base |= (pci::read32(d, off + 4) as u64) << 32;
+    }
+    if base == 0 || base >= 1 << 32 {
+        return None;
+    }
+    Some(base as usize)
+}
+
 impl VirtioNet {
     pub fn probe() -> Option<VirtioNet> {
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;

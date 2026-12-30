@@ -27,6 +27,9 @@ pub const DUP2: u64 = 16;
 pub const FORK: u64 = 17;
 pub const EXEC: u64 = 18;
 pub const WAIT: u64 = 19;
+pub const KILL: u64 = 20;
+pub const SIGACTION: u64 = 21;
+pub const SIGRETURN: u64 = 22;
 
 const ERR: i64 = -1;
 const EINTR: i64 = -4;

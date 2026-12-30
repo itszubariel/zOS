@@ -56,6 +56,7 @@ pub enum State {
     Running,
     Sleeping(u64),
     WaitInput,
+    Poll,
     Exited(i32),
 }
 
@@ -111,6 +112,11 @@ impl Drop for PipeEnd {
             p.readers -= 1;
         }
     }
+}
+
+pub fn pipe() -> (Fd, Fd) {
+    let p = Rc::new(RefCell::new(Pipe { buf: VecDeque::new(), readers: 0, writers: 0 }));
+    (Fd::Pipe(PipeEnd::new(&p, false)), Fd::Pipe(PipeEnd::new(&p, true)))
 }
 
 pub struct OpenFile {

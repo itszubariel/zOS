@@ -31,6 +31,13 @@ fn parse(line: &str) -> Vec<String> {
                     has = false;
                 }
             }
+            (None, '|') => {
+                if has || !cur.is_empty() {
+                    out.push(core::mem::take(&mut cur));
+                    has = false;
+                }
+                out.push("|".to_string());
+            }
             (None, '>') => {
                 if has || !cur.is_empty() {
                     out.push(core::mem::take(&mut cur));
@@ -54,6 +61,10 @@ fn parse(line: &str) -> Vec<String> {
 pub fn exec(t: &mut Terminal, line: &str) {
     let mut args = parse(line);
     if args.is_empty() {
+        return;
+    }
+    if args.iter().any(|a| a == "|") {
+        pipeline(t, &args);
         return;
     }
     let mut redirect: Option<(String, bool)> = None;
@@ -121,6 +132,62 @@ fn start(t: &mut Terminal, prog: &str, args: &[String]) {
     }
 }
 
+fn program_path(t: &Terminal, prog: &str) -> Option<String> {
+    if prog.contains('/') {
+        return if FS().exists(&fs::resolve(&t.cwd, prog)) { Some(prog.to_string()) } else { None };
+    }
+    let bin = alloc::format!("/bin/{}", prog);
+    if FS().exists(&bin) { Some(bin) } else { None }
+}
+
+fn pipeline(t: &mut Terminal, args: &[String]) {
+    let stages: Vec<&[String]> = args.split(|a| a == "|").collect();
+    if stages.iter().any(|s| s.is_empty()) {
+        err(t, "syntax error near |");
+        return;
+    }
+    if args.iter().any(|a| a == ">" || a == ">>") {
+        err(t, "redirects inside a pipeline are not supported here (run sh for that)");
+        return;
+    }
+    let mut paths: Vec<String> = Vec::new();
+    for s in &stages {
+        match program_path(t, &s[0]) {
+            Some(p) => paths.push(p),
+            None => {
+                err(t, &alloc::format!("{}: pipelines only connect programs in /bin (try: run sh)", s[0]));
+                return;
+            }
+        }
+    }
+    let console = kernel::proc::new_console();
+    let mut prev: Option<kernel::proc::Fd> = None;
+    let mut last = 0;
+    let cwd = t.cwd.clone();
+    let n = stages.len();
+    for (i, s) in stages.iter().enumerate() {
+        let (next_r, stdout) = if i + 1 < n {
+            let (r, w) = kernel::proc::pipe();
+            (Some(r), Some(w))
+        } else {
+            (None, None)
+        };
+        let l = kernel::proc::Launch { console: Some(console.clone()), stdin: prev.take(), stdout, ppid: 0, gui: None };
+        match kernel::proc::spawn_with(&paths[i], &s[1..], &cwd, l) {
+            Ok(pid) => last = pid,
+            Err(e) => {
+                err(t, &e);
+                if last != 0 {
+                    kernel::proc::terminate_group(last);
+                }
+                return;
+            }
+        }
+        prev = next_r;
+    }
+    t.proc = Some(last);
+}
+
 fn run(t: &mut Terminal, a: &[String]) {
     let cmd = a[0].as_str();
     let rest = &a[1..];
@@ -146,7 +213,8 @@ fn run(t: &mut Terminal, a: &[String]) {
             row(t, "chat listen <port>", "talk over TCP:  chat connect <host> <port>");
             row(t, "hostname [name]", "show or change the computer name");
             row(t, "run <prog> [args]", "start a user program (ring 3), or just type its name from /bin");
-            row(t, "ps  kill <pid>", "list and stop user processes");
+            row(t, "a | b", "pipe one program into another (run sh for redirects)");
+            row(t, "ps  kill [-SIG] <pid>", "list user processes, send a signal");
             row(t, "beep [hz] [ms]", "play a tone    play <file.wav> | play stop    volume [0-100]");
             row(t, "cpus  smptest", "list CPU cores; run a parallel benchmark on all of them");
             row(t, "lsusb", "list USB devices");
@@ -564,22 +632,48 @@ fn run(t: &mut Terminal, a: &[String]) {
             if list.is_empty() {
                 t.println("no user processes");
             } else {
-                t.print_c("  PID  STATE     PAGES  SLICES  AGE      NAME\n", R_DIM);
+                t.print_c("  PID  PPID  STATE     PAGES  SLICES  AGE      NAME\n", R_DIM);
                 for p in list {
-                    t.println(&alloc::format!("{:>5}  {:<8}  {:>5}  {:>6}  {:>5} ms  {}", p.pid, p.state, p.pages, p.slices, p.age_ms, p.name));
+                    t.println(&alloc::format!("{:>5}  {:>4}  {:<8}  {:>5}  {:>6}  {:>5} ms  {}", p.pid, p.ppid, p.state, p.pages, p.slices, p.age_ms, p.name));
                 }
             }
         }
-        "kill" => match rest.first().and_then(|s| s.parse::<u32>().ok()) {
-            Some(pid) => {
-                if kernel::proc::kill(pid) {
-                    t.println(&alloc::format!("killed {}", pid));
+        "kill" => {
+            let mut sig = kernel::proc::SIGTERM;
+            let mut pid_arg: Option<&String> = None;
+            for r in rest {
+                if let Some(f) = r.strip_prefix('-') {
+                    let name = f.trim_start_matches("SIG").to_ascii_uppercase();
+                    sig = match name.as_str() {
+                        "INT" | "2" => 2,
+                        "KILL" | "9" => 9,
+                        "USR1" | "10" => 10,
+                        "USR2" | "12" => 12,
+                        "PIPE" | "13" => 13,
+                        "TERM" | "15" => 15,
+                        n => match n.parse::<u8>() {
+                            Ok(v) if v < 32 => v,
+                            _ => {
+                                err(t, "usage: kill [-INT|-TERM|-KILL|-USR1|-USR2|-<n>] <pid>");
+                                return;
+                            }
+                        },
+                    };
                 } else {
-                    err(t, "kill: no such running process");
+                    pid_arg = Some(r);
                 }
             }
-            None => err(t, "usage: kill <pid>"),
-        },
+            match pid_arg.and_then(|s| s.parse::<u32>().ok()) {
+                Some(pid) => {
+                    if kernel::proc::signal(pid, sig) {
+                        t.println(&alloc::format!("sent signal {} to {}", sig, pid));
+                    } else {
+                        err(t, "kill: no such running process");
+                    }
+                }
+                None => err(t, "usage: kill [-INT|-TERM|-KILL|-USR1|-USR2|-<n>] <pid>"),
+            }
+        }
         other => {
             let bin = alloc::format!("/bin/{}", other);
             if other.contains('/') && FS().exists(&fs::resolve(&t.cwd, other)) {

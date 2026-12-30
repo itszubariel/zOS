@@ -252,8 +252,14 @@ impl App for Terminal {
                         self.print_c("\n", R_FG);
                     }
                     if code != 0 {
-                        self.print_c(&alloc::format!("[process {} exited with status {}]\n", pid, code), R_DIM);
+                        let msg = if code > 128 && code < 160 {
+                            alloc::format!("[process {} killed by signal {}]\n", pid, code - 128)
+                        } else {
+                            alloc::format!("[process {} exited with status {}]\n", pid, code)
+                        };
+                        self.print_c(&msg, R_DIM);
                     }
+                    kernel::proc::terminate_group(pid);
                     self.proc = None;
                     self.input.clear();
                     self.cursor = 0;
@@ -294,7 +300,7 @@ impl App for Terminal {
             match e.key {
                 Key::Char(c) if e.ctrl => match c {
                     'c' => {
-                        kernel::proc::kill(pid);
+                        kernel::proc::interrupt(pid);
                         self.print_c("^C\n", R_DIM);
                     }
                     'd' => kernel::proc::close_input(pid),

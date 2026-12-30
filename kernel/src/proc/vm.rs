@@ -10,6 +10,7 @@ const P: u64 = 1;
 const W: u64 = 2;
 const U: u64 = 4;
 const ADDR: u64 = 0x000f_ffff_ffff_f000;
+const NX: u64 = 1 << 63;
 
 static mut KERNEL_CR3: usize = 0;
 
@@ -81,12 +82,20 @@ impl Space {
     }
 
     pub fn map(&mut self, va: usize, writable: bool) -> bool {
+        self.map_ex(va, writable, false)
+    }
+
+    pub fn map_ex(&mut self, va: usize, writable: bool, exec: bool) -> bool {
         let va = va & !(PAGE - 1);
+        let nx = if crate::arch::protections().nx { NX } else { 0 };
         let Some(e) = self.pte(va, true) else { return false };
         unsafe {
             if *e & P != 0 {
                 if writable {
                     *e |= W;
+                }
+                if exec {
+                    *e &= !NX;
                 }
                 return true;
             }
@@ -95,9 +104,38 @@ impl Space {
                 return false;
             }
             self.frames.push(f);
-            *e = f as u64 | P | U | if writable { W } else { 0 };
+            *e = f as u64 | P | U | if writable { W } else { 0 } | if exec { 0 } else { nx };
         }
         true
+    }
+
+    pub fn fork(&mut self) -> Option<Space> {
+        let mut child = Space::new()?;
+        unsafe {
+            for pdi in 0..512usize {
+                let pde = *(self.pd as *const u64).add(pdi);
+                if pde & P == 0 {
+                    continue;
+                }
+                let pt = (pde & ADDR) as *const u64;
+                for pti in 0..512usize {
+                    let e = *pt.add(pti);
+                    if e & P == 0 {
+                        continue;
+                    }
+                    let va = USER_BASE + (pdi << 21) + (pti << 12);
+                    let nf = frame();
+                    if nf == 0 {
+                        return None;
+                    }
+                    child.frames.push(nf);
+                    core::ptr::copy_nonoverlapping((e & ADDR) as *const u8, nf as *mut u8, PAGE);
+                    let ce = child.pte(va, true)?;
+                    *ce = nf as u64 | (e & !ADDR);
+                }
+            }
+        }
+        Some(child)
     }
 
     pub fn translate(&mut self, va: usize) -> Option<usize> {

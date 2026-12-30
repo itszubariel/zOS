@@ -10,11 +10,10 @@ pub mod files;
 pub mod monitor;
 mod netcmds;
 mod pkg;
-pub mod notes;
 pub mod paint;
 pub mod settings;
 pub mod shell;
-pub mod snake;
+pub mod remote;
 pub mod terminal;
 pub mod viewer;
 pub mod player;
@@ -27,9 +26,12 @@ pub fn create(kind: AppKind, arg: Option<String>) -> Option<Box<dyn App>> {
     Some(match kind {
         AppKind::Terminal => Box::new(terminal::Terminal::with_startup(arg)),
         AppKind::Files => Box::new(files::Files::new(arg)),
-        AppKind::Notes => Box::new(notes::Notes::new(arg)),
+        AppKind::Notes => {
+            let args: alloc::vec::Vec<String> = arg.into_iter().collect();
+            Box::new(remote::Remote::launch("/bin/notes", &args, AppKind::Notes.default_size(), (380, 240), "Notes"))
+        }
         AppKind::Monitor => Box::new(monitor::Monitor::new()),
-        AppKind::Snake => Box::new(snake::Snake::new()),
+        AppKind::Snake => Box::new(remote::Remote::launch("/bin/snake", &[], AppKind::Snake.default_size(), (520, 460), "Snake")),
         AppKind::Paint => Box::new(paint::Paint::new()),
         AppKind::About => Box::new(about::About::new()),
         AppKind::Calculator => Box::new(calculator::Calculator::new()),

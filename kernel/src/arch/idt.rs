@@ -191,6 +191,7 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
     super::pic::eoi(irq);
     if irq == 0 && f.cs & 3 == 3 {
         crate::proc::preempt();
+        crate::proc::deliver_signals(f);
     }
 }
 

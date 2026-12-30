@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.28.0] - 2026-12-30
+User space: fork, exec, pipes, signals, NX/SMEP/SMAP, and Snake and Notes as programs.
+
+### Added
+- `fork`, `exec`, `wait`, `pipe`, `dup2`, `chdir` and `getppid` system calls, a per-process file descriptor table (terminal, files,
+  pipes) and exit statuses that reach the parent. `/bin/sh` is a small shell written with them: pipelines (`a | b | c`),
+  redirects (`>`, `>>`, `<`), `cd`, `pwd`, `exit` and `$?`.
+- In the terminal, `a | b` connects programs in `/bin` with pipes (for example `yes | head -n 3`); `head` and `yes` are new
+  programs, and `wc` reads standard input.
+- Signals: `kill`, `sigaction` and `sigreturn`; `SIGINT`, `SIGTERM`, `SIGKILL`, `SIGUSR1`/`2`, `SIGPIPE` and `SIGCHLD`. Programs
+  can catch, ignore or leave them at the default. Ctrl+C in the terminal sends `SIGINT` to the whole pipeline, `kill -USR1 <pid>`
+  (or `-INT`, `-TERM`, `-KILL`, `-<n>`) sends others, and a program killed by a signal reports `128 + signal`.
+- NX is enforced on user pages (stack, heap and data cannot run code; a segment that is both writable and executable is
+  refused), and SMEP and SMAP are switched on when the CPU supports them. `nxtest` shows each case.
+- A window protocol for programs (`GUI_*` system calls and `ulib::gui`): events in, a frame of draw operations out, theme colours
+  and the system fonts resolved by the desktop. Snake and Notes now run as ordinary processes (`/bin/snake`, `/bin/notes`).
+- `ps` shows the parent pid, and shows waiting processes.
+
+### Changed
+- Closing a Snake or Notes window ends its process (after a close event; it is killed after 1.5 seconds if it does not leave).
+- A crash in a program is now reported as "segmentation fault: read/write/execute of ... address" and exit status 139.
+
+### Known issues
+- Only Snake and Notes were moved out of the kernel. The Terminal (and Files, Paint, Settings and the rest) still run inside
+  the kernel, because their commands call kernel functions (network, disks, packages) that have no system calls yet.
+- `fork` copies every page (no copy-on-write); there are at most 64 live processes and 64 open files per process.
+- Processes still run one at a time on the boot core; the other cores are not used for them.
+- Signals are delivered on the way back to ring 3 (after a system call or a timer tick); a program is woken from `read`, `wait`
+  and `sleep` by a signal, but a call that is already running in the kernel is never cut short.
+- Notes does not warn about unsaved changes when its window is closed, and only edits ASCII text.
+- SMAP is switched on but cannot be exercised by a test program, because the kernel never touches user addresses directly.
+- The program list in the package index was rebuilt with this version of the user library; redeploy the index with it.
+
 ## [0.27.0] - 2026-12-30
 IPv6 DNS without static config, and the modern virtio-net.
 

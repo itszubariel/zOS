@@ -1,5 +1,6 @@
 pub mod builtin;
 pub mod elf;
+pub mod gui;
 pub mod syscall;
 pub mod vm;
 

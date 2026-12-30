@@ -39,6 +39,12 @@ impl Queue {
     fn new(io: u16, index: u16) -> Option<Queue> {
         outw(io + QUEUE_SEL, index);
         let hw = inw(io + QUEUE_SIZE) as usize;
+        let q = Queue::alloc(hw)?;
+        outl(io + QUEUE_ADDR, (q.desc as usize >> 12) as u32);
+        Some(q)
+    }
+
+    fn alloc(hw: usize) -> Option<Queue> {
         if hw == 0 {
             return None;
         }
@@ -49,7 +55,6 @@ impl Queue {
         if mem.is_null() {
             return None;
         }
-        outl(io + QUEUE_ADDR, (mem as usize >> 12) as u32);
         let size = hw.min(MAX_Q);
         let bufs = dma(size * BUF);
         if bufs.is_null() {

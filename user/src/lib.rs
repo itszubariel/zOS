@@ -23,6 +23,22 @@ pub const STAT: u64 = 11;
 pub const MKDIR: u64 = 12;
 pub const UNLINK: u64 = 13;
 pub const GETCWD: u64 = 14;
+pub const PIPE: u64 = 15;
+pub const DUP2: u64 = 16;
+pub const FORK: u64 = 17;
+pub const EXEC: u64 = 18;
+pub const WAIT: u64 = 19;
+pub const KILL: u64 = 20;
+pub const SIGACTION: u64 = 21;
+pub const SIGRETURN: u64 = 22;
+pub const GUI_INFO: u64 = 23;
+pub const GUI_PRESENT: u64 = 24;
+pub const GUI_EVENT: u64 = 25;
+pub const GUI_TITLE: u64 = 26;
+pub const GUI_TEXTW: u64 = 27;
+pub const GETPPID: u64 = 28;
+pub const CHDIR: u64 = 29;
+
 
 #[inline]
 pub fn syscall(nr: u64, a: u64, b: u64, c: u64, d: u64) -> i64 {

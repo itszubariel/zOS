@@ -196,16 +196,13 @@ pub fn poll() {
                     n.iface.routes_mut().remove_default_ipv4_route();
                 }
             }
-            let mut servers: Vec<IpAddress> = c.dns.iter().map(|d| IpAddress::Ipv4(*d)).collect();
-            if servers.is_empty() {
-                servers.push(IpAddress::Ipv4(Ipv4Address::new(1, 1, 1, 1)));
-            }
-            n.sockets.get_mut::<dns::Socket>(n.dns).update_servers(&servers);
             kernel::arch::dbg(&format!("dhcp: {}/{}\n", c.ip, c.prefix));
             n.cfg = Some(c);
+            refresh_dns(n);
         }
         Some(None) => {
             n.cfg = None;
+            refresh_dns(n);
             n.iface.update_ip_addrs(|a| {
                 let keep: Vec<IpCidr> = a.iter().copied().filter(|c| matches!(c.address(), IpAddress::Ipv6(_))).collect();
                 a.clear();
@@ -219,6 +216,22 @@ pub fn poll() {
     poll_v6(n);
     run_tasks();
     n.iface.poll(now(), &mut n.dev, &mut n.sockets);
+}
+
+fn refresh_dns(n: &mut Net) {
+    let mut servers: Vec<IpAddress> = Vec::new();
+    if let Some(c) = &n.cfg {
+        for d in &c.dns {
+            servers.push(IpAddress::Ipv4(*d));
+        }
+        if servers.is_empty() {
+            servers.push(IpAddress::Ipv4(Ipv4Address::new(1, 1, 1, 1)));
+        }
+    }
+    for d in &n.dns6 {
+        servers.push(IpAddress::Ipv6(*d));
+    }
+    n.sockets.get_mut::<dns::Socket>(n.dns).update_servers(&servers);
 }
 
 pub fn eui64(prefix: &Ipv6Address, mac: &[u8; 6]) -> Ipv6Address {

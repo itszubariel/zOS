@@ -809,11 +809,15 @@ pub fn list() -> Vec<Info> {
 }
 
 pub fn output_pending() -> bool {
-    out_limit_hit()
+    current().map(|p| p.console.borrow().out.len() > OUT_LIMIT).unwrap_or(false)
 }
 
-fn out_limit_hit() -> bool {
-    current().map(|p| p.out.len() > OUT_LIMIT).unwrap_or(false)
+pub fn pipe_capacity() -> usize {
+    PIPE_CAP
+}
+
+pub fn max_fds() -> usize {
+    MAX_FDS
 }
 
 pub fn grow_brk(p: &mut Process, to: usize) -> bool {

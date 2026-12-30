@@ -71,6 +71,17 @@ pub fn new_console() -> ConsoleRef {
     Rc::new(RefCell::new(Console { out: Vec::new(), input: VecDeque::new(), eof: false }))
 }
 
+pub struct Pipe {
+    pub buf: VecDeque<u8>,
+    pub readers: u32,
+    pub writers: u32,
+}
+
+pub struct PipeEnd {
+    pub pipe: Rc<RefCell<Pipe>>,
+    pub write: bool,
+}
+
 pub struct OpenFile {
     pub data: Vec<u8>,
     pub pos: usize,

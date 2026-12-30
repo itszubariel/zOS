@@ -169,6 +169,7 @@ pub enum Fd {
 
 pub struct Process {
     pub pid: u32,
+    pub ppid: u32,
     pub name: String,
     pub cwd: String,
     space: Option<Space>,
@@ -177,13 +178,18 @@ pub struct Process {
     pub state: State,
     pub brk: usize,
     brk_start: usize,
-    pub out: Vec<u8>,
-    pub input: VecDeque<u8>,
-    pub eof: bool,
-    pub files: Vec<Option<OpenFile>>,
+    pub console: ConsoleRef,
+    pub fds: Vec<Option<Fd>>,
     pub started: u64,
     pub ended: u64,
     pub slices: u64,
+    pub pending: u32,
+    pub handlers: [u64; 32],
+    pub restorer: u64,
+    pub in_handler: u32,
+    pub reaped: bool,
+    pub gui: Option<gui::GuiRef>,
+    pub kill_at: Option<u64>,
 }
 
 static mut PROCS: Vec<Box<Process>> = Vec::new();

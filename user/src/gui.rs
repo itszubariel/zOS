@@ -200,3 +200,47 @@ impl Window {
     pub fn pixel_a(&mut self, x: i32, y: i32, c: u32, a: u32) {
         self.op(6, &[x, y, c as i32, a as i32]);
     }
+    pub fn text_face(&mut self, x: i32, y: i32, s: &str, c: u32, face: u8, size: u16) {
+        self.op(7, &[x, y, c as i32, face as i32, size as i32, s.len() as i32]);
+        self.ops.extend_from_slice(s.as_bytes());
+    }
+    pub fn text(&mut self, x: i32, y: i32, s: &str, c: u32) {
+        self.text_face(x, y, s, c, SANS, UI);
+    }
+    pub fn text_bold(&mut self, x: i32, y: i32, s: &str, c: u32) {
+        self.text_face(x, y, s, c, BOLD, UI);
+    }
+    pub fn text_small(&mut self, x: i32, y: i32, s: &str, c: u32) {
+        self.text_face(x, y, s, c, SANS, SMALL);
+    }
+    pub fn text_sz(&mut self, x: i32, y: i32, s: &str, c: u32, size: u16, bold: bool) {
+        self.text_face(x, y, s, c, if bold { BOLD } else { SANS }, size);
+    }
+    pub fn text_mono(&mut self, x: i32, y: i32, s: &str, c: u32) {
+        self.text_face(x, y, s, c, MONO, MONO_SIZE);
+    }
+    pub fn text_center_y(&mut self, x: i32, y: i32, h: i32, s: &str, c: u32) {
+        self.text_face(x, y + (h - 18) / 2, s, c, SANS, UI);
+    }
+    pub fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: u32, a: u32) {
+        self.op(8, &[x0, y0, x1, y1, c as i32, a as i32]);
+    }
+    pub fn blend_rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, a: u32) {
+        self.op(9, &[x, y, w, h, c as i32, a as i32]);
+    }
+    pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, a: u32) {
+        self.op(10, &[x, y, w, h, c as i32, a as i32]);
+    }
+    pub fn vline(&mut self, x: i32, y: i32, h: i32, c: u32, a: u32) {
+        self.op(11, &[x, y, h, c as i32, a as i32]);
+    }
+    pub fn thick_line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, t: i32, c: u32) {
+        self.op(12, &[x0, y0, x1, y1, t, c as i32]);
+    }
+    pub fn clip(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        self.op(13, &[x, y, w, h]);
+    }
+    pub fn unclip(&mut self) {
+        self.op(13, &[0, 0, -1, -1]);
+    }
+}

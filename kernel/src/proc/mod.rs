@@ -314,13 +314,22 @@ fn std_fds(l: &Launch) -> Vec<Option<Fd>> {
     ]
 }
 
+pub fn spawn(path: &str, args: &[String], cwd: &str) -> Result<u32, String> {
+    spawn_with(path, args, cwd, Launch::plain())
+}
+
+pub fn spawn_with(path: &str, args: &[String], cwd: &str, l: Launch) -> Result<u32, String> {
+    let full = fs::resolve(cwd, path);
+    let b = build(&full, args, None).map_err(|e| e.replace(&full, path))?;
+    let (kstack, top) = new_kstack();
     let frame = top - 5 * 8;
+    let console = l.console.clone().unwrap_or_else(new_console);
     unsafe {
         let f = frame as *mut u64;
-        *f = img.entry as u64;
+        *f = b.entry as u64;
         *f.add(1) = gdt::USER_CS as u64;
         *f.add(2) = 0x202;
-        *f.add(3) = sp as u64;
+        *f.add(3) = b.sp as u64;
         *f.add(4) = gdt::USER_SS as u64;
         let ret = frame - 8;
         *(ret as *mut u64) = user_tramp as usize as u64;
@@ -332,21 +341,27 @@ fn std_fds(l: &Launch) -> Vec<Option<Fd>> {
         NEXT_PID += 1;
         procs().push(Box::new(Process {
             pid,
+            ppid: l.ppid,
             name: fs::basename(&full).to_string(),
             cwd: cwd.to_string(),
-            space: Some(space),
+            space: Some(b.space),
             kstack: Some(kstack),
             ksp,
             state: State::Ready,
-            brk: img.brk,
-            brk_start: img.brk,
-            out: Vec::new(),
-            input: VecDeque::new(),
-            eof: false,
-            files: Vec::new(),
+            brk: b.brk,
+            brk_start: b.brk,
+            console,
+            fds: std_fds(&l),
             started: pit::ms(),
             ended: 0,
             slices: 0,
+            pending: 0,
+            handlers: [0; 32],
+            restorer: 0,
+            in_handler: 0,
+            reaped: false,
+            gui: l.gui.clone(),
+            kill_at: None,
         }));
         Ok(pid)
     }

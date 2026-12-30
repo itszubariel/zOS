@@ -1,10 +1,11 @@
-use kernel::drivers::keyboard::{Key, KeyEvent};
-use gfx::{self, Canvas};
-use wm::app::App;
-use wm::col;
-use kernel::util::XorShift;
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
 use alloc::string::String;
 use alloc::vec::Vec;
+use ulib::gui::{self, Event, Key, Window};
 
 const GW: i32 = 24;
 const GH: i32 = 18;
@@ -17,7 +18,20 @@ enum State {
     Dead,
 }
 
-pub struct Snake {
+struct Rng(u32);
+
+impl Rng {
+    fn next(&mut self) -> u32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        x
+    }
+}
+
+struct Snake {
     body: Vec<(i32, i32)>,
     dir: (i32, i32),
     next_dir: (i32, i32),
@@ -26,12 +40,11 @@ pub struct Snake {
     score: u32,
     best: u32,
     last_step: u64,
-    now: u64,
-    rng: XorShift,
+    rng: Rng,
 }
 
 impl Snake {
-    pub fn new() -> Snake {
+    fn new() -> Snake {
         let mut s = Snake {
             body: Vec::new(),
             dir: (1, 0),
@@ -41,8 +54,7 @@ impl Snake {
             score: 0,
             best: 0,
             last_step: 0,
-            now: 0,
-            rng: XorShift(kernel::drivers::pit::ms() as u32 | 0x9E3779B1),
+            rng: Rng(ulib::uptime_ms() as u32 | 0x9E37_79B1),
         };
         s.reset();
         s
@@ -69,7 +81,6 @@ impl Snake {
     fn step_ms(&self) -> u64 {
         (140u64).saturating_sub(self.score as u64 * 3).max(65)
     }
-}
 
 impl App for Snake {
     fn title(&self) -> String {

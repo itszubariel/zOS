@@ -398,6 +398,21 @@ fn wait(want: i64, status: u64) -> i64 {
     }
 }
 
+fn sigaction(sig: u64, handler: u64, restorer: u64) -> i64 {
+    let Some(p) = super::current() else { return ERR };
+    if sig == 0 || sig >= 32 || sig as u8 == super::SIGKILL {
+        return ERR;
+    }
+    if handler > 1 && (handler < super::vm::USER_BASE as u64 || handler >= super::vm::USER_TOP as u64) {
+        return ERR;
+    }
+    p.handlers[sig as usize] = handler;
+    if restorer != 0 {
+        p.restorer = restorer;
+    }
+    0
+}
+
 fn readdir(ptr: u64, len: u64, buf: u64, cap: u64) -> i64 {
     let Some(path) = path_arg(ptr, len) else { return ERR };
     if !fs::fs().is_dir(&path) {

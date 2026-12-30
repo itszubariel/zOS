@@ -76,6 +76,7 @@ pub fn handle(f: &mut Frame) {
             0
         }
         GETPID => super::current().map(|p| p.pid as i64).unwrap_or(0),
+        GETPPID => super::current().map(|p| p.ppid as i64).unwrap_or(0),
         BRK => match super::current() {
             Some(p) => {
                 if a != 0 {
@@ -99,9 +100,31 @@ pub fn handle(f: &mut Frame) {
             None => ERR,
         },
         GETCWD => getcwd(a, b),
+        CHDIR => chdir(a, b),
+        PIPE => pipe(a),
+        DUP2 => dup2(a, b),
+        FORK => super::fork_current(f),
+        EXEC => exec(f, a, b, c, d),
+        WAIT => wait(a as i64, b),
+        KILL => {
+            if super::signal(a as u32, b as u8) { 0 } else { ERR }
+        }
+        SIGACTION => sigaction(a, b, c),
+        SIGRETURN => super::sigreturn(f),
+        GUI_INFO => gui_info(a),
+        GUI_PRESENT => gui_present(a, b),
+        GUI_EVENT => gui_event(a),
+        GUI_TITLE => gui_title(a, b),
+        GUI_TEXTW => gui_textw(a, b, c, d),
         _ => ERR,
     };
     f.rax = r as u64;
+    super::deliver_signals(f);
+}
+
+fn fd_of(fd: u64) -> Option<Fd> {
+    let p = super::current()?;
+    p.fds.get(fd as usize).and_then(|x| x.clone())
 }
 
 fn write(fd: u64, ptr: u64, len: u64) -> i64 {

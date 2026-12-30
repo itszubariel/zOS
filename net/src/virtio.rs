@@ -194,6 +194,12 @@ fn find_caps(d: &pci::Dev) -> Caps {
 
 impl VirtioNet {
     pub fn probe() -> Option<VirtioNet> {
+        if let Some(d) = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1041) {
+            return Self::probe_modern(d);
+        }
+        Self::probe_legacy()
+    }
+
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;
         pci::enable(&d);
         let bar = pci::read32(&d, 0x10);

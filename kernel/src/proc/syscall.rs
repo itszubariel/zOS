@@ -57,6 +57,10 @@ fn path_arg(ptr: u64, len: u64) -> Option<String> {
     Some(fs::resolve(&cwd, &s))
 }
 
+fn put(ptr: u64, data: &[u8]) -> bool {
+    super::current().and_then(|p| space_of(p).map(|s| s.copy_out(ptr as usize, data))).unwrap_or(false)
+}
+
 pub fn handle(f: &mut Frame) {
     let (a, b, c, d) = (f.rdi, f.rsi, f.rdx, f.r10);
     let r: i64 = match f.rax {

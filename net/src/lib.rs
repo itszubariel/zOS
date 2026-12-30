@@ -380,6 +380,24 @@ fn d6_push(buf: &mut Vec<u8>, code: u16, data: &[u8]) {
     buf.extend_from_slice(data);
 }
 
+fn d6_send(n: &mut Net, kind: u8, ia: bool) {
+    let mut m = vec![kind, n.dhcp6.xid[0], n.dhcp6.xid[1], n.dhcp6.xid[2]];
+    let mut duid = vec![0u8, 3, 0, 1];
+    duid.extend_from_slice(&n.mac);
+    d6_push(&mut m, 1, &duid);
+    if !n.dhcp6.server.is_empty() && kind == 3 {
+        let sid = n.dhcp6.server.clone();
+        d6_push(&mut m, 2, &sid);
+    }
+    d6_push(&mut m, 8, &[0, 0]);
+    d6_push(&mut m, 6, &[0, 23]);
+    if ia {
+        d6_push(&mut m, 3, &[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    let dst = IpEndpoint::new(IpAddress::Ipv6(Ipv6Address::new(0xff02, 0, 0, 0, 0, 0, 1, 2)), 547);
+    let _ = n.sockets.get_mut::<udp::Socket>(n.udp6).send_slice(&m, dst);
+}
+
     }
 }
 

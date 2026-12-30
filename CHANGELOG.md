@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.27.0] - 2026-12-30
+IPv6 DNS without static config, and the modern virtio-net.
+
+### Added
+- IPv6 DNS servers from router advertisements (RDNSS) and from DHCPv6. When a router sets the O flag zOS sends a DHCPv6
+  information request; with the M flag it asks for an address (solicit, request) and uses it next to the SLAAC one.
+- Name resolution works on an IPv6-only network (no DHCPv4 lease needed); `ifconfig` shows `dns6` and the DHCPv6 address.
+- virtio-net 1.0 (the non-legacy device, `disable-legacy=on` in QEMU, as used by most cloud hosts); the card is listed as
+  `virtio-net (1.0)` or `virtio-net (legacy)`.
+
+### Changed
+- The interface keeps up to six addresses (it was four).
+
+### Known issues
+- DHCPv6 asks for one non-temporary address and DNS servers only: no prefix delegation, no rapid commit, no renew or
+  rebind (the address is not refreshed when its lease runs out), and only the first server to answer is used.
+- RDNSS lifetimes are read but not expired, and DNS search lists (DNSSL, DHCPv6 option 24) are ignored.
+- Modern virtio-net needs its memory BARs below 4 GiB, uses one queue pair and no offloads.
+- Tested in QEMU with user networking (which sends RDNSS itself), and with a small script on a socket network playing the
+  router and DHCPv6 server (SLAAC+RDNSS, stateless and stateful). A tap bridge needs root and was not used.
+
 ## [0.26.0] - 2026-12-27
 USB storage, tablets, FAT16 and exFAT.
 

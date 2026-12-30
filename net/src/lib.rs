@@ -433,6 +433,71 @@ fn poll_d6(n: &mut Net) {
                 }
             }
         }
+        D6State::Solicit | D6State::Request | D6State::Info => {
+            let state = n.dhcp6.state;
+            for m in inbox {
+                if m.len() < 4 || m[1..4] != n.dhcp6.xid {
+                    continue;
+                }
+                let opts = d6_options(&m[4..]);
+                if !d6_status_ok(&opts) {
+                    continue;
+                }
+                match (state, m[0]) {
+                    (D6State::Solicit, 2) => {
+                        if let Some((_, sid)) = opts.iter().find(|(c, _)| *c == 2) {
+                            n.dhcp6.server = sid.to_vec();
+                            n.dhcp6.state = D6State::Request;
+                            n.dhcp6.tries = 1;
+                            n.dhcp6.at = t + 1500;
+                            d6_send(n, 3, true);
+                            break;
+                        }
+                    }
+                    (D6State::Request, 7) | (D6State::Info, 7) => {
+                        for (c, d) in &opts {
+                            if *c == 23 {
+                                let mut v: Vec<Ipv6Address> = Vec::new();
+                                for ch in d.chunks_exact(16) {
+                                    let mut o = [0u8; 16];
+                                    o.copy_from_slice(ch);
+                                    v.push(Ipv6Address::from(o));
+                                }
+                                if !v.is_empty() {
+                                    for x in v {
+                                        if !n.dns6.contains(&x) {
+                                            n.dns6.push(x);
+                                        }
+                                    }
+                                }
+                            }
+                            if *c == 3 && d.len() >= 12 {
+                                for (sc, sd) in d6_options(&d[12..]) {
+                                    if sc == 5 && sd.len() >= 24 {
+                                        let mut o = [0u8; 16];
+                                        o.copy_from_slice(&sd[..16]);
+                                        let addr = Ipv6Address::from(o);
+                                        let same = n.v6.map(|v| v.addr.octets()[..8] == o[..8]).unwrap_or(false);
+                                        let prefix = if same { 64 } else { 128 };
+                                        n.iface.update_ip_addrs(|a| {
+                                            let _ = a.push(IpCidr::new(IpAddress::Ipv6(addr), prefix));
+                                        });
+                                        n.dhcp6.lease = Some(addr);
+                                        if n.v6.is_none() {
+                                            n.v6 = Some(V6 { addr, prefix, router: n.router6.unwrap_or(Ipv6Address::UNSPECIFIED) });
+                                        }
+                                        kernel::arch::dbg(&format!("dhcpv6: {}\n", addr));
+                                    }
+                                }
+                            }
+                        }
+                        refresh_dns(n);
+                        n.dhcp6.state = D6State::Done;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
     }
 }
 

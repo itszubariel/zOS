@@ -308,7 +308,16 @@ fn poll_v6(n: &mut Net) {
         let mut router = [0u8; 16];
         router.copy_from_slice(&p[8..24]);
         let router = Ipv6Address::from(router);
+        let flags = p[45];
         let lifetime = u16::from_be_bytes([p[46], p[47]]);
+        if lifetime > 0 && n.router6 != Some(router) {
+            let _ = n.iface.routes_mut().add_default_ipv6_route(router);
+            n.router6 = Some(router);
+        }
+        n.ra_m = flags & 0x80 != 0;
+        n.ra_o = flags & 0x40 != 0;
+        let mut rdnss: Vec<Ipv6Address> = Vec::new();
+        let mut have_rdnss = false;
         let mut i = 56;
         while i + 2 <= p.len() {
             let (ty, len) = (p[i], p[i + 1] as usize * 8);
@@ -323,9 +332,6 @@ fn poll_v6(n: &mut Net) {
                     n.iface.update_ip_addrs(|a| {
                         let _ = a.push(IpCidr::new(IpAddress::Ipv6(addr), 64));
                     });
-                    if lifetime > 0 {
-                        let _ = n.iface.routes_mut().add_default_ipv6_route(router);
-                    }
                     kernel::arch::dbg(&format!("slaac: {}\n", addr));
                     n.v6 = Some(V6 { addr, prefix: 64, router });
                 }

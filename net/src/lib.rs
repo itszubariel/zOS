@@ -398,6 +398,15 @@ fn d6_send(n: &mut Net, kind: u8, ia: bool) {
     let _ = n.sockets.get_mut::<udp::Socket>(n.udp6).send_slice(&m, dst);
 }
 
+fn d6_new_xid(n: &mut Net) {
+    let r = kernel::arch::rdtsc();
+    n.dhcp6.xid = [(r >> 8) as u8, (r >> 16) as u8, (r >> 24) as u8];
+}
+
+fn d6_status_ok(opts: &[(u16, &[u8])]) -> bool {
+    !opts.iter().any(|(c, d)| *c == 13 && d.len() >= 2 && (d[0] != 0 || d[1] != 0))
+}
+
     }
 }
 

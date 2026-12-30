@@ -133,38 +133,77 @@ impl Snake {
         true
     }
 
-    fn draw(&mut self, c: &Canvas, _focused: bool) {
-        c.fill(col::win());
+    fn draw(&self, g: &mut Window) {
+        g.clear(gui::WIN);
         let (bw, bh) = (GW * CELL, GH * CELL);
-        let ox = (c.w - bw) / 2;
-        let oy = 52 + (c.h - 52 - bh - 12) / 2;
-        c.text_sz(ox, 16, &alloc::format!("{}", self.score), col::fg(), 24, true);
+        let ox = (g.w - bw) / 2;
+        let oy = 52 + (g.h - 52 - bh - 12) / 2;
+        g.text_sz(ox, 16, &alloc::format!("{}", self.score), gui::FG, 24, true);
         let best = alloc::format!("best {}", self.best.max(self.score));
-        c.text_center_y(ox + bw - gfx::text_width(&best), 12, 30, &best, col::dim());
+        g.text_center_y(ox + bw - gui::text_width(&best), 12, 30, &best, gui::DIM);
 
-        c.fill_round(ox, oy, bw, bh, 8, col::win_alt(), 255);
-        c.ring_round(ox, oy, bw, bh, 8, col::accent(), 90);
+        g.fill_round(ox, oy, bw, bh, 8, gui::WIN_ALT, 255);
+        g.ring_round(ox, oy, bw, bh, 8, gui::ACCENT, 90);
         for y in 0..GH {
             for x in 0..GW {
-                c.pixel_a(ox + x * CELL + CELL / 2, oy + y * CELL + CELL / 2, col::fg(), 40);
+                g.pixel_a(ox + x * CELL + CELL / 2, oy + y * CELL + CELL / 2, gui::FG, 40);
             }
         }
         let (fx, fy) = (ox + self.food.0 * CELL + CELL / 2, oy + self.food.1 * CELL + CELL / 2);
-        c.circle(fx, fy, 7, col::danger(), 255);
-        c.circle(fx, fy, 4, col::win_alt(), 255);
+        g.circle(fx, fy, 7, gui::DANGER, 255);
+        g.circle(fx, fy, 4, gui::WIN_ALT, 255);
         let n = self.body.len();
         for (i, (x, y)) in self.body.iter().enumerate() {
             let a = if self.state == State::Dead { 90 } else { 255 - (i * 150 / n.max(1)) as u32 };
-            c.fill_round(ox + x * CELL + 2, oy + y * CELL + 2, CELL - 4, CELL - 4, 6, if i == 0 { col::accent() } else { col::fg() }, a);
+            g.fill_round(ox + x * CELL + 2, oy + y * CELL + 2, CELL - 4, CELL - 4, 6, if i == 0 { gui::ACCENT } else { gui::FG }, a);
         }
 
         if self.state != State::Playing {
-            c.fill_round(ox, oy, bw, bh, 8, col::win(), 215);
+            g.fill_round(ox, oy, bw, bh, 8, gui::WIN, 215);
             let (title, sub) = if self.state == State::Dead { ("Game over", "Press Space to play again") } else { ("Snake", "Arrow keys or WASD. Press Space.") };
-            let tw = gfx::text_width_sz(title, 30, true);
-            c.text_sz(ox + (bw - tw) / 2, oy + bh / 2 - 36, title, col::fg(), 30, true);
-            let sw = gfx::text_width(sub);
-            c.text(ox + (bw - sw) / 2, oy + bh / 2 + 12, sub, col::dim());
+            let tw = gui::text_width_sz(title, 30, true);
+            g.text_sz(ox + (bw - tw) / 2, oy + bh / 2 - 36, title, gui::FG, 30, true);
+            let sw = gui::text_width(sub);
+            g.text(ox + (bw - sw) / 2, oy + bh / 2 + 12, sub, gui::DIM);
         }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub fn main(_args: &[&str]) -> i32 {
+    let Some(mut g) = Window::open() else {
+        ulib::println!("snake: needs a window (start it from the desktop)");
+        return 1;
+    };
+    let mut game = Snake::new();
+    let mut last_title = String::new();
+    let mut dirty = true;
+    loop {
+        let now = ulib::uptime_ms();
+        while let Some(e) = g.poll() {
+            match e {
+                Event::Key(k, _) => {
+                    game.key(k, now);
+                    dirty = true;
+                }
+                Event::Close => return 0,
+                Event::Resize(..) | Event::Focus(_) => dirty = true,
+                _ => {}
+            }
+        }
+        if game.tick(now) {
+            dirty = true;
+        }
+        let title = alloc::format!("Snake - {}", game.score);
+        if title != last_title {
+            g.set_title(&title);
+            last_title = title;
+        }
+        if dirty {
+            game.draw(&mut g);
+            g.present();
+            dirty = false;
+        }
+        ulib::sleep_ms(8);
     }
 }

@@ -697,9 +697,24 @@ pub fn schedule() {
     let pids: Vec<u32> = procs().iter().map(|p| p.pid).collect();
     for pid in pids {
         let Some(p) = get(pid) else { continue };
+        if let Some(t) = p.kill_at {
+            if now >= t && !matches!(p.state, State::Exited(_)) {
+                p.kill_at = None;
+                signal(pid, SIGKILL);
+                continue;
+            }
+        }
+        let Some(p) = get(pid) else { continue };
         match p.state {
             State::Sleeping(t) if now >= t => p.state = State::Ready,
-            State::WaitInput if !p.input.is_empty() || p.eof => p.state = State::Ready,
+            State::WaitInput => {
+                let c = p.console.borrow();
+                if !c.input.is_empty() || c.eof {
+                    drop(c);
+                    p.state = State::Ready;
+                }
+            }
+            State::Poll => p.state = State::Ready,
             _ => {}
         }
         if p.state == State::Ready {

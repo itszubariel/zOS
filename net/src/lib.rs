@@ -336,6 +336,19 @@ fn poll_v6(n: &mut Net) {
                     n.v6 = Some(V6 { addr, prefix: 64, router });
                 }
             }
+            if ty == 25 && len >= 24 {
+                let life = u32::from_be_bytes([p[i + 4], p[i + 5], p[i + 6], p[i + 7]]);
+                let mut k = i + 8;
+                while k + 16 <= i + len {
+                    let mut o = [0u8; 16];
+                    o.copy_from_slice(&p[k..k + 16]);
+                    if life > 0 {
+                        rdnss.push(Ipv6Address::from(o));
+                    }
+                    have_rdnss = true;
+                    k += 16;
+                }
+            }
             i += len;
         }
     }

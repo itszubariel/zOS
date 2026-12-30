@@ -378,10 +378,23 @@ fn exec(f: &mut Frame, ptr: u64, len: u64, argv: u64, argc: u64) -> i64 {
     }
 }
 
+fn wait(want: i64, status: u64) -> i64 {
+    loop {
+        let Some(me) = super::current().map(|p| p.pid) else { return ERR };
+        let (any, res) = super::child_state(me, want);
+        if let Some((cpid, code)) = res {
+            if status != 0 && !put(status, &code.to_le_bytes()) {
+                return ERR;
             }
-            0
+            return cpid as i64;
         }
-        None => ERR,
+        if !any {
+            return ERR;
+        }
+        if super::has_signal() {
+            return EINTR;
+        }
+        super::block(State::Poll);
     }
 }
 

@@ -53,6 +53,53 @@ pub fn set_uncached(addr: usize) {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Protections {
+    pub nx: bool,
+    pub smep: bool,
+    pub smap: bool,
+}
+
+static mut PROT: Protections = Protections { nx: false, smep: false, smap: false };
+
+pub fn protections() -> Protections {
+    unsafe { PROT }
+}
+
+pub fn enable_protections() -> Protections {
+    unsafe {
+        let max = core::arch::x86_64::__cpuid(0).eax;
+        let ext = core::arch::x86_64::__cpuid(0x8000_0000).eax;
+        let mut p = Protections::default();
+        if ext >= 0x8000_0001 && core::arch::x86_64::__cpuid(0x8000_0001).edx & (1 << 20) != 0 {
+            let (lo, hi): (u32, u32);
+            asm!("rdmsr", in("ecx") 0xC000_0080u32, out("eax") lo, out("edx") hi, options(nomem, nostack));
+            asm!("wrmsr", in("ecx") 0xC000_0080u32, in("eax") lo | (1 << 11), in("edx") hi, options(nomem, nostack));
+            p.nx = true;
+        }
+        if max >= 7 {
+            let b = core::arch::x86_64::__cpuid_count(7, 0).ebx;
+            let mut cr4: u64;
+            asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack));
+            if b & (1 << 7) != 0 {
+                cr4 |= 1 << 20;
+                p.smep = true;
+            }
+            if b & (1 << 20) != 0 {
+                cr4 |= 1 << 21;
+                p.smap = true;
+            }
+            asm!("mov cr4, {}", in(reg) cr4, options(nomem, nostack));
+            let back: u64;
+            asm!("mov {}, cr4", out(reg) back, options(nomem, nostack));
+            p.smep = back & (1 << 20) != 0;
+            p.smap = back & (1 << 21) != 0;
+        }
+        PROT = p;
+        p
+    }
+}
+
 #[inline]
 pub fn rdtsc() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }

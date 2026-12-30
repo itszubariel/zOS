@@ -374,6 +374,12 @@ fn d6_options(mut d: &[u8]) -> Vec<(u16, &[u8])> {
     out
 }
 
+fn d6_push(buf: &mut Vec<u8>, code: u16, data: &[u8]) {
+    buf.extend_from_slice(&code.to_be_bytes());
+    buf.extend_from_slice(&(data.len() as u16).to_be_bytes());
+    buf.extend_from_slice(data);
+}
+
     }
 }
 

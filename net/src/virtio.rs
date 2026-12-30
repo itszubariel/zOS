@@ -287,6 +287,10 @@ impl VirtioNet {
         }
     }
 
+    pub fn modern(&self) -> bool {
+        matches!(self.t, Transport::Modern { .. })
+    }
+
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;
         pci::enable(&d);
         let bar = pci::read32(&d, 0x10);

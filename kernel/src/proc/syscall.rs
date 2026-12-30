@@ -131,22 +131,52 @@ fn write(fd: u64, ptr: u64, len: u64) -> i64 {
     let len = (len as usize).min(MAX_IO);
     let Some(p) = super::current() else { return ERR };
     let Some(data) = space_of(p).and_then(|s| s.copy_in(ptr as usize, len)) else { return ERR };
-    match fd {
-        1 | 2 => {
+    match fd_of(fd) {
+        Some(Fd::Stdout) | Some(Fd::Stderr) => {
             while super::output_pending() {
                 super::yield_now();
             }
             let Some(p) = super::current() else { return ERR };
-            p.out.extend_from_slice(&data);
+            p.console.borrow_mut().out.extend_from_slice(&data);
             len as i64
         }
-        n if n >= 3 => match p.files.get_mut(n as usize - 3).and_then(|x| x.as_mut()) {
-            Some(of) if of.path.is_some() => {
-                of.data.extend_from_slice(&data);
+        Some(Fd::File(of)) => {
+            let mut o = of.borrow_mut();
+            if o.path.is_some() {
+                o.data.extend_from_slice(&data);
                 len as i64
+            } else {
+                ERR
             }
-            _ => ERR,
-        },
+        }
+        Some(Fd::Pipe(end)) if end.write => {
+            let pipe = end.pipe.clone();
+            drop(end);
+            let mut off = 0;
+            while off < data.len() {
+                {
+                    let mut pb = pipe.borrow_mut();
+                    if pb.readers == 0 {
+                        drop(pb);
+                        if let Some(p) = super::current() {
+                            super::raise(p, super::SIGPIPE);
+                        }
+                        return ERR;
+                    }
+                    let room = super::PIPE_CAP.saturating_sub(pb.buf.len());
+                    let n = room.min(data.len() - off);
+                    pb.buf.extend(data[off..off + n].iter().copied());
+                    off += n;
+                }
+                if off < data.len() {
+                    if super::has_signal() {
+                        return if off > 0 { off as i64 } else { EINTR };
+                    }
+                    super::block(State::Poll);
+                }
+            }
+            len as i64
+        }
         _ => ERR,
     }
 }

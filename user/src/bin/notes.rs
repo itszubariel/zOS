@@ -250,3 +250,124 @@ impl Notes {
         g.text_center_y(x + (w - tw) / 2, y, h, label, if primary { gui::ON_ACCENT } else { gui::FG });
     }
 
+    fn draw(&mut self, g: &mut Window) {
+        let (w, h) = (g.w, g.h);
+        let body_h = h - TOOL_H - STATUS_H;
+        self.rows = (((body_h - 12) / CH) as usize).max(1);
+        self.cols = (((w - GUTTER - 20) / CW) as usize).max(1);
+        self.clamp();
+        g.clear(gui::WIN);
+        g.fill_rect(0, 0, w, TOOL_H, gui::PANEL);
+        g.blend_rect(0, TOOL_H - 1, w, 1, gui::FG, 24);
+        self.button(g, 12, 8, 68, 28, "Save", true);
+        self.button(g, 88, 8, 68, 28, "New", false);
+        let name = self.path.clone().unwrap_or_else(|| "unsaved".to_string());
+        let nw = gui::text_width(&name);
+        if w - nw - 16 > 180 {
+            g.text_center_y(w - nw - 16, 0, TOOL_H, &name, gui::DIM);
+        }
+
+        g.fill_rect(0, TOOL_H, GUTTER, body_h, gui::WIN_ALT);
+        g.vline(GUTTER - 1, TOOL_H, body_h, gui::FG, 18);
+        for r in 0..self.rows {
+            let li = self.top + r;
+            if li >= self.lines.len() {
+                break;
+            }
+            let y = TOOL_H + 6 + r as i32 * CH;
+            if li == self.cy {
+                g.blend_rect(GUTTER, y, w - GUTTER, CH, gui::ACCENT, 26);
+            }
+            let num = alloc::format!("{:>3}", li + 1);
+            g.text_mono(12, y, &num, if li == self.cy { gui::ACCENT } else { gui::FAINT });
+            let line = &self.lines[li];
+            let start = self.left.min(line.len());
+            let end = (start + self.cols + 1).min(line.len());
+            if let Ok(s) = core::str::from_utf8(&line[start..end]) {
+                g.clip(GUTTER, TOOL_H, w - GUTTER, body_h);
+                g.text_mono(GUTTER + 10, y, s, gui::FG);
+                g.unclip();
+            }
+        }
+        if self.cy >= self.top && self.cy < self.top + self.rows && self.cx >= self.left {
+            let x = GUTTER + 10 + (self.cx - self.left) as i32 * CW;
+            let y = TOOL_H + 6 + (self.cy - self.top) as i32 * CH;
+            if self.focused && self.blink {
+                g.fill_rect(x, y + 1, 2, CH - 2, gui::ACCENT);
+            } else if !self.focused {
+                g.fill_rect(x, y + 1, 2, CH - 2, gui::DIM);
+            }
+        }
+        let total = self.lines.len() as i32;
+        let visible = self.rows as i32;
+        if total > visible {
+            let sh = body_h - 12;
+            let th = (sh * visible / total).max(24);
+            let ty = TOOL_H + 6 + (sh - th) * self.top as i32 / (total - visible).max(1);
+            g.fill_round(w - 9, ty, 5, th, 2, gui::ACCENT, 120);
+        }
+        let sy = h - STATUS_H;
+        g.fill_rect(0, sy, w, STATUS_H, gui::PANEL);
+        g.blend_rect(0, sy, w, 1, gui::FG, 24);
+        g.text_center_y(14, sy, STATUS_H, &self.status, gui::DIM);
+        let pos = alloc::format!("Ln {}, Col {}", self.cy + 1, self.cx + 1);
+        g.text_center_y(w - gui::text_width(&pos) - 14, sy, STATUS_H, &pos, gui::FG);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub fn main(args: &[&str]) -> i32 {
+    let Some(mut g) = Window::open() else {
+        ulib::println!("notes: needs a window (start it from the desktop)");
+        return 1;
+    };
+    let mut n = Notes::blank();
+    if let Some(p) = args.get(1) {
+        n.load(p);
+    }
+    let mut last_title = String::new();
+    let mut dirty = true;
+    loop {
+        let now = ulib::uptime_ms();
+        while let Some(e) = g.poll() {
+            dirty = true;
+            match e {
+                Event::Key(k, m) => n.key(k, m),
+                Event::Down(x, y, Button::Left) => {
+                    n.mx = x;
+                    n.my = y;
+                    n.mouse_down(x, y);
+                }
+                Event::Move(x, y) | Event::Up(x, y) => {
+                    n.mx = x;
+                    n.my = y;
+                }
+                Event::Wheel(x, y, d) => {
+                    n.mx = x;
+                    n.my = y;
+                    let max = n.lines.len().saturating_sub(1);
+                    n.top = (n.top as i32 - d * 3).clamp(0, max as i32) as usize;
+                }
+                Event::Focus(f) => n.focused = f,
+                Event::Close => return 0,
+                _ => {}
+            }
+        }
+        if now - n.last_blink > 530 {
+            n.last_blink = now;
+            n.blink = !n.blink;
+            dirty = true;
+        }
+        let title = n.title();
+        if title != last_title {
+            g.set_title(&title);
+            last_title = title;
+        }
+        if dirty {
+            n.draw(&mut g);
+            g.present();
+            dirty = false;
+        }
+        ulib::sleep_ms(10);
+    }
+}

@@ -109,6 +109,35 @@ impl Space {
         true
     }
 
+    pub fn fork(&mut self) -> Option<Space> {
+        let mut child = Space::new()?;
+        unsafe {
+            for pdi in 0..512usize {
+                let pde = *(self.pd as *const u64).add(pdi);
+                if pde & P == 0 {
+                    continue;
+                }
+                let pt = (pde & ADDR) as *const u64;
+                for pti in 0..512usize {
+                    let e = *pt.add(pti);
+                    if e & P == 0 {
+                        continue;
+                    }
+                    let va = USER_BASE + (pdi << 21) + (pti << 12);
+                    let nf = frame();
+                    if nf == 0 {
+                        return None;
+                    }
+                    child.frames.push(nf);
+                    core::ptr::copy_nonoverlapping((e & ADDR) as *const u8, nf as *mut u8, PAGE);
+                    let ce = child.pte(va, true)?;
+                    *ce = nf as u64 | (e & !ADDR);
+                }
+            }
+        }
+        Some(child)
+    }
+
     pub fn translate(&mut self, va: usize) -> Option<usize> {
         let e = self.pte(va & !(PAGE - 1), false)?;
         let v = unsafe { *e };

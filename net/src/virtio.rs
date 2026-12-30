@@ -200,6 +200,86 @@ impl VirtioNet {
         Self::probe_legacy()
     }
 
+    fn probe_modern(d: pci::Dev) -> Option<VirtioNet> {
+        pci::enable(&d);
+        let caps = find_caps(&d);
+        let (cb, co) = caps.common?;
+        let (nb, no, mult) = caps.notify?;
+        let (db, dof) = caps.devcfg?;
+        let common = bar_base(&d, cb)? + co as usize;
+        let notify = bar_base(&d, nb)? + no as usize;
+        let devcfg = bar_base(&d, db)? + dof as usize;
+        for a in [common, notify, devcfg] {
+            kernel::arch::set_uncached(a);
+        }
+        w8(common + 0x14, 0);
+        for _ in 0..1000 {
+            if r8(common + 0x14) == 0 {
+                break;
+            }
+        }
+        w8(common + 0x14, 1);
+        w8(common + 0x14, 3);
+        w32(common, 0);
+        let f_lo = r32(common + 4);
+        w32(common, 1);
+        let f_hi = r32(common + 4);
+        if f_hi & 1 == 0 {
+            return None;
+        }
+        let want_lo = f_lo & (F_MAC | F_STATUS);
+        w32(common + 8, 0);
+        w32(common + 0xC, want_lo);
+        w32(common + 8, 1);
+        w32(common + 0xC, 1);
+        w8(common + 0x14, 0xB);
+        if r8(common + 0x14) & 8 == 0 {
+            w8(common + 0x14, 0x80);
+            return None;
+        }
+        let mut qs: Vec<Queue> = Vec::new();
+        let mut offs = [0usize; 2];
+        for i in 0..2u16 {
+            w16(common + 0x16, i);
+            let hw = r16(common + 0x18) as usize;
+            let q = Queue::alloc(hw)?;
+            w64(common + 0x20, q.desc as u64);
+            w64(common + 0x28, q.avail as u64);
+            w64(common + 0x30, q.used as u64);
+            offs[i as usize] = r16(common + 0x1E) as usize;
+            w16(common + 0x1C, 1);
+            qs.push(q);
+        }
+        let tx = qs.pop()?;
+        let mut rx = qs.pop()?;
+        let n = rx.size.min(MAX_Q);
+        for i in 0..n {
+            rx.set_desc(i, rx.buf(i) as u64, BUF as u32, 2);
+            rx.push_avail(i as u16);
+        }
+        let mut mac = [0u8; 6];
+        if want_lo & F_MAC != 0 {
+            for (i, m) in mac.iter_mut().enumerate() {
+                *m = r8(devcfg + i);
+            }
+        } else {
+            mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x57];
+        }
+        w8(common + 0x14, 0xF);
+        w16(notify + offs[0] * mult as usize, 0);
+        let ntx = tx.size.min(MAX_Q);
+        let tx_free = (0..ntx as u16).collect();
+        Some(VirtioNet {
+            t: Transport::Modern { common, notify, mult: mult as usize, offs, devcfg },
+            hdr: MODERN_HDR,
+            mac,
+            status_ok: want_lo & F_STATUS != 0,
+            rx,
+            tx,
+            tx_free,
+        })
+    }
+
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;
         pci::enable(&d);
         let bar = pci::read32(&d, 0x10);

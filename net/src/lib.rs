@@ -31,7 +31,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
-use smoltcp::socket::{dhcpv4, dns, icmp, raw, tcp};
+use smoltcp::socket::{dhcpv4, dns, icmp, raw, tcp, udp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{
     EthernetAddress, HardwareAddress, Icmpv4Packet, Icmpv4Repr, Icmpv6Packet, Icmpv6Message, IpCidr, IpEndpoint,
@@ -67,6 +67,31 @@ pub struct Net {
     rs_sent: u8,
     rs_at: u64,
     next_port: u16,
+    pub dns6: Vec<Ipv6Address>,
+    pub router6: Option<Ipv6Address>,
+    pub dhcp6: D6,
+    udp6: SocketHandle,
+    ra_m: bool,
+    ra_o: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum D6State {
+    Idle,
+    Solicit,
+    Request,
+    Info,
+    Done,
+    Failed,
+}
+
+pub struct D6 {
+    pub state: D6State,
+    pub lease: Option<Ipv6Address>,
+    xid: [u8; 3],
+    tries: u8,
+    at: u64,
+    server: Vec<u8>,
 }
 
 static NET: Global<Net> = Global::new();

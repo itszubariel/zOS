@@ -328,7 +328,13 @@ impl VirtioNet {
     }
 
     pub fn link_up(&self) -> bool {
-        if self.status_ok { inw(self.io + CONFIG + 6) & 1 != 0 } else { true }
+        if !self.status_ok {
+            return true;
+        }
+        match &self.t {
+            Transport::Legacy(io) => inw(io + CONFIG + 6) & 1 != 0,
+            Transport::Modern { devcfg, .. } => r16(devcfg + 6) & 1 != 0,
+        }
     }
 
     pub fn recv(&mut self) -> Option<Vec<u8>> {

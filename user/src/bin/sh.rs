@@ -32,3 +32,35 @@ fn parse(line: &str, status: i32) -> Vec<Stage> {
     stages
 }
 
+fn child(st: &Stage, stdin: i32, stdout: i32, close: &[i32]) -> ! {
+    if stdin != 0 {
+        ulib::dup2(stdin, 0);
+    }
+    if stdout != 1 {
+        ulib::dup2(stdout, 1);
+    }
+    for fd in close {
+        ulib::close(*fd as i64);
+    }
+    if let Some(f) = &st.input {
+        let fd = ulib::open(f, 0);
+        if fd < 0 {
+            println!("sh: cannot open {}", f);
+            ulib::exit(1);
+        }
+        ulib::dup2(fd as i32, 0);
+    }
+    if let Some((f, append)) = &st.out {
+        let fd = ulib::open(f, if *append { 2 } else { 1 });
+        if fd < 0 {
+            println!("sh: cannot write {}", f);
+            ulib::exit(1);
+        }
+        ulib::dup2(fd as i32, 1);
+    }
+    let args: Vec<&str> = st.words[1..].iter().map(|s| s.as_str()).collect();
+    ulib::exec(&st.words[0], &args);
+    println!("sh: {}: command not found", st.words[0]);
+    ulib::exit(127)
+}
+

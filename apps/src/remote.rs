@@ -16,3 +16,14 @@ pub struct Remote {
     min: (i32, i32),
 }
 
+pub fn install() {
+    gui::set_text_width(|s, size, face| {
+        let f = match face {
+            1 => font::Face::Bold,
+            2 => font::Face::Mono,
+            _ => font::Face::Sans,
+        };
+        font::width(f, size, s)
+    });
+}
+

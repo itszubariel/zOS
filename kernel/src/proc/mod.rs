@@ -510,11 +510,22 @@ pub fn preempt() {
     }
 }
 
-fn flush_files(p: &mut Process) {
-    for f in p.files.iter_mut() {
-        if let Some(of) = f.take() {
-            if let Some(path) = of.path {
-                let _ = if of.append { fs::fs().append(&path, &of.data) } else { fs::fs().write(&path, &of.data) };
+fn become_zombie(p: &mut Process, code: i32) {
+    p.fds.clear();
+    p.state = State::Exited(code);
+    p.ended = pit::ms();
+    let pid = p.pid;
+    let ppid = p.ppid;
+    p.gui = None;
+    for q in procs().iter_mut() {
+        if q.ppid == pid {
+            q.ppid = 0;
+        }
+    }
+    if ppid != 0 {
+        if let Some(parent) = get(ppid) {
+            if !matches!(parent.state, State::Exited(_)) {
+                raise(parent, SIGCHLD);
             }
         }
     }
@@ -522,9 +533,7 @@ fn flush_files(p: &mut Process) {
 
 pub fn exit_current(code: i32) -> ! {
     if let Some(p) = current() {
-        flush_files(p);
-        p.state = State::Exited(code);
-        p.ended = pit::ms();
+        become_zombie(p, code);
     }
     back_to_main();
     loop {

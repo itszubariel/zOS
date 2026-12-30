@@ -626,6 +626,52 @@ pub fn terminate_group(pid: u32) {
     }
 }
 
+pub fn has_signal() -> bool {
+    current().map(|p| p.pending & !p.in_handler != 0).unwrap_or(false)
+}
+
+pub fn deliver_signals(f: &mut Frame) {
+    if f.cs & 3 != 3 {
+        return;
+    }
+    loop {
+        let Some(p) = current() else { return };
+        let ready = p.pending & !p.in_handler;
+        if ready == 0 {
+            return;
+        }
+        let sig = ready.trailing_zeros() as u8;
+        p.pending &= !(1 << sig);
+        let h = p.handlers[sig as usize];
+        if sig == SIGKILL || h == 0 {
+            if fatal_default(sig) || sig == SIGKILL {
+                exit_current(128 + sig as i32);
+            }
+            continue;
+        }
+        if h == 1 {
+            continue;
+        }
+        let size = core::mem::size_of::<Frame>();
+        let mut sp = (f.rsp as usize).wrapping_sub(128 + size + 8) & !15;
+        sp = sp.wrapping_sub(8);
+        let restorer = p.restorer;
+        let bytes: Vec<u8> = unsafe { core::slice::from_raw_parts(f as *const Frame as *const u8, size).to_vec() };
+        let mut stack: Vec<u8> = Vec::new();
+        stack.extend_from_slice(&restorer.to_le_bytes());
+        stack.extend_from_slice(&bytes);
+        let ok = restorer != 0 && p.space.as_mut().map(|s| s.copy_out(sp, &stack)).unwrap_or(false);
+        if !ok {
+            exit_current(128 + SIGSEGV as i32);
+        }
+        p.in_handler |= 1 << sig;
+        f.rsp = sp as u64;
+        f.rip = h;
+        f.rdi = sig as u64;
+        return;
+    }
+}
+
 pub fn schedule() {
     if procs().is_empty() {
         return;

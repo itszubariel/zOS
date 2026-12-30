@@ -135,7 +135,8 @@ fn w64(a: usize, v: u64) {
 }
 
 pub struct VirtioNet {
-    io: u16,
+    t: Transport,
+    hdr: usize,
     pub mac: [u8; 6],
     status_ok: bool,
     rx: Queue,

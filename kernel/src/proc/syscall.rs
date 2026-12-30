@@ -289,9 +289,21 @@ fn open(ptr: u64, len: u64, mode: u64) -> i64 {
         OpenFile { data: Vec::new(), pos: 0, path: Some(path), append: mode == 2 }
     };
     let Some(p) = super::current() else { return ERR };
-    if let Some(i) = p.files.iter().position(|x| x.is_none()) {
-        p.files[i] = Some(of);
-        return i as i64 + 3;
+    alloc_fd(p, Fd::File(Rc::new(RefCell::new(of))))
+}
+
+fn close(fd: u64) -> i64 {
+    let Some(p) = super::current() else { return ERR };
+    let Some(slot) = p.fds.get_mut(fd as usize) else { return ERR };
+    match slot.take() {
+        Some(Fd::File(rc)) => {
+            if Rc::strong_count(&rc) == 1 {
+                return rc.borrow_mut().flush().map(|_| 0).unwrap_or(ERR);
+            }
+            0
+        }
+        Some(_) => 0,
+        None => ERR,
     }
     if p.files.len() >= 32 {
         return ERR;

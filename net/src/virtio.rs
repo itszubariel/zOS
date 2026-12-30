@@ -280,6 +280,13 @@ impl VirtioNet {
         })
     }
 
+    fn kick(&self, q: usize) {
+        match &self.t {
+            Transport::Legacy(io) => outw(io + QUEUE_NOTIFY, q as u16),
+            Transport::Modern { notify, mult, offs, .. } => w16(notify + offs[q] * mult, q as u16),
+        }
+    }
+
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;
         pci::enable(&d);
         let bar = pci::read32(&d, 0x10);

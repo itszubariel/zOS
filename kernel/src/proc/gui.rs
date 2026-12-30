@@ -27,3 +27,29 @@ pub fn new(w: i32, h: i32, title: &str) -> GuiRef {
     Rc::new(RefCell::new(Gui { w, h, title: title.into(), ops: Vec::new(), frame: 0, events: VecDeque::new() }))
 }
 
+impl Gui {
+    pub fn push(&mut self, ev: [i32; 5]) {
+        if self.events.len() >= 256 {
+            if ev[0] == EV_MOUSE || ev[0] == EV_FOCUS {
+                return;
+            }
+            self.events.pop_front();
+        }
+        self.events.push_back(ev);
+    }
+}
+
+pub type TextWidthFn = fn(&str, u16, u8) -> i32;
+
+static mut TEXT_WIDTH: Option<TextWidthFn> = None;
+
+pub fn set_text_width(f: TextWidthFn) {
+    unsafe { TEXT_WIDTH = Some(f) };
+}
+
+pub fn text_width(s: &str, size: u16, face: u8) -> i32 {
+    match unsafe { TEXT_WIDTH } {
+        Some(f) => f(s, size, face),
+        None => s.len() as i32 * 8,
+    }
+}

@@ -106,6 +106,34 @@ impl Queue {
     }
 }
 
+enum Transport {
+    Legacy(u16),
+    Modern { common: usize, notify: usize, mult: usize, offs: [usize; 2], devcfg: usize },
+}
+
+fn r8(a: usize) -> u8 {
+    unsafe { read_volatile(a as *const u8) }
+}
+fn r16(a: usize) -> u16 {
+    unsafe { read_volatile(a as *const u16) }
+}
+fn w8(a: usize, v: u8) {
+    unsafe { write_volatile(a as *mut u8, v) }
+}
+fn w16(a: usize, v: u16) {
+    unsafe { write_volatile(a as *mut u16, v) }
+}
+fn w32(a: usize, v: u32) {
+    unsafe { write_volatile(a as *mut u32, v) }
+}
+fn r32(a: usize) -> u32 {
+    unsafe { read_volatile(a as *const u32) }
+}
+fn w64(a: usize, v: u64) {
+    w32(a, v as u32);
+    w32(a + 4, (v >> 32) as u32);
+}
+
 pub struct VirtioNet {
     io: u16,
     pub mac: [u8; 6],

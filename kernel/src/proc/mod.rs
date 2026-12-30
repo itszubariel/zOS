@@ -672,6 +672,23 @@ pub fn deliver_signals(f: &mut Frame) {
     }
 }
 
+pub fn sigreturn(f: &mut Frame) -> i64 {
+    let Some(p) = current() else { return -1 };
+    let size = core::mem::size_of::<Frame>();
+    let Some(bytes) = p.space.as_mut().and_then(|s| s.copy_in(f.rsp as usize, size)) else {
+        exit_current(128 + SIGSEGV as i32);
+    };
+    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), f as *mut Frame as *mut u8, size) };
+    f.cs = gdt::USER_CS as u64;
+    f.ss = gdt::USER_SS as u64;
+    f.rflags = (f.rflags & 0xDD5) | 0x202;
+    if f.rip < vm::USER_BASE as u64 || f.rip >= vm::USER_TOP as u64 || f.rsp < vm::USER_BASE as u64 || f.rsp >= vm::USER_TOP as u64 {
+        exit_current(128 + SIGSEGV as i32);
+    }
+    p.in_handler = 0;
+    f.rax as i64
+}
+
 pub fn schedule() {
     if procs().is_empty() {
         return;

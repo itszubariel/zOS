@@ -144,6 +144,12 @@ pub struct VirtioNet {
     tx_free: Vec<u16>,
 }
 
+struct Caps {
+    common: Option<(u8, u32)>,
+    notify: Option<(u8, u32, u32)>,
+    devcfg: Option<(u8, u32)>,
+}
+
 impl VirtioNet {
     pub fn probe() -> Option<VirtioNet> {
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;

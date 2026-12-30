@@ -765,6 +765,16 @@ pub fn exit_code(pid: u32) -> Option<Option<i32>> {
     })
 }
 
+pub fn gui_of(pid: u32) -> Option<gui::GuiRef> {
+    get(pid).and_then(|p| p.gui.clone())
+}
+
+pub fn kill_later(pid: u32, ms: u64) {
+    if let Some(p) = get(pid) {
+        p.kill_at = Some(pit::ms() + ms);
+    }
+}
+
 pub struct Info {
     pub pid: u32,
     pub name: String,

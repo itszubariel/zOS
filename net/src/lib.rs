@@ -360,6 +360,20 @@ fn poll_v6(n: &mut Net) {
     poll_d6(n);
 }
 
+fn d6_options(mut d: &[u8]) -> Vec<(u16, &[u8])> {
+    let mut out = Vec::new();
+    while d.len() >= 4 {
+        let code = u16::from_be_bytes([d[0], d[1]]);
+        let len = u16::from_be_bytes([d[2], d[3]]) as usize;
+        if 4 + len > d.len() {
+            break;
+        }
+        out.push((code, &d[4..4 + len]));
+        d = &d[4 + len..];
+    }
+    out
+}
+
     }
 }
 

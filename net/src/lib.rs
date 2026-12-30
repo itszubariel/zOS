@@ -133,7 +133,17 @@ pub fn init() -> bool {
         raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 4], vec![0u8; 2048]),
         raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 2], vec![0u8; 256]),
     ));
-    NET.set(Net { dev, iface, sockets, dhcp, dns, mac, cfg: None, link_local, v6: None, raw6, rs_sent: 0, rs_at: 0, next_port: 49200 });
+    let mut udp6 = udp::Socket::new(
+        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 4], vec![0u8; 2048]),
+        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]),
+    );
+    let _ = udp6.bind(546);
+    let udp6 = sockets.add(udp6);
+    let d6 = D6 { state: D6State::Idle, lease: None, xid: [0; 3], tries: 0, at: 0, server: Vec::new() };
+    NET.set(Net {
+        dev, iface, sockets, dhcp, dns, mac, cfg: None, link_local, v6: None, raw6, rs_sent: 0, rs_at: 0, next_port: 49200,
+        dns6: Vec::new(), router6: None, dhcp6: d6, udp6, ra_m: false, ra_o: false,
+    });
     true
 }
 

@@ -153,3 +153,82 @@ impl Notes {
         }
     }
 
+    fn key(&mut self, k: Key, m: Mods) {
+        self.blink = true;
+        let (cx, cy) = (self.cx, self.cy);
+        match k {
+            Key::Char('s') if m.ctrl => return self.save(),
+            Key::Char('n') if m.ctrl => {
+                *self = Notes::blank();
+                return;
+            }
+            Key::Char(c) if !m.ctrl && c.is_ascii() => {
+                self.lines[cy].insert(cx, c as u8);
+                self.cx += 1;
+                self.modified = true;
+            }
+            Key::Tab => {
+                for _ in 0..4 {
+                    self.lines[cy].insert(self.cx, b' ');
+                    self.cx += 1;
+                }
+                self.modified = true;
+            }
+            Key::Enter => {
+                let rest = self.lines[cy].split_off(cx);
+                let indent = self.lines[cy].iter().take_while(|&&b| b == b' ').count();
+                let mut nl = vec![b' '; indent];
+                nl.extend(rest);
+                self.lines.insert(cy + 1, nl);
+                self.cy += 1;
+                self.cx = indent;
+                self.modified = true;
+            }
+            Key::Backspace => {
+                if cx > 0 {
+                    self.lines[cy].remove(cx - 1);
+                    self.cx -= 1;
+                } else if cy > 0 {
+                    let l = self.lines.remove(cy);
+                    self.cy -= 1;
+                    self.cx = self.lines[self.cy].len();
+                    self.lines[self.cy].extend(l);
+                }
+                self.modified = true;
+            }
+            Key::Delete => {
+                if cx < self.lines[cy].len() {
+                    self.lines[cy].remove(cx);
+                } else if cy + 1 < self.lines.len() {
+                    let l = self.lines.remove(cy + 1);
+                    self.lines[cy].extend(l);
+                }
+                self.modified = true;
+            }
+            Key::Left => {
+                if cx > 0 {
+                    self.cx -= 1
+                } else if cy > 0 {
+                    self.cy -= 1;
+                    self.cx = self.lines[self.cy].len();
+                }
+            }
+            Key::Right => {
+                if cx < self.lines[cy].len() {
+                    self.cx += 1
+                } else if cy + 1 < self.lines.len() {
+                    self.cy += 1;
+                    self.cx = 0;
+                }
+            }
+            Key::Up => self.cy = cy.saturating_sub(1),
+            Key::Down => self.cy = (cy + 1).min(self.lines.len() - 1),
+            Key::Home => self.cx = 0,
+            Key::End => self.cx = self.lines[cy].len(),
+            Key::PageUp => self.cy = cy.saturating_sub(self.rows),
+            Key::PageDown => self.cy = (cy + self.rows).min(self.lines.len() - 1),
+            _ => {}
+        }
+        self.clamp();
+    }
+

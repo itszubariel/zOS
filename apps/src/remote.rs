@@ -27,3 +27,16 @@ pub fn install() {
     });
 }
 
+impl Remote {
+    pub fn launch(path: &str, args: &[String], size: (i32, i32), min: (i32, i32), title: &str) -> Remote {
+        install();
+        let g = gui::new(size.0, size.1, title);
+        let l = proc::Launch { console: None, stdin: None, stdout: None, ppid: 0, gui: Some(g.clone()) };
+        let (pid, fallback) = match proc::spawn_with(path, args, "/", l) {
+            Ok(p) => (p, None),
+            Err(e) => (0, Some(e)),
+        };
+        Remote { pid, gui: g, seen: 0, size, focused: true, fallback, min }
+    }
+}
+

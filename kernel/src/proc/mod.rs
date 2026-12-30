@@ -728,19 +728,14 @@ pub fn schedule() {
             }
         }
     }
-    procs().retain(|p| !(matches!(p.state, State::Exited(_)) && p.out.is_empty() && now.saturating_sub(p.ended) > 5000));
-}
-
-pub fn kill(pid: u32) -> bool {
-    let Some(p) = get(pid) else { return false };
-    if let State::Exited(_) = p.state {
-        return false;
-    }
-    flush_files(p);
-    p.state = State::Exited(130);
-    p.ended = pit::ms();
-    cleanup(p);
-    true
+    let alive: Vec<u32> = procs().iter().map(|p| p.pid).collect();
+    procs().retain(|p| {
+        let gone = matches!(p.state, State::Exited(_))
+            && p.console.borrow().out.is_empty()
+            && now.saturating_sub(p.ended) > 5000
+            && (p.reaped || p.ppid == 0 || !alive.contains(&p.ppid));
+        !gone
+    });
 }
 
 pub fn take_output(pid: u32) -> Vec<u8> {

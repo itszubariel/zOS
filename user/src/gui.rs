@@ -137,3 +137,66 @@ impl Window {
         syscall(GUI_TITLE, t.as_ptr() as u64, t.len() as u64, 0, 0);
     }
 
+    pub fn poll(&mut self) -> Option<Event> {
+        let mut b = [0u8; 20];
+        if syscall(GUI_EVENT, b.as_mut_ptr() as u64, 0, 0, 0) != 1 {
+            return None;
+        }
+        let v = |i: usize| i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
+        match v(0) {
+            1 => {
+                let m = v(2);
+                Some(Event::Key(
+                    decode_key(v(1) as u32)?,
+                    Mods { ctrl: m & 1 != 0, alt: m & 2 != 0, shift: m & 4 != 0, meta: m & 8 != 0 },
+                ))
+            }
+            2 => Some(match v(3) {
+                0 => Event::Down(v(1), v(2), Button::Left),
+                1 => Event::Down(v(1), v(2), Button::Right),
+                2 => Event::Down(v(1), v(2), Button::Other),
+                3 => Event::Up(v(1), v(2)),
+                4 => Event::Move(v(1), v(2)),
+                _ => Event::Wheel(v(1), v(2), v(4)),
+            }),
+            3 => {
+                self.w = v(1);
+                self.h = v(2);
+                Some(Event::Resize(v(1), v(2)))
+            }
+            4 => Some(Event::Close),
+            5 => Some(Event::Focus(v(1) != 0)),
+            _ => None,
+        }
+    }
+
+    pub fn present(&mut self) {
+        syscall(GUI_PRESENT, self.ops.as_ptr() as u64, self.ops.len() as u64, 0, 0);
+        self.ops.clear();
+    }
+
+    fn op(&mut self, code: u8, args: &[i32]) {
+        self.ops.push(code);
+        for a in args {
+            self.ops.extend_from_slice(&a.to_le_bytes());
+        }
+    }
+
+    pub fn clear(&mut self, c: u32) {
+        self.op(1, &[c as i32]);
+    }
+    pub fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        self.op(2, &[x, y, w, h, c as i32]);
+    }
+    pub fn fill_round(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32, a: u32) {
+        self.op(3, &[x, y, w, h, r, c as i32, a as i32]);
+    }
+    pub fn ring_round(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32, a: u32) {
+        self.op(4, &[x, y, w, h, r, c as i32, a as i32]);
+    }
+    pub fn circle(&mut self, cx: i32, cy: i32, r: i32, c: u32, a: u32) {
+        self.op(5, &[cx, cy, r, c as i32, a as i32]);
+    }
+    pub fn pixel_a(&mut self, x: i32, y: i32, c: u32, a: u32) {
+        self.op(6, &[x, y, c as i32, a as i32]);
+    }

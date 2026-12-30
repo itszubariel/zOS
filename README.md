@@ -31,7 +31,7 @@ all in one freestanding kernel image.
 - **CPU:** every core found in the ACPI tables is started (`cpus`, `smptest`); extra cores run parallel jobs, the desktop and user programs stay on the boot core.
 - **Sound:** an Intel AC'97 driver and a WAV player (Player app, `play`, `beep`, `volume`) with a startup chime.
 - **Input:** PS/2 keyboard and mouse (with scroll wheel), and USB keyboards and mice through an xHCI controller, including behind hubs and hot-plugged (`lsusb` lists them).
-- **Network:** Intel e1000, Realtek RTL8139 and virtio-net drivers, DHCP, IPv6 (SLAAC), DNS, TCP and HTTP, HTTPS (TLS 1.3, with a TLS 1.2 fallback; certificates checked against the Mozilla root list); `curl`, `wget`, `ping`, `traceroute`, `chat`, `nslookup`.
+- **Network:** Intel e1000, Realtek RTL8139 and virtio-net (legacy and 1.0) drivers, DHCP, IPv6 (SLAAC, RDNSS, DHCPv6), DNS, TCP and HTTP, HTTPS (TLS 1.3, with a TLS 1.2 fallback; certificates checked against the Mozilla root list); `curl`, `wget`, `ping`, `traceroute`, `chat`, `nslookup`.
 - **Browser (experimental):** text-and-image reader with links, history and basic CSS (colours, backgrounds, sizes, alignment); no JavaScript yet.
 - **Safety net:** CPU exceptions and Rust panics land on a proper panic screen instead of a triple fault.
 

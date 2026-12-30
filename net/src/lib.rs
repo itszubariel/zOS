@@ -351,6 +351,15 @@ fn poll_v6(n: &mut Net) {
             }
             i += len;
         }
+        if have_rdnss && n.dns6 != rdnss {
+            kernel::arch::dbg(&format!("rdnss: {} server(s)\n", rdnss.len()));
+            n.dns6 = rdnss;
+            refresh_dns(n);
+        }
+    }
+    poll_d6(n);
+}
+
     }
 }
 

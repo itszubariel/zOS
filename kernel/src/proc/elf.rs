@@ -40,6 +40,9 @@ pub fn load(space: &mut Space, d: &[u8]) -> Result<Image, &'static str> {
             continue;
         }
         let flags = u32_at(d, o + 4).ok_or("truncated")?;
+        if flags & 3 == 3 {
+            return Err("segment is both writable and executable");
+        }
         let off = u64_at(d, o + 8).ok_or("truncated")? as usize;
         let va = u64_at(d, o + 16).ok_or("truncated")? as usize;
         let filesz = u64_at(d, o + 32).ok_or("truncated")? as usize;

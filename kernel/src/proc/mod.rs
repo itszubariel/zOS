@@ -92,6 +92,8 @@ fn procs() -> &'static mut Vec<Box<Process>> {
 }
 
 pub fn init() {
+    let p = crate::arch::enable_protections();
+    crate::arch::dbg(&alloc::format!("protections: nx={} smep={} smap={}\n", p.nx, p.smep, p.smap));
     vm::init();
 }
 

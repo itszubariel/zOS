@@ -255,23 +255,21 @@ fn read(fd: u64, ptr: u64, len: u64) -> i64 {
         }
         _ => ERR,
     }
-    let Some(p) = super::current() else { return ERR };
-    if fd < 3 {
+}
+
+fn alloc_fd(p: &mut super::Process, fd: Fd) -> i64 {
+    if let Some(i) = p.fds.iter().skip(3).position(|x| x.is_none()) {
+        p.fds[i + 3] = Some(fd);
+        return i as i64 + 3;
+    }
+    while p.fds.len() < 3 {
+        p.fds.push(None);
+    }
+    if p.fds.len() >= super::MAX_FDS {
         return ERR;
     }
-    let chunk: Vec<u8> = match p.files.get_mut(fd as usize - 3).and_then(|x| x.as_mut()) {
-        Some(of) if of.path.is_none() => {
-            let n = len.min(of.data.len() - of.pos);
-            let v = of.data[of.pos..of.pos + n].to_vec();
-            of.pos += n;
-            v
-        }
-        _ => return ERR,
-    };
-    if !space_of(p).map(|s| s.copy_out(ptr as usize, &chunk)).unwrap_or(false) {
-        return ERR;
-    }
-    chunk.len() as i64
+    p.fds.push(Some(fd));
+    p.fds.len() as i64 - 1
 }
 
 fn open(ptr: u64, len: u64, mode: u64) -> i64 {

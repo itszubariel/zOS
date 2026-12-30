@@ -562,6 +562,28 @@ fn cleanup(p: &mut Process) {
     p.kstack = None;
 }
 
+fn fatal_default(sig: u8) -> bool {
+    !matches!(sig, SIGCHLD | 18 | 19 | 20 | 21 | 22 | 23 | 28)
+}
+
+fn raise(p: &mut Process, sig: u8) {
+    if sig == 0 || sig >= 32 {
+        return;
+    }
+    let h = p.handlers[sig as usize];
+    if sig != SIGKILL && h == 1 {
+        return;
+    }
+    if sig != SIGKILL && h == 0 && !fatal_default(sig) {
+        return;
+    }
+    p.pending |= 1 << sig;
+    match p.state {
+        State::Sleeping(_) | State::WaitInput | State::Poll => p.state = State::Ready,
+        _ => {}
+    }
+}
+
 pub fn schedule() {
     if procs().is_empty() {
         return;

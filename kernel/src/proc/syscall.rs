@@ -350,6 +350,34 @@ fn dup2(old: u64, new: u64) -> i64 {
     new as i64
 }
 
+fn read_args(ptr: u64, count: u64) -> Option<Vec<String>> {
+    if count > 64 {
+        return None;
+    }
+    let mut out = Vec::new();
+    if count == 0 {
+        return Some(out);
+    }
+    let p = super::current()?;
+    let table = space_of(p)?.copy_in(ptr as usize, count as usize * 16)?;
+    for i in 0..count as usize {
+        let sp = u64::from_le_bytes(table[i * 16..i * 16 + 8].try_into().ok()?);
+        let sl = u64::from_le_bytes(table[i * 16 + 8..i * 16 + 16].try_into().ok()?);
+        out.push(user_str(sp, sl)?);
+    }
+    Some(out)
+}
+
+fn exec(f: &mut Frame, ptr: u64, len: u64, argv: u64, argc: u64) -> i64 {
+    let Some(path) = user_str(ptr, len) else { return ERR };
+    let Some(args) = read_args(argv, argc) else { return ERR };
+    let path = if path.contains('/') { path } else { alloc::format!("/bin/{}", path) };
+    match super::exec_current(f, &path, &args) {
+        Ok(()) => 0,
+        Err(_) => ERR,
+    }
+}
+
             }
             0
         }

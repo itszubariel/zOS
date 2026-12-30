@@ -610,6 +610,22 @@ pub fn kill(pid: u32) -> bool {
     signal(pid, SIGKILL)
 }
 
+pub fn interrupt(pid: u32) {
+    let Some(c) = get(pid).map(|p| p.console.clone()) else { return };
+    let group: Vec<u32> = procs().iter().filter(|p| Rc::ptr_eq(&p.console, &c) && !matches!(p.state, State::Exited(_))).map(|p| p.pid).collect();
+    for g in group {
+        signal(g, SIGINT);
+    }
+}
+
+pub fn terminate_group(pid: u32) {
+    let Some(c) = get(pid).map(|p| p.console.clone()) else { return };
+    let group: Vec<u32> = procs().iter().filter(|p| Rc::ptr_eq(&p.console, &c) && !matches!(p.state, State::Exited(_))).map(|p| p.pid).collect();
+    for g in group {
+        signal(g, SIGTERM);
+    }
+}
+
 pub fn schedule() {
     if procs().is_empty() {
         return;

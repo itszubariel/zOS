@@ -177,3 +177,12 @@ fn run_ops(c: &Canvas, ops: &[u8]) {
     }
 }
 
+impl App for Remote {
+    fn title(&self) -> String {
+        self.gui.borrow().title.clone()
+    }
+
+    fn min_size(&self) -> (i32, i32) {
+        self.min
+    }
+

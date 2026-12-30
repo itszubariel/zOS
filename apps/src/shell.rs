@@ -31,6 +31,13 @@ fn parse(line: &str) -> Vec<String> {
                     has = false;
                 }
             }
+            (None, '|') => {
+                if has || !cur.is_empty() {
+                    out.push(core::mem::take(&mut cur));
+                    has = false;
+                }
+                out.push("|".to_string());
+            }
             (None, '>') => {
                 if has || !cur.is_empty() {
                     out.push(core::mem::take(&mut cur));
@@ -54,6 +61,10 @@ fn parse(line: &str) -> Vec<String> {
 pub fn exec(t: &mut Terminal, line: &str) {
     let mut args = parse(line);
     if args.is_empty() {
+        return;
+    }
+    if args.iter().any(|a| a == "|") {
+        pipeline(t, &args);
         return;
     }
     let mut redirect: Option<(String, bool)> = None;
@@ -119,6 +130,14 @@ fn start(t: &mut Terminal, prog: &str, args: &[String]) {
         Ok(pid) => t.proc = Some(pid),
         Err(e) => err(t, &e),
     }
+}
+
+fn program_path(t: &Terminal, prog: &str) -> Option<String> {
+    if prog.contains('/') {
+        return if FS().exists(&fs::resolve(&t.cwd, prog)) { Some(prog.to_string()) } else { None };
+    }
+    let bin = alloc::format!("/bin/{}", prog);
+    if FS().exists(&bin) { Some(bin) } else { None }
 }
 
 fn run(t: &mut Terminal, a: &[String]) {

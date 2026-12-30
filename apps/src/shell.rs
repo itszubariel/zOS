@@ -140,6 +140,54 @@ fn program_path(t: &Terminal, prog: &str) -> Option<String> {
     if FS().exists(&bin) { Some(bin) } else { None }
 }
 
+fn pipeline(t: &mut Terminal, args: &[String]) {
+    let stages: Vec<&[String]> = args.split(|a| a == "|").collect();
+    if stages.iter().any(|s| s.is_empty()) {
+        err(t, "syntax error near |");
+        return;
+    }
+    if args.iter().any(|a| a == ">" || a == ">>") {
+        err(t, "redirects inside a pipeline are not supported here (run sh for that)");
+        return;
+    }
+    let mut paths: Vec<String> = Vec::new();
+    for s in &stages {
+        match program_path(t, &s[0]) {
+            Some(p) => paths.push(p),
+            None => {
+                err(t, &alloc::format!("{}: pipelines only connect programs in /bin (try: run sh)", s[0]));
+                return;
+            }
+        }
+    }
+    let console = kernel::proc::new_console();
+    let mut prev: Option<kernel::proc::Fd> = None;
+    let mut last = 0;
+    let cwd = t.cwd.clone();
+    let n = stages.len();
+    for (i, s) in stages.iter().enumerate() {
+        let (next_r, stdout) = if i + 1 < n {
+            let (r, w) = kernel::proc::pipe();
+            (Some(r), Some(w))
+        } else {
+            (None, None)
+        };
+        let l = kernel::proc::Launch { console: Some(console.clone()), stdin: prev.take(), stdout, ppid: 0, gui: None };
+        match kernel::proc::spawn_with(&paths[i], &s[1..], &cwd, l) {
+            Ok(pid) => last = pid,
+            Err(e) => {
+                err(t, &e);
+                if last != 0 {
+                    kernel::proc::terminate_group(last);
+                }
+                return;
+            }
+        }
+        prev = next_r;
+    }
+    t.proc = Some(last);
+}
+
 fn run(t: &mut Terminal, a: &[String]) {
     let cmd = a[0].as_str();
     let rest = &a[1..];

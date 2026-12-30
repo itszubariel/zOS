@@ -291,6 +291,7 @@ impl VirtioNet {
         matches!(self.t, Transport::Modern { .. })
     }
 
+    fn probe_legacy() -> Option<VirtioNet> {
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;
         pci::enable(&d);
         let bar = pci::read32(&d, 0x10);
@@ -323,7 +324,7 @@ impl VirtioNet {
         outw(io + QUEUE_NOTIFY, 0);
         let ntx = tx.size.min(MAX_Q);
         let tx_free = (0..ntx as u16).collect();
-        Some(VirtioNet { io, mac, status_ok: want & F_STATUS != 0, rx, tx, tx_free })
+        Some(VirtioNet { t: Transport::Legacy(io), hdr: LEGACY_HDR, mac, status_ok: want & F_STATUS != 0, rx, tx, tx_free })
     }
 
     pub fn link_up(&self) -> bool {

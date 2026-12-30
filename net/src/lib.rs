@@ -498,6 +498,21 @@ fn poll_d6(n: &mut Net) {
                     _ => {}
                 }
             }
+            if matches!(n.dhcp6.state, D6State::Solicit | D6State::Request | D6State::Info) && t >= n.dhcp6.at {
+                if n.dhcp6.tries >= 4 {
+                    n.dhcp6.state = D6State::Failed;
+                } else {
+                    n.dhcp6.tries += 1;
+                    n.dhcp6.at = t + 1500 * n.dhcp6.tries as u64;
+                    match n.dhcp6.state {
+                        D6State::Solicit => d6_send(n, 1, true),
+                        D6State::Request => d6_send(n, 3, true),
+                        _ => d6_send(n, 11, false),
+                    }
+                }
+            }
+        }
+        D6State::Done | D6State::Failed => {}
     }
 }
 

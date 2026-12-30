@@ -64,3 +64,97 @@ fn child(st: &Stage, stdin: i32, stdout: i32, close: &[i32]) -> ! {
     ulib::exit(127)
 }
 
+fn run_line(line: &str, status: &mut i32) {
+    let stages = parse(line, *status);
+    if stages.iter().any(|s| s.words.is_empty()) {
+        println!("sh: syntax error");
+        *status = 2;
+        return;
+    }
+    if stages.len() == 1 {
+        let w = &stages[0].words;
+        match w[0].as_str() {
+            "cd" => {
+                let to = w.get(1).map(|s| s.as_str()).unwrap_or("/home/guest");
+                if ulib::chdir(to) {
+                    *status = 0;
+                } else {
+                    println!("sh: cd: {}: no such directory", to);
+                    *status = 1;
+                }
+                return;
+            }
+            "exit" => ulib::exit(w.get(1).and_then(|s| s.parse().ok()).unwrap_or(*status)),
+            "pwd" => {
+                println!("{}", ulib::cwd());
+                *status = 0;
+                return;
+            }
+            _ => {}
+        }
+    }
+    let n = stages.len();
+    let mut pids: Vec<i64> = Vec::new();
+    let mut prev_read = 0;
+    let mut open_fds: Vec<i32> = Vec::new();
+    for (i, st) in stages.iter().enumerate() {
+        let (mut rd, mut wr) = (0, 1);
+        if i + 1 < n {
+            let Some((r, w)) = ulib::pipe() else {
+                println!("sh: pipe failed");
+                break;
+            };
+            rd = r;
+            wr = w;
+            open_fds.push(r);
+            open_fds.push(w);
+        }
+        let pid = ulib::fork();
+        if pid == 0 {
+            let close: Vec<i32> = open_fds.clone();
+            child(st, prev_read, wr, &close);
+        }
+        if pid < 0 {
+            println!("sh: fork failed");
+            break;
+        }
+        pids.push(pid);
+        if prev_read != 0 {
+            ulib::close(prev_read as i64);
+            open_fds.retain(|f| *f != prev_read);
+        }
+        if wr != 1 {
+            ulib::close(wr as i64);
+            open_fds.retain(|f| *f != wr);
+        }
+        prev_read = if i + 1 < n { rd } else { 0 };
+    }
+    for fd in &open_fds {
+        ulib::close(*fd as i64);
+    }
+    let last = pids.last().copied();
+    for pid in pids {
+        if let Some((_, code)) = ulib::wait(pid) {
+            if Some(pid) == last {
+                *status = code;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub fn main(_args: &[&str]) -> i32 {
+    let mut status = 0;
+    println!("zOS mini shell: pipes (|), redirects (> >> <), cd, pwd, exit, $?");
+    ulib::ignore_signal(ulib::SIGINT);
+    loop {
+        print!("sh$ ");
+        let Some(line) = ulib::read_line() else { break };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        run_line(line, &mut status);
+    }
+    status
+}

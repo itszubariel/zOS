@@ -39,6 +39,15 @@ pub const GUI_TEXTW: u64 = 27;
 pub const GETPPID: u64 = 28;
 pub const CHDIR: u64 = 29;
 
+pub const SIGINT: i32 = 2;
+pub const SIGKILL: i32 = 9;
+pub const SIGUSR1: i32 = 10;
+pub const SIGUSR2: i32 = 12;
+pub const SIGPIPE: i32 = 13;
+pub const SIGTERM: i32 = 15;
+pub const SIGCHLD: i32 = 17;
+
+pub mod gui;
 
 #[inline]
 pub fn syscall(nr: u64, a: u64, b: u64, c: u64, d: u64) -> i64 {

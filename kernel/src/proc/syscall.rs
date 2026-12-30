@@ -485,3 +485,33 @@ fn gui_info(ptr: u64) -> i64 {
     0
 }
 
+fn gui_present(ptr: u64, len: u64) -> i64 {
+    let Some(g) = my_gui() else { return ERR };
+    if len as usize > gui::MAX_OPS {
+        return ERR;
+    }
+    let Some(data) = super::current().and_then(|p| space_of(p).and_then(|s| s.copy_in(ptr as usize, len as usize))) else { return ERR };
+    let mut g = g.borrow_mut();
+    g.ops = data;
+    g.frame = g.frame.wrapping_add(1);
+    0
+}
+
+fn gui_event(ptr: u64) -> i64 {
+    let Some(g) = my_gui() else { return ERR };
+    let ev = g.borrow_mut().events.pop_front();
+    match ev {
+        Some(e) => {
+            let mut out = [0u8; 20];
+            for (i, v) in e.iter().enumerate() {
+                out[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            if !put(ptr, &out) {
+                return ERR;
+            }
+            1
+        }
+        None => 0,
+    }
+}
+

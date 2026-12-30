@@ -8,4 +8,11 @@ pub const BINS: &[(&str, &[u8])] = &[
     ("spin", include_bytes!("../../../user/bin/spin")),
     ("segv", include_bytes!("../../../user/bin/segv")),
     ("zcalc", include_bytes!("../../../user/bin/zcalc")),
+    ("sh", include_bytes!("../../../user/bin/sh")),
+    ("yes", include_bytes!("../../../user/bin/yes")),
+    ("head", include_bytes!("../../../user/bin/head")),
+    ("sigtest", include_bytes!("../../../user/bin/sigtest")),
+    ("nxtest", include_bytes!("../../../user/bin/nxtest")),
+    ("snake", include_bytes!("../../../user/bin/snake")),
+    ("notes", include_bytes!("../../../user/bin/notes")),
 ];

@@ -232,3 +232,21 @@ impl Notes {
         self.clamp();
     }
 
+    fn button(&self, g: &mut Window, x: i32, y: i32, w: i32, h: i32, label: &str, primary: bool) {
+        let hover = hit(self.mx, self.my, x, y, w, h);
+        if primary {
+            g.fill_round(x, y, w, h, 6, gui::ACCENT, 255);
+            if hover {
+                g.fill_round(x, y, w, h, 6, gui::rgb(255, 255, 255), 40);
+            }
+        } else {
+            g.fill_round(x, y, w, h, 6, gui::RAISED, 255);
+            if hover {
+                g.fill_round(x, y, w, h, 6, gui::ACCENT, 30);
+            }
+            g.ring_round(x, y, w, h, 6, if hover { gui::ACCENT } else { gui::FG }, if hover { 150 } else { 30 });
+        }
+        let tw = gui::text_width(label);
+        g.text_center_y(x + (w - tw) / 2, y, h, label, if primary { gui::ON_ACCENT } else { gui::FG });
+    }
+

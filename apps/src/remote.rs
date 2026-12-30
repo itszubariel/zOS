@@ -237,3 +237,11 @@ impl App for Remote {
     }
 }
 
+impl Drop for Remote {
+    fn drop(&mut self) {
+        if self.pid != 0 {
+            self.gui.borrow_mut().push([gui::EV_CLOSE, 0, 0, 0, 0]);
+            proc::kill_later(self.pid, 1500);
+        }
+    }
+}

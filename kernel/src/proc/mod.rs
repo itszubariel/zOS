@@ -9,9 +9,11 @@ use crate::drivers::pit;
 use crate::fs;
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
+use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::arch::{asm, global_asm};
+use core::cell::RefCell;
 use vm::Space;
 
 global_asm!(
@@ -55,6 +57,18 @@ pub enum State {
     Sleeping(u64),
     WaitInput,
     Exited(i32),
+}
+
+pub struct Console {
+    pub out: Vec<u8>,
+    pub input: VecDeque<u8>,
+    pub eof: bool,
+}
+
+pub type ConsoleRef = Rc<RefCell<Console>>;
+
+pub fn new_console() -> ConsoleRef {
+    Rc::new(RefCell::new(Console { out: Vec::new(), input: VecDeque::new(), eof: false }))
 }
 
 pub struct OpenFile {

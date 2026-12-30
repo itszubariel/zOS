@@ -228,13 +228,32 @@ fn read(fd: u64, ptr: u64, len: u64) -> i64 {
             }
             chunk.len() as i64
         }
-        let Some(p) = super::current() else { return ERR };
-        let n = len.min(p.input.len());
-        let data: Vec<u8> = p.input.drain(..n).collect();
-        if !space_of(p).map(|s| s.copy_out(ptr as usize, &data)).unwrap_or(false) {
-            return ERR;
+        Some(Fd::Pipe(end)) if !end.write => {
+            let pipe = end.pipe.clone();
+            drop(end);
+            loop {
+                {
+                    let mut pb = pipe.borrow_mut();
+                    if !pb.buf.is_empty() {
+                        let n = len.min(pb.buf.len());
+                        let data: Vec<u8> = pb.buf.drain(..n).collect();
+                        drop(pb);
+                        if !put(ptr, &data) {
+                            return ERR;
+                        }
+                        return data.len() as i64;
+                    }
+                    if pb.writers == 0 {
+                        return 0;
+                    }
+                }
+                if super::has_signal() {
+                    return EINTR;
+                }
+                super::block(State::Poll);
+            }
         }
-        return n as i64;
+        _ => ERR,
     }
     let Some(p) = super::current() else { return ERR };
     if fd < 3 {

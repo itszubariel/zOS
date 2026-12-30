@@ -407,6 +407,32 @@ fn d6_status_ok(opts: &[(u16, &[u8])]) -> bool {
     !opts.iter().any(|(c, d)| *c == 13 && d.len() >= 2 && (d[0] != 0 || d[1] != 0))
 }
 
+fn poll_d6(n: &mut Net) {
+    let t = pit::ms();
+    let mut inbox: Vec<Vec<u8>> = Vec::new();
+    {
+        let s = n.sockets.get_mut::<udp::Socket>(n.udp6);
+        while s.can_recv() {
+            if let Ok((d, _)) = s.recv() {
+                inbox.push(d.to_vec());
+            }
+        }
+    }
+    match n.dhcp6.state {
+        D6State::Idle => {
+            if (n.ra_m || n.ra_o) && n.router6.is_some() && t >= n.dhcp6.at {
+                d6_new_xid(n);
+                n.dhcp6.tries = 1;
+                n.dhcp6.at = t + 1500;
+                if n.ra_m {
+                    n.dhcp6.state = D6State::Solicit;
+                    d6_send(n, 1, true);
+                } else {
+                    n.dhcp6.state = D6State::Info;
+                    d6_send(n, 11, false);
+                }
+            }
+        }
     }
 }
 

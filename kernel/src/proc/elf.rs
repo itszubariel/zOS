@@ -57,7 +57,7 @@ pub fn load(space: &mut Space, d: &[u8]) -> Result<Image, &'static str> {
         let src = d.get(off..off.checked_add(filesz).ok_or("bad segment")?).ok_or("segment past end of file")?;
         let mut p = va & !(PAGE - 1);
         while p < end {
-            if !space.map(p, flags & 2 != 0) {
+            if !space.map_ex(p, flags & 2 != 0, flags & 1 != 0) {
                 return Err("out of memory");
             }
             p += PAGE;

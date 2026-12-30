@@ -183,16 +183,50 @@ fn write(fd: u64, ptr: u64, len: u64) -> i64 {
 
 fn read(fd: u64, ptr: u64, len: u64) -> i64 {
     let len = (len as usize).min(MAX_IO);
-    if fd == 0 {
-        loop {
+    match fd_of(fd) {
+        Some(Fd::Stdin) => {
+            loop {
+                let Some(p) = super::current() else { return ERR };
+                {
+                    let c = p.console.borrow();
+                    if !c.input.is_empty() {
+                        break;
+                    }
+                    if c.eof {
+                        return 0;
+                    }
+                }
+                if super::has_signal() {
+                    return EINTR;
+                }
+                super::block(State::WaitInput);
+            }
             let Some(p) = super::current() else { return ERR };
-            if !p.input.is_empty() {
-                break;
+            let data: Vec<u8> = {
+                let mut c = p.console.borrow_mut();
+                let n = len.min(c.input.len());
+                c.input.drain(..n).collect()
+            };
+            if !put(ptr, &data) {
+                return ERR;
             }
-            if p.eof {
-                return 0;
+            data.len() as i64
+        }
+        Some(Fd::File(of)) => {
+            let chunk: Vec<u8> = {
+                let mut o = of.borrow_mut();
+                if o.path.is_some() {
+                    return ERR;
+                }
+                let n = len.min(o.data.len() - o.pos);
+                let v = o.data[o.pos..o.pos + n].to_vec();
+                o.pos += n;
+                v
+            };
+            if !put(ptr, &chunk) {
+                return ERR;
             }
-            super::block(State::WaitInput);
+            chunk.len() as i64
         }
         let Some(p) = super::current() else { return ERR };
         let n = len.min(p.input.len());

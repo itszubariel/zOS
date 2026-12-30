@@ -74,3 +74,66 @@ pub enum Event {
     Close,
 }
 
+fn decode_key(code: u32) -> Option<Key> {
+    if code < 0x11_0000 {
+        return char::from_u32(code).map(Key::Char);
+    }
+    Some(match code - 0x11_0000 {
+        1 => Key::Enter,
+        2 => Key::Backspace,
+        3 => Key::Tab,
+        4 => Key::Esc,
+        5 => Key::Up,
+        6 => Key::Down,
+        7 => Key::Left,
+        8 => Key::Right,
+        9 => Key::Home,
+        10 => Key::End,
+        11 => Key::PageUp,
+        12 => Key::PageDown,
+        13 => Key::Delete,
+        14 => Key::Super,
+        n if (0x100..0x200).contains(&n) => Key::F((n - 0x100) as u8),
+        _ => return None,
+    })
+}
+
+pub struct Window {
+    pub w: i32,
+    pub h: i32,
+    ops: Vec<u8>,
+}
+
+fn text_width_face(s: &str, size: u16, face: u8) -> i32 {
+    syscall(GUI_TEXTW, s.as_ptr() as u64, s.len() as u64, size as u64, face as u64) as i32
+}
+
+pub fn text_width(s: &str) -> i32 {
+    text_width_face(s, UI, SANS)
+}
+
+pub fn text_width_sz(s: &str, size: u16, bold: bool) -> i32 {
+    text_width_face(s, size, if bold { BOLD } else { SANS })
+}
+
+pub fn text_width_mono(s: &str) -> i32 {
+    text_width_face(s, MONO_SIZE, MONO)
+}
+
+impl Window {
+    pub fn open() -> Option<Window> {
+        let mut b = [0u8; 8];
+        if syscall(GUI_INFO, b.as_mut_ptr() as u64, 0, 0, 0) < 0 {
+            return None;
+        }
+        Some(Window {
+            w: i32::from_le_bytes(b[..4].try_into().unwrap()),
+            h: i32::from_le_bytes(b[4..].try_into().unwrap()),
+            ops: Vec::new(),
+        })
+    }
+
+    pub fn set_title(&self, t: &str) {
+        syscall(GUI_TITLE, t.as_ptr() as u64, t.len() as u64, 0, 0);
+    }
+

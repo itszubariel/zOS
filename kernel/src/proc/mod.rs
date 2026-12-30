@@ -740,20 +740,20 @@ pub fn schedule() {
 
 pub fn take_output(pid: u32) -> Vec<u8> {
     match get(pid) {
-        Some(p) => core::mem::take(&mut p.out),
+        Some(p) => core::mem::take(&mut p.console.borrow_mut().out),
         None => Vec::new(),
     }
 }
 
 pub fn send_input(pid: u32, data: &[u8]) {
     if let Some(p) = get(pid) {
-        p.input.extend(data.iter().copied());
+        p.console.borrow_mut().input.extend(data.iter().copied());
     }
 }
 
 pub fn close_input(pid: u32) {
     if let Some(p) = get(pid) {
-        p.eof = true;
+        p.console.borrow_mut().eof = true;
     }
 }
 

@@ -203,6 +203,26 @@ pub fn dup2(old: i32, new: i32) -> bool {
     syscall(DUP2, old as u64, new as u64, 0, 0) >= 0
 }
 
+pub fn kill(pid: u32, sig: i32) -> bool {
+    syscall(KILL, pid as u64, sig as u64, 0, 0) == 0
+}
+
+pub fn on_signal(sig: i32, handler: extern "C" fn(i32)) -> bool {
+    syscall(SIGACTION, sig as u64, handler as usize as u64, ulib_restorer as usize as u64, 0) == 0
+}
+
+pub fn ignore_signal(sig: i32) -> bool {
+    syscall(SIGACTION, sig as u64, 1, ulib_restorer as usize as u64, 0) == 0
+}
+
+pub fn default_signal(sig: i32) -> bool {
+    syscall(SIGACTION, sig as u64, 0, ulib_restorer as usize as u64, 0) == 0
+}
+
+unsafe extern "C" {
+    fn ulib_restorer();
+}
+
 pub fn read_line() -> Option<String> {
     let mut line = Vec::new();
     let mut b = [0u8; 1];
@@ -283,6 +303,11 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 
 global_asm!(
     r#"
+.section .text.ulib_restorer,"ax"
+.global ulib_restorer
+ulib_restorer:
+    mov eax, 22
+    int 0x80
 .section .text._start,"ax"
 .global _start
 _start:

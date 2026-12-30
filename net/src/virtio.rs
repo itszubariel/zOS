@@ -166,6 +166,32 @@ fn bar_base(d: &pci::Dev, bar: u8) -> Option<usize> {
     Some(base as usize)
 }
 
+fn find_caps(d: &pci::Dev) -> Caps {
+    let mut c = Caps { common: None, notify: None, devcfg: None };
+    if pci::read32(d, 0x04) >> 16 & 0x10 == 0 {
+        return c;
+    }
+    let mut p = (pci::read32(d, 0x34) & 0xFC) as u8;
+    let mut guard = 0;
+    while p != 0 && guard < 48 {
+        let h = pci::read32(d, p);
+        if h & 0xFF == 0x09 {
+            let cfg_type = (h >> 24) as u8;
+            let bar = (pci::read32(d, p + 4) & 0xFF) as u8;
+            let off = pci::read32(d, p + 8);
+            match cfg_type {
+                1 => c.common = Some((bar, off)),
+                2 => c.notify = Some((bar, off, pci::read32(d, p + 16))),
+                4 => c.devcfg = Some((bar, off)),
+                _ => {}
+            }
+        }
+        p = (h >> 8 & 0xFC) as u8;
+        guard += 1;
+    }
+    c
+}
+
 impl VirtioNet {
     pub fn probe() -> Option<VirtioNet> {
         let d = pci::find(|d| d.vendor == 0x1AF4 && d.device == 0x1000)?;

@@ -465,3 +465,23 @@ fn getcwd(buf: u64, cap: u64) -> i64 {
     }
     n as i64
 }
+
+fn my_gui() -> Option<gui::GuiRef> {
+    super::current().and_then(|p| p.gui.clone())
+}
+
+fn gui_info(ptr: u64) -> i64 {
+    let Some(g) = my_gui() else { return ERR };
+    let (w, h) = {
+        let g = g.borrow();
+        (g.w, g.h)
+    };
+    let mut out = [0u8; 8];
+    out[..4].copy_from_slice(&w.to_le_bytes());
+    out[4..].copy_from_slice(&h.to_le_bytes());
+    if !put(ptr, &out) {
+        return ERR;
+    }
+    0
+}
+

@@ -31,7 +31,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
-use smoltcp::socket::{dhcpv4, dns, icmp, raw, tcp};
+use smoltcp::socket::{dhcpv4, dns, icmp, raw, tcp, udp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{
     EthernetAddress, HardwareAddress, Icmpv4Packet, Icmpv4Repr, Icmpv6Packet, Icmpv6Message, IpCidr, IpEndpoint,
@@ -67,6 +67,31 @@ pub struct Net {
     rs_sent: u8,
     rs_at: u64,
     next_port: u16,
+    pub dns6: Vec<Ipv6Address>,
+    pub router6: Option<Ipv6Address>,
+    pub dhcp6: D6,
+    udp6: SocketHandle,
+    ra_m: bool,
+    ra_o: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum D6State {
+    Idle,
+    Solicit,
+    Request,
+    Info,
+    Done,
+    Failed,
+}
+
+pub struct D6 {
+    pub state: D6State,
+    pub lease: Option<Ipv6Address>,
+    xid: [u8; 3],
+    tries: u8,
+    at: u64,
+    server: Vec<u8>,
 }
 
 static NET: Global<Net> = Global::new();
@@ -108,7 +133,17 @@ pub fn init() -> bool {
         raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 4], vec![0u8; 2048]),
         raw::PacketBuffer::new(vec![raw::PacketMetadata::EMPTY; 2], vec![0u8; 256]),
     ));
-    NET.set(Net { dev, iface, sockets, dhcp, dns, mac, cfg: None, link_local, v6: None, raw6, rs_sent: 0, rs_at: 0, next_port: 49200 });
+    let mut udp6 = udp::Socket::new(
+        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 4], vec![0u8; 2048]),
+        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 4], vec![0u8; 1024]),
+    );
+    let _ = udp6.bind(546);
+    let udp6 = sockets.add(udp6);
+    let d6 = D6 { state: D6State::Idle, lease: None, xid: [0; 3], tries: 0, at: 0, server: Vec::new() };
+    NET.set(Net {
+        dev, iface, sockets, dhcp, dns, mac, cfg: None, link_local, v6: None, raw6, rs_sent: 0, rs_at: 0, next_port: 49200,
+        dns6: Vec::new(), router6: None, dhcp6: d6, udp6, ra_m: false, ra_o: false,
+    });
     true
 }
 
@@ -161,16 +196,13 @@ pub fn poll() {
                     n.iface.routes_mut().remove_default_ipv4_route();
                 }
             }
-            let mut servers: Vec<IpAddress> = c.dns.iter().map(|d| IpAddress::Ipv4(*d)).collect();
-            if servers.is_empty() {
-                servers.push(IpAddress::Ipv4(Ipv4Address::new(1, 1, 1, 1)));
-            }
-            n.sockets.get_mut::<dns::Socket>(n.dns).update_servers(&servers);
             kernel::arch::dbg(&format!("dhcp: {}/{}\n", c.ip, c.prefix));
             n.cfg = Some(c);
+            refresh_dns(n);
         }
         Some(None) => {
             n.cfg = None;
+            refresh_dns(n);
             n.iface.update_ip_addrs(|a| {
                 let keep: Vec<IpCidr> = a.iter().copied().filter(|c| matches!(c.address(), IpAddress::Ipv6(_))).collect();
                 a.clear();
@@ -184,6 +216,22 @@ pub fn poll() {
     poll_v6(n);
     run_tasks();
     n.iface.poll(now(), &mut n.dev, &mut n.sockets);
+}
+
+fn refresh_dns(n: &mut Net) {
+    let mut servers: Vec<IpAddress> = Vec::new();
+    if let Some(c) = &n.cfg {
+        for d in &c.dns {
+            servers.push(IpAddress::Ipv4(*d));
+        }
+        if servers.is_empty() {
+            servers.push(IpAddress::Ipv4(Ipv4Address::new(1, 1, 1, 1)));
+        }
+    }
+    for d in &n.dns6 {
+        servers.push(IpAddress::Ipv6(*d));
+    }
+    n.sockets.get_mut::<dns::Socket>(n.dns).update_servers(&servers);
 }
 
 pub fn eui64(prefix: &Ipv6Address, mac: &[u8; 6]) -> Ipv6Address {
@@ -260,7 +308,16 @@ fn poll_v6(n: &mut Net) {
         let mut router = [0u8; 16];
         router.copy_from_slice(&p[8..24]);
         let router = Ipv6Address::from(router);
+        let flags = p[45];
         let lifetime = u16::from_be_bytes([p[46], p[47]]);
+        if lifetime > 0 && n.router6 != Some(router) {
+            let _ = n.iface.routes_mut().add_default_ipv6_route(router);
+            n.router6 = Some(router);
+        }
+        n.ra_m = flags & 0x80 != 0;
+        n.ra_o = flags & 0x40 != 0;
+        let mut rdnss: Vec<Ipv6Address> = Vec::new();
+        let mut have_rdnss = false;
         let mut i = 56;
         while i + 2 <= p.len() {
             let (ty, len) = (p[i], p[i + 1] as usize * 8);
@@ -275,15 +332,187 @@ fn poll_v6(n: &mut Net) {
                     n.iface.update_ip_addrs(|a| {
                         let _ = a.push(IpCidr::new(IpAddress::Ipv6(addr), 64));
                     });
-                    if lifetime > 0 {
-                        let _ = n.iface.routes_mut().add_default_ipv6_route(router);
-                    }
                     kernel::arch::dbg(&format!("slaac: {}\n", addr));
                     n.v6 = Some(V6 { addr, prefix: 64, router });
                 }
             }
+            if ty == 25 && len >= 24 {
+                let life = u32::from_be_bytes([p[i + 4], p[i + 5], p[i + 6], p[i + 7]]);
+                let mut k = i + 8;
+                while k + 16 <= i + len {
+                    let mut o = [0u8; 16];
+                    o.copy_from_slice(&p[k..k + 16]);
+                    if life > 0 {
+                        rdnss.push(Ipv6Address::from(o));
+                    }
+                    have_rdnss = true;
+                    k += 16;
+                }
+            }
             i += len;
         }
+        if have_rdnss && n.dns6 != rdnss {
+            kernel::arch::dbg(&format!("rdnss: {} server(s)\n", rdnss.len()));
+            n.dns6 = rdnss;
+            refresh_dns(n);
+        }
+    }
+    poll_d6(n);
+}
+
+fn d6_options(mut d: &[u8]) -> Vec<(u16, &[u8])> {
+    let mut out = Vec::new();
+    while d.len() >= 4 {
+        let code = u16::from_be_bytes([d[0], d[1]]);
+        let len = u16::from_be_bytes([d[2], d[3]]) as usize;
+        if 4 + len > d.len() {
+            break;
+        }
+        out.push((code, &d[4..4 + len]));
+        d = &d[4 + len..];
+    }
+    out
+}
+
+fn d6_push(buf: &mut Vec<u8>, code: u16, data: &[u8]) {
+    buf.extend_from_slice(&code.to_be_bytes());
+    buf.extend_from_slice(&(data.len() as u16).to_be_bytes());
+    buf.extend_from_slice(data);
+}
+
+fn d6_send(n: &mut Net, kind: u8, ia: bool) {
+    let mut m = vec![kind, n.dhcp6.xid[0], n.dhcp6.xid[1], n.dhcp6.xid[2]];
+    let mut duid = vec![0u8, 3, 0, 1];
+    duid.extend_from_slice(&n.mac);
+    d6_push(&mut m, 1, &duid);
+    if !n.dhcp6.server.is_empty() && kind == 3 {
+        let sid = n.dhcp6.server.clone();
+        d6_push(&mut m, 2, &sid);
+    }
+    d6_push(&mut m, 8, &[0, 0]);
+    d6_push(&mut m, 6, &[0, 23]);
+    if ia {
+        d6_push(&mut m, 3, &[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    let dst = IpEndpoint::new(IpAddress::Ipv6(Ipv6Address::new(0xff02, 0, 0, 0, 0, 0, 1, 2)), 547);
+    let _ = n.sockets.get_mut::<udp::Socket>(n.udp6).send_slice(&m, dst);
+}
+
+fn d6_new_xid(n: &mut Net) {
+    let r = kernel::arch::rdtsc();
+    n.dhcp6.xid = [(r >> 8) as u8, (r >> 16) as u8, (r >> 24) as u8];
+}
+
+fn d6_status_ok(opts: &[(u16, &[u8])]) -> bool {
+    !opts.iter().any(|(c, d)| *c == 13 && d.len() >= 2 && (d[0] != 0 || d[1] != 0))
+}
+
+fn poll_d6(n: &mut Net) {
+    let t = pit::ms();
+    let mut inbox: Vec<Vec<u8>> = Vec::new();
+    {
+        let s = n.sockets.get_mut::<udp::Socket>(n.udp6);
+        while s.can_recv() {
+            if let Ok((d, _)) = s.recv() {
+                inbox.push(d.to_vec());
+            }
+        }
+    }
+    match n.dhcp6.state {
+        D6State::Idle => {
+            if (n.ra_m || n.ra_o) && n.router6.is_some() && t >= n.dhcp6.at {
+                d6_new_xid(n);
+                n.dhcp6.tries = 1;
+                n.dhcp6.at = t + 1500;
+                if n.ra_m {
+                    n.dhcp6.state = D6State::Solicit;
+                    d6_send(n, 1, true);
+                } else {
+                    n.dhcp6.state = D6State::Info;
+                    d6_send(n, 11, false);
+                }
+            }
+        }
+        D6State::Solicit | D6State::Request | D6State::Info => {
+            let state = n.dhcp6.state;
+            for m in inbox {
+                if m.len() < 4 || m[1..4] != n.dhcp6.xid {
+                    continue;
+                }
+                let opts = d6_options(&m[4..]);
+                if !d6_status_ok(&opts) {
+                    continue;
+                }
+                match (state, m[0]) {
+                    (D6State::Solicit, 2) => {
+                        if let Some((_, sid)) = opts.iter().find(|(c, _)| *c == 2) {
+                            n.dhcp6.server = sid.to_vec();
+                            n.dhcp6.state = D6State::Request;
+                            n.dhcp6.tries = 1;
+                            n.dhcp6.at = t + 1500;
+                            d6_send(n, 3, true);
+                            break;
+                        }
+                    }
+                    (D6State::Request, 7) | (D6State::Info, 7) => {
+                        for (c, d) in &opts {
+                            if *c == 23 {
+                                let mut v: Vec<Ipv6Address> = Vec::new();
+                                for ch in d.chunks_exact(16) {
+                                    let mut o = [0u8; 16];
+                                    o.copy_from_slice(ch);
+                                    v.push(Ipv6Address::from(o));
+                                }
+                                if !v.is_empty() {
+                                    for x in v {
+                                        if !n.dns6.contains(&x) {
+                                            n.dns6.push(x);
+                                        }
+                                    }
+                                }
+                            }
+                            if *c == 3 && d.len() >= 12 {
+                                for (sc, sd) in d6_options(&d[12..]) {
+                                    if sc == 5 && sd.len() >= 24 {
+                                        let mut o = [0u8; 16];
+                                        o.copy_from_slice(&sd[..16]);
+                                        let addr = Ipv6Address::from(o);
+                                        let same = n.v6.map(|v| v.addr.octets()[..8] == o[..8]).unwrap_or(false);
+                                        let prefix = if same { 64 } else { 128 };
+                                        n.iface.update_ip_addrs(|a| {
+                                            let _ = a.push(IpCidr::new(IpAddress::Ipv6(addr), prefix));
+                                        });
+                                        n.dhcp6.lease = Some(addr);
+                                        if n.v6.is_none() {
+                                            n.v6 = Some(V6 { addr, prefix, router: n.router6.unwrap_or(Ipv6Address::UNSPECIFIED) });
+                                        }
+                                        kernel::arch::dbg(&format!("dhcpv6: {}\n", addr));
+                                    }
+                                }
+                            }
+                        }
+                        refresh_dns(n);
+                        n.dhcp6.state = D6State::Done;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if matches!(n.dhcp6.state, D6State::Solicit | D6State::Request | D6State::Info) && t >= n.dhcp6.at {
+                if n.dhcp6.tries >= 4 {
+                    n.dhcp6.state = D6State::Failed;
+                } else {
+                    n.dhcp6.tries += 1;
+                    n.dhcp6.at = t + 1500 * n.dhcp6.tries as u64;
+                    match n.dhcp6.state {
+                        D6State::Solicit => d6_send(n, 1, true),
+                        D6State::Request => d6_send(n, 3, true),
+                        _ => d6_send(n, 11, false),
+                    }
+                }
+            }
+        }
+        D6State::Done | D6State::Failed => {}
     }
 }
 
@@ -358,7 +587,7 @@ async fn resolve_kind(host: &str, kind: smoltcp::wire::DnsQueryType) -> Result<I
     }
     let q = {
         let n = net();
-        if n.cfg.is_none() {
+        if n.cfg.is_none() && n.dns6.is_empty() {
             return Err("network not configured yet (waiting for DHCP)".into());
         }
         let cx = n.iface.context();

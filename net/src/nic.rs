@@ -43,7 +43,7 @@ impl Nic {
         match self {
             Nic::E1000(_) => "Intel e1000",
             Nic::Rtl8139(_) => "Realtek RTL8139",
-            Nic::Virtio(_) => "virtio-net",
+            Nic::Virtio(d) => if d.modern() { "virtio-net (1.0)" } else { "virtio-net (legacy)" },
         }
     }
 }

@@ -147,6 +147,15 @@ impl Drop for OpenFile {
     }
 }
 
+#[derive(Clone)]
+pub enum Fd {
+    Stdin,
+    Stdout,
+    Stderr,
+    File(Rc<RefCell<OpenFile>>),
+    Pipe(PipeEnd),
+}
+
 pub struct Process {
     pub pid: u32,
     pub name: String,

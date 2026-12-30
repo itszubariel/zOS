@@ -442,6 +442,20 @@ fn stat(ptr: u64, len: u64) -> i64 {
     ((fs::fs().size(&path) as i64) << 1) | dir as i64
 }
 
+fn chdir(ptr: u64, len: u64) -> i64 {
+    let Some(path) = path_arg(ptr, len) else { return ERR };
+    if !fs::fs().is_dir(&path) {
+        return ERR;
+    }
+    match super::current() {
+        Some(p) => {
+            p.cwd = path;
+            0
+        }
+        None => ERR,
+    }
+}
+
 fn getcwd(buf: u64, cap: u64) -> i64 {
     let Some(p) = super::current() else { return ERR };
     let c = p.cwd.clone();

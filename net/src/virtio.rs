@@ -360,14 +360,15 @@ impl VirtioNet {
     pub fn send(&mut self, data: &[u8]) {
         self.reclaim();
         let Some(id) = self.tx_free.pop() else { return };
-        let len = data.len().min(BUF - HDR);
+        let hdr = self.hdr;
+        let len = data.len().min(BUF - hdr);
         unsafe {
             let b = self.tx.buf(id as usize);
-            core::ptr::write_bytes(b, 0, HDR);
-            core::ptr::copy_nonoverlapping(data.as_ptr(), b.add(HDR), len);
+            core::ptr::write_bytes(b, 0, hdr);
+            core::ptr::copy_nonoverlapping(data.as_ptr(), b.add(hdr), len);
         }
-        self.tx.set_desc(id as usize, self.tx.buf(id as usize) as u64, (HDR + len) as u32, 0);
+        self.tx.set_desc(id as usize, self.tx.buf(id as usize) as u64, (hdr + len) as u32, 0);
         self.tx.push_avail(id);
-        outw(self.io + QUEUE_NOTIFY, 1);
+        self.kick(1);
     }
 }

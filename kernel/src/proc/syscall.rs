@@ -328,16 +328,28 @@ fn pipe(ptr: u64) -> i64 {
     0
 }
 
-fn close(fd: u64) -> i64 {
+fn dup2(old: u64, new: u64) -> i64 {
     let Some(p) = super::current() else { return ERR };
-    if fd < 3 {
+    let Some(fd) = p.fds.get(old as usize).and_then(|x| x.clone()) else { return ERR };
+    if new as usize >= super::MAX_FDS {
         return ERR;
     }
-    match p.files.get_mut(fd as usize - 3).and_then(|x| x.take()) {
-        Some(of) => {
-            if let Some(path) = of.path {
-                let r = if of.append { fs::fs().append(&path, &of.data) } else { fs::fs().write(&path, &of.data) };
-                return r.map(|_| 0).unwrap_or(ERR);
+    if old == new {
+        return new as i64;
+    }
+    while p.fds.len() <= new as usize {
+        p.fds.push(None);
+    }
+    let prev = p.fds[new as usize].take();
+    if let Some(Fd::File(rc)) = prev {
+        if Rc::strong_count(&rc) == 1 {
+            let _ = rc.borrow_mut().flush();
+        }
+    }
+    p.fds[new as usize] = Some(fd);
+    new as i64
+}
+
             }
             0
         }

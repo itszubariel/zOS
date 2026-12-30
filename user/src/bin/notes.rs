@@ -61,3 +61,37 @@ impl Notes {
         }
     }
 
+    fn load(&mut self, p: &str) {
+        match ulib::read_file(p) {
+            Some(d) => {
+                self.lines = d.split(|&b| b == b'\n').map(|l| l.to_vec()).collect();
+                if self.lines.len() > 1 && self.lines.last().map(|l| l.is_empty()).unwrap_or(false) {
+                    self.lines.pop();
+                }
+                if self.lines.is_empty() {
+                    self.lines.push(Vec::new());
+                }
+                self.path = Some(p.to_string());
+                self.status = alloc::format!("Opened {}", basename(p));
+            }
+            None => {
+                self.path = Some(p.to_string());
+                self.status = String::from("New file");
+            }
+        }
+    }
+
+    fn unique_name() -> String {
+        let first = "/home/guest/untitled.txt".to_string();
+        if ulib::stat(&first).is_none() {
+            return first;
+        }
+        for i in 2.. {
+            let n = alloc::format!("/home/guest/untitled {}.txt", i);
+            if ulib::stat(&n).is_none() {
+                return n;
+            }
+        }
+        first
+    }
+

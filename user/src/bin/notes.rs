@@ -22,3 +22,42 @@ fn basename(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
 }
 
+struct Notes {
+    path: Option<String>,
+    lines: Vec<Vec<u8>>,
+    cx: usize,
+    cy: usize,
+    top: usize,
+    left: usize,
+    modified: bool,
+    status: String,
+    mx: i32,
+    my: i32,
+    rows: usize,
+    cols: usize,
+    blink: bool,
+    last_blink: u64,
+    focused: bool,
+}
+
+impl Notes {
+    fn blank() -> Notes {
+        Notes {
+            path: None,
+            lines: vec![Vec::new()],
+            cx: 0,
+            cy: 0,
+            top: 0,
+            left: 0,
+            modified: false,
+            status: String::from("Ctrl+S to save"),
+            mx: -1,
+            my: -1,
+            rows: 10,
+            cols: 40,
+            blink: true,
+            last_blink: 0,
+            focused: true,
+        }
+    }
+

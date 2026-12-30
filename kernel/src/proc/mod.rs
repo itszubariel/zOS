@@ -126,6 +126,27 @@ pub struct OpenFile {
     pub append: bool,
 }
 
+impl OpenFile {
+    pub fn flush(&mut self) -> Result<(), &'static str> {
+        match self.path.take() {
+            Some(path) => {
+                if self.append {
+                    fs::fs().append(&path, &self.data)
+                } else {
+                    fs::fs().write(&path, &self.data)
+                }
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for OpenFile {
+    fn drop(&mut self) {
+        let _ = self.flush();
+    }
+}
+
 pub struct Process {
     pub pid: u32,
     pub name: String,

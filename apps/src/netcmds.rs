@@ -43,10 +43,21 @@ pub fn ifconfig(t: &mut Terminal) {
     }
     t.print_c("  inet6   ", R_DIM);
     t.print(&format!("{}/64  (link-local)\n", n.link_local));
+    if let Some(a) = n.dhcp6.lease {
+        if n.v6.map(|v| v.addr) != Some(a) {
+            t.print_c("  inet6   ", R_DIM);
+            t.print(&format!("{}  (DHCPv6)\n", a));
+        }
+    }
+    for d in &n.dns6 {
+        t.print_c("  dns6    ", R_DIM);
+        t.print(&format!("{}\n", d));
+    }
     match &n.v6 {
         Some(v) => {
             t.print_c("  inet6   ", R_DIM);
-            t.print(&format!("{}/{}\n", v.addr, v.prefix));
+            let tag = if n.dhcp6.lease == Some(v.addr) { "  (DHCPv6)" } else { "" };
+            t.print(&format!("{}/{}{}\n", v.addr, v.prefix, tag));
             t.print_c("  router6 ", R_DIM);
             t.print(&format!("{}\n", v.router));
         }

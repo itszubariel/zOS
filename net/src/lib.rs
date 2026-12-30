@@ -587,7 +587,7 @@ async fn resolve_kind(host: &str, kind: smoltcp::wire::DnsQueryType) -> Result<I
     }
     let q = {
         let n = net();
-        if n.cfg.is_none() {
+        if n.cfg.is_none() && n.dns6.is_empty() {
             return Err("network not configured yet (waiting for DHCP)".into());
         }
         let cx = n.iface.context();

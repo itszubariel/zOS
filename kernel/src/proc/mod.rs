@@ -839,3 +839,21 @@ pub fn grow_brk(p: &mut Process, to: usize) -> bool {
 pub fn space_of(p: &mut Process) -> Option<&mut Space> {
     p.space.as_mut()
 }
+
+pub fn child_state(parent: u32, want: i64) -> (bool, Option<(u32, i32)>) {
+    let mut any = false;
+    for q in procs().iter_mut() {
+        if q.ppid != parent || q.reaped {
+            continue;
+        }
+        if want > 0 && q.pid as i64 != want {
+            continue;
+        }
+        any = true;
+        if let State::Exited(c) = q.state {
+            q.reaped = true;
+            return (true, Some((q.pid, c)));
+        }
+    }
+    (any, None)
+}

@@ -37,34 +37,64 @@ export function CoresScene() {
 }
 
 export function ScreensScene() {
+  const box = useRef<HTMLDivElement>(null);
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    box.current?.style.setProperty("--px", String(((e.clientX - r.left) / r.width - 0.5) * 2));
+    box.current?.style.setProperty("--py", String(((e.clientY - r.top) / r.height - 0.5) * 2));
+  };
   return (
-    <Pinned id="screens" vh={520} tone="cyan" eyebrow="0xffff_8000_00a0_0000 / desktop" title="Windows, panel, launcher, browser.">
+    <Pinned id="screens" vh={520} tone="cyan" title="Windows, panel, launcher, browser.">
       {(p, reduced) => {
         if (reduced) return <Screens />;
         const n = shots.length;
-        const i = Math.min(n - 1, Math.floor(p * n));
-        const local = p * n - i;
+        const raw = Math.min(n - 1, p * n * 0.999);
+        const fl = Math.floor(raw);
+        const fr = seg(raw - fl, 0.3, 0.8);
+        const pos = Math.min(n - 1, fl + fr * fr * (3 - 2 * fr));
+        const i = Math.min(n - 1, Math.round(pos));
         const s = shots[i];
         return (
-          <div className="grid h-full grid-rows-[auto_minmax(0,1fr)] gap-3">
-            <div className="flex gap-5 self-start overflow-hidden">
-              {shots.map((x, k) => (
-                <div key={x.id} className={`flex shrink-0 items-baseline gap-2 whitespace-nowrap border-l-2 py-1 pl-3 font-mono transition-all duration-300 ${k === i ? "border-accent text-fg" : "border-line text-muted"}`}>
-                  <span className={`text-[11px] ${k === i ? "text-accent" : ""}`}>{String(k + 1).padStart(2, "0")}</span>
-                  <span className={`${k === i ? "text-[14px] lg:text-[15px]" : "text-[12px] lg:text-[13px]"} transition-all`}>{x.label}</span>
-                </div>
-              ))}
-              
-            </div>
-            <div className="flex min-h-0 flex-col">
-              <div className="min-h-0 flex-1" style={{ perspective: "1400px" }}>
-                <div key={s.id} className="shot-in mx-auto h-full max-w-[min(100%,calc((100svh-25rem)*1.78))]" style={{ transform: `rotateY(${(local - 0.5) * -5}deg) rotateX(${(local - 0.5) * 2}deg) scale(${0.97 + Math.sin(local * Math.PI) * 0.03})`, transition: "transform .15s linear" }}>
-                  <Window title={s.title}>
-                    <Image src={`/screens/${s.id}-hd.png`} alt={s.alt} width={1920} height={1080} sizes="(min-width: 1152px) 880px, 100vw" className="block h-auto w-full" priority={i === 0} />
-                  </Window>
+          <div className="grid h-full grid-rows-[minmax(0,1fr)_auto] gap-4 lg:grid-cols-[4fr_8fr] lg:grid-rows-1 lg:gap-10">
+            <div className="relative order-1 min-h-0 lg:order-2 [container-type:size]" onPointerMove={onMove}>
+              <div ref={box} className="absolute inset-0" style={{ perspective: "1700px", ["--px" as string]: 0, ["--py" as string]: 0 }}>
+                <div className="absolute inset-0 transition-transform duration-200 ease-out [transform-style:preserve-3d]" style={{ transform: "rotateX(calc(4deg - var(--py) * 3deg)) rotateY(calc(-8deg + var(--px) * 5deg))" }}>
+                  {shots.map((x, k) => {
+                    const d = k - pos;
+                    const t = Math.min(1, Math.max(0, -d));
+                    const behind = Math.max(0, d);
+                    const transform =
+                      d <= 0
+                        ? `translate(calc(-50% - ${t * 46}cqw), calc(-50% + ${t * 10}cqh)) translateZ(${t * 120}px) rotate(${-t * 9}deg)`
+                        : `translate(calc(-50% + ${behind * 4.5}cqw), calc(-50% - ${behind * 6}cqh)) translateZ(${-behind * 70}px) scale(${1 - behind * 0.04})`;
+                    const opacity = d <= 0 ? Math.max(0, 1 - t * 1.25) : Math.max(0, 1 - behind * 0.22);
+                    return (
+                      <div
+                        key={x.id}
+                        className="absolute left-1/2 top-1/2 [filter:drop-shadow(8px_8px_0_color-mix(in_srgb,var(--c-accent)_14%,transparent))]"
+                        style={{ width: "min(86cqw, 150cqh)", transform, opacity, zIndex: n - k, transition: "transform .12s linear" }}
+                      >
+                        <ShotFrame title={x.title}>
+                          <Image src={`/screens/${x.id}-hd.png`} alt={x.alt} width={1920} height={1080} sizes="(min-width: 1152px) 760px, 90vw" className="block h-auto w-full" priority={k === 0} />
+                        </ShotFrame>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-              <p key={s.id} className="rise mt-3 max-w-2xl text-[14px] leading-relaxed text-muted md:text-[15px]">{s.text}</p>
+            </div>
+            <div className="order-2 flex flex-col justify-center lg:order-1">
+              <ol className="hidden gap-1 lg:grid">
+                {shots.map((x, k) => (
+                  <li key={x.id} className={`flex items-center gap-3 border-l-4 py-1.5 pl-3 font-display text-[22px] font-bold tracking-[-0.02em] transition-all duration-300 ${k === i ? "border-accent text-fg" : "border-line text-muted/60"}`}>
+                    {x.label}
+                  </li>
+                ))}
+              </ol>
+              <p key={s.id} className="hb-rise text-[14px] leading-relaxed text-muted md:text-[15px] lg:mt-6">
+                <span className="font-display text-[17px] font-bold text-fg lg:hidden">{s.label}. </span>
+                {s.text}
+              </p>
             </div>
           </div>
         );

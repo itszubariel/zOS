@@ -10,10 +10,10 @@ const tones = {
 
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: keyof typeof tones }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-sm border border-line bg-raised px-2 py-0.5 font-mono text-[12px] font-medium ${tones[tone]}`}
-    >
-      {children}
+    <span className="pix inline-flex bg-line-strong p-px">
+      <span className={`pix inline-flex items-center gap-1.5 bg-raised px-2.5 py-0.5 font-mono text-[12px] font-medium ${tones[tone]}`}>
+        {children}
+      </span>
     </span>
   );
 }

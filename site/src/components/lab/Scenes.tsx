@@ -190,31 +190,36 @@ export function HistoryScene({ items }: { items: { version: string; tagline: str
     return () => ro.disconnect();
   }, []);
   return (
-    <Pinned id="history" vh={420} tone="amber" eyebrow="history" title="Built in the open, one release at a time.">
+    <Pinned id="history" vh={420} tone="amber" title="Built in the open, one release at a time.">
       {(p, reduced) => {
         const k = items.length;
         const e = seg(p, 0.04, 0.96);
         const active = Math.min(k - 1, Math.round(e * (k - 1)));
         return (
-          <div className="flex h-full flex-col justify-center gap-6">
-            <div className="relative select-none font-mono text-[22vw] font-semibold leading-none tracking-tighter text-line md:text-[170px]" aria-hidden="true">
-              <span key={active} className="rise block text-transparent" style={{ WebkitTextStroke: "2px var(--c-accent)" }}>
+          <div className="flex h-full flex-col justify-center gap-5 md:gap-8">
+            <div className="select-none font-display text-[26vw] font-extrabold leading-[0.85] tracking-[-0.05em] md:text-[190px]" aria-hidden="true">
+              <span key={active} className="hb-rise block text-transparent" style={{ WebkitTextStroke: "2px var(--c-accent)" }}>
                 {items[active].version}
               </span>
             </div>
-            <div ref={view} className={reduced ? "overflow-x-auto" : "overflow-hidden"}>
-              <div ref={track} className="flex w-max gap-3" style={{ transform: reduced ? undefined : `translateX(${-e * dist}px)` }}>
+            <div ref={view} className={reduced ? "overflow-x-auto pb-3" : "overflow-hidden"}>
+              <div ref={track} className="relative flex w-max gap-4 pt-5" style={{ transform: reduced ? undefined : `translateX(${-e * dist}px)` }}>
+                <span className="absolute inset-x-0 top-[9px] h-[2px] bg-line-strong" aria-hidden="true" />
                 {items.map((r, i) => (
-                  <div key={r.version} className={`w-[min(72vw,280px)] shrink-0 rounded-md border p-4 transition-all duration-300 ${i === active ? "-translate-y-2 border-accent bg-raised" : "border-line bg-surface"}`}>
-                    <p className={`font-mono text-[13px] ${i === active ? "text-accent" : "text-muted"}`}>v{r.version}</p>
-                    <p className={`mt-2 text-[14px] leading-snug ${i === active ? "text-fg" : "text-muted"}`}>{r.tagline}</p>
+                  <div key={r.version} className="relative w-[min(72vw,270px)] shrink-0">
+                    <span className={`absolute -top-5 left-0 block size-[18px] border-2 transition-all duration-300 ${i === active ? "border-accent bg-accent" : i < active ? "border-line-strong bg-line-strong" : "border-line-strong bg-canvas"}`} aria-hidden="true" />
+                    <div className={`pix mt-3 border p-4 transition-all duration-300 ${i === active ? "-translate-y-1 border-accent bg-raised" : "border-line bg-surface"}`}>
+                      <p className={`font-mono text-[14px] ${i === active ? "text-accent" : "text-muted"}`}>v{r.version}</p>
+                      {r.date && <p className="font-mono text-[12px] text-muted">{niceDate(r.date)}</p>}
+                      <p className={`mt-2 text-[14px] leading-snug ${i === active ? "text-fg" : "text-muted"}`}>{r.tagline}</p>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
             <div>
               <Button href="/docs/changelog" variant="secondary" size="sm">
-                Full changelog
+                Read the full changelog
               </Button>
             </div>
           </div>
@@ -224,44 +229,49 @@ export function HistoryScene({ items }: { items: { version: string; tagline: str
   );
 }
 
+const Mark = ({ ok }: { ok: boolean }) =>
+  ok ? (
+    <span className="mt-[3px] grid size-5 shrink-0 place-items-center bg-ok text-canvas" aria-label="works">
+      <svg viewBox="0 0 8 8" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" shapeRendering="crispEdges" aria-hidden="true">
+        <path d="M1 4l2 2 4-4" />
+      </svg>
+    </span>
+  ) : (
+    <span className="mt-[3px] grid size-5 shrink-0 place-items-center border-2 border-amber text-amber" aria-label="not yet">
+      <span className="block h-[2px] w-2 bg-amber" />
+    </span>
+  );
+
 export function HonestScene({ works, notYet }: { works: string[]; notYet: string[] }) {
+  const [ref, seen] = useInView<HTMLDivElement>(0.12);
+  const col = (title: string, sub: string, list: string[], ok: boolean, cls: string) => (
+    <div className={`pix border bg-surface p-5 md:p-8 ${ok ? "border-ok/40" : "border-line-strong"}`}>
+      <div className="mb-5 flex items-baseline justify-between gap-4 border-b border-line pb-4">
+        <h3 className={`font-display text-[28px] font-extrabold leading-none tracking-[-0.03em] md:text-[36px] ${cls}`}>{title}</h3>
+        <span className="font-mono text-[13px] tabular-nums text-muted">{list.length}</span>
+      </div>
+      <p className="mb-4 text-[14px] text-muted">{sub}</p>
+      <ul>
+        {list.map((w, i) => (
+          <li key={w} className="hb-in flex gap-3 border-t border-line py-3 text-[15px] leading-snug first:border-t-0 md:text-[16px]" style={{ transitionDelay: `${i * 70}ms` }}>
+            <Mark ok={ok} />
+            <span>{w}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
   return (
-    <Pinned id="honest" vh={380} tone="cyan" eyebrow="honest" title="What works, and what does not yet.">
-      {(p) => {
-        const e = seg(p, 0.04, 0.82);
-        const kw = Math.floor(e * (works.length + 1));
-        const kn = Math.floor(e * (notYet.length + 1));
-        const col = (title: string, list: string[], k: number, tone: string, cls: string) => (
-          <div className="glow-card flex flex-col p-3 md:p-5" style={{ ["--tone" as string]: tone }}>
-            <div className="mb-2 flex items-baseline justify-between font-mono text-label font-medium md:mb-4">
-              <span className={cls}>{title}</span>
-              <span className="text-muted tabular-nums">
-                {Math.min(k, list.length)}/{list.length}
-              </span>
-            </div>
-            <ul className="space-y-1.5 text-[12.5px] leading-snug md:space-y-2.5 md:text-[15px]">
-              {list.map((w, i) => (
-                <li key={w} className="flex gap-3 transition-all duration-500" style={{ opacity: i < k ? 1 : 0, transform: i < k ? "none" : "translateX(-22px)" }}>
-                  <span className={`mt-[0.4rem] size-1.5 shrink-0 rounded-full ${tone.includes("ok") ? "bg-ok" : "bg-amber"}`} aria-hidden="true" />
-                  {w}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-        return (
-          <div className="flex h-full flex-col justify-center gap-3 md:gap-4">
-            <p className="hidden max-w-xl text-[15px] text-muted md:block md:text-lg">zOS is one person&apos;s project. This is where it really stands.</p>
-            <div className="grid gap-4 md:grid-cols-2">
-              {col("Works today", works, kw, "var(--c-ok)", "text-ok")}
-              {col("Not yet", notYet, kn, "var(--c-amber)", "text-amber")}
-            </div>
-            <p className="font-mono text-[12px] text-muted transition-opacity duration-500" style={{ opacity: p > 0.9 ? 1 : 0 }}>
-              psst: type &quot;panic&quot; anywhere on this page.
-            </p>
-          </div>
-        );
-      }}
-    </Pinned>
+    <section id="honest" className="relative border-t border-line py-20 md:py-32">
+      <div className="mx-auto w-full max-w-[1240px] px-5 sm:px-8">
+        <h2 className="max-w-[18ch] border-l-4 border-ok pl-4 font-display text-[32px] font-extrabold leading-[1.02] tracking-[-0.035em] md:text-[clamp(40px,5vw,64px)]">What works, and what does not yet.</h2>
+        <p className="mt-5 max-w-[60ch] pl-5 text-[17px] text-muted">zOS is one person&apos;s project. This is where it really stands.</p>
+        <div ref={ref} className={`mt-10 grid gap-5 lg:grid-cols-[7fr_5fr] lg:items-start md:mt-14 ${seen ? "is-seen" : ""}`}>
+          {col("Works today", "Tested in QEMU on x86_64.", works, true, "text-ok")}
+          <div className="lg:mt-16">{col("Not yet", "Known gaps, in the open.", notYet, false, "text-amber")}</div>
+        </div>
+        <p className="mt-8 font-mono text-[12px] text-muted">psst: type &quot;panic&quot; anywhere on this page.</p>
+      </div>
+    </section>
   );
 }

@@ -1,11 +1,6 @@
 import type { Metadata } from "next";
-import { Badge } from "@/components/Badge";
-import { Card } from "@/components/Card";
 import { PageHero } from "@/components/PageHero";
-import { Reveal } from "@/components/Reveal";
-import { Scramble } from "@/components/Scramble";
-import { TypeLine } from "@/components/TypeLine";
-import { Container } from "@/components/Container";
+import { PackageBrowser } from "@/components/packages/PackageBrowser";
 import { packageIndex, totalSize } from "@/lib/packages";
 
 export const metadata: Metadata = {
@@ -13,67 +8,56 @@ export const metadata: Metadata = {
   description: "Programs and files you can install into zOS with the pkg command.",
 };
 
-const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KiB`);
-
 export default function Packages() {
   const index = packageIndex();
+  const views = index.packages.map((p) => ({
+    name: p.name,
+    version: p.version,
+    kind: p.kind,
+    desc: p.desc,
+    size: totalSize(p),
+    files: p.files.length,
+    depends: p.depends ?? [],
+    dest: p.files.map((f) => f.dest),
+  }));
   return (
     <>
-    <PageHero
-      eyebrow="pkg.zosrs.com"
-      title="Packages"
-      lead="Install these from inside zOS with the pkg command. The index is signed and every file is checked against the SHA-256 below before it is written."
-    >
-      <div className="max-w-xl overflow-hidden rounded-md border border-line bg-surface/80">
-        <p className="border-b border-line px-4 py-2.5 font-mono text-[12px] text-muted">zOS terminal</p>
-        <TypeLine prompt="guest@zos ~ > " lines={["pkg list", `pkg install ${index.packages[0]?.name ?? "name"}`]} />
+      <PageHero
+        addr="0x2000"
+        eyebrow="/packages"
+        title="Packages"
+        lead="Programs and files you install from inside zOS with the pkg command. Each one is checked before it is written."
+      />
+      <div className="mx-auto w-full max-w-[1240px] px-5 py-12 sm:px-8 md:py-20">
+        {views.length === 0 ? (
+          <p className="zx-panel p-6 text-muted">No packages are published yet.</p>
+        ) : (
+          <PackageBrowser packages={views} />
+        )}
+
+        <section className="mt-20 grid gap-8 border-t border-line pt-12 lg:grid-cols-12" aria-labelledby="trust">
+          <h2 id="trust" className="font-display text-3xl font-extrabold tracking-[-0.035em] lg:col-span-4">
+            How packages are verified
+          </h2>
+          <div className="space-y-4 text-[16px] leading-relaxed text-muted lg:col-span-7 lg:col-start-6">
+            <p>
+              The index is plain JSON at{" "}
+              <a className="text-accent underline underline-offset-4" href="/pkg/index.json">
+                /pkg/index.json
+              </a>
+              , signed with Ed25519. The signature is in{" "}
+              <a className="text-accent underline underline-offset-4" href="/pkg/index.json.sig">
+                /pkg/index.json.sig
+              </a>{" "}
+              and zOS checks it against the public key built into the system.
+            </p>
+            <p>
+              The index lists a SHA-256 for every file, so a changed index fails the signature and a changed file fails its hash. Either way it is refused.
+            </p>
+            <p className="font-mono text-[13px]">Index updated {index.updated}, format {index.format}.</p>
+          </div>
+        </section>
       </div>
-    </PageHero>
-    <Container className="py-12 md:py-16">
-
-      {index.packages.length === 0 ? (
-        <Card>
-          <p className="text-muted">No packages are published yet.</p>
-        </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {index.packages.map((p, n) => (
-            <Reveal key={p.name} delay={n * 90} className="h-full">
-            <Card interactive className="h-full">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-mono text-[16px] font-semibold">{p.name}</h2>
-                <Badge tone="accent">{p.version}</Badge>
-                <Badge>{p.kind}</Badge>
-              </div>
-              <p className="mt-3 text-[15px] leading-relaxed text-muted">{p.desc}</p>
-              {p.depends && p.depends.length > 0 && (
-                <p className="mt-2 font-mono text-[12px] text-muted">needs {p.depends.join(", ")}</p>
-              )}
-              <ul className="mt-4 space-y-2 border-t border-line pt-4">
-                {p.files.map((f) => (
-                  <li key={f.path} className="font-mono text-[12px] leading-relaxed text-muted">
-                    <span className="text-fg">{f.dest}</span> · {kb(f.size)}
-                    <br />
-                    <span className="break-all">sha256 <Scramble text={f.sha256} /></span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-4 font-mono text-[12px] text-muted">
-                total {kb(totalSize(p))} · <span className="text-accent">pkg install {p.name}</span>
-              </p>
-            </Card>
-            </Reveal>
-          ))}
-        </div>
-      )}
-
-      <p className="mt-10 max-w-2xl text-sm text-muted">
-        The index is plain JSON at <a className="text-accent underline underline-offset-4" href="/pkg/index.json">/index.json</a>, with an
-        Ed25519 signature in <a className="text-accent underline underline-offset-4" href="/pkg/index.json.sig">/index.json.sig</a>. zOS checks
-        the signature against the key built into the system, and the index carries the SHA-256 of every file, so a changed index or a
-        changed file is refused.
-      </p>
-    </Container>
     </>
   );
 }

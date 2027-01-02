@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.29.1] - 2027-01-02
+A browser crash fixed and the desktop in the website's colours.
+
+### Fixed
+- Clicking a link that leads from a page with links to a page with fewer (for example example.com from the start page) no longer ends in a kernel panic. The browser kept the number of the link under the mouse and looked it up on the new page; the lookup is now checked and the hover is cleared whenever a page changes.
+
+### Changed
+- The desktop accent is ice blue instead of purple, in both the dark and the light theme, matching the website. The screenshots on the website and in the README were retaken with it.
+- The zOS logo is the pixel Z from the website on the boot screen, in the taskbar and in About zOS.
+- The boot screen shows progress as a row of pixel blocks instead of a thin line.
+- The wallpaper is no longer flat black: it has a soft gradient, a faint ice glow, a dot grid and the pixel Z in the middle in place of the word zOS.
+
+### Known issues
+- The Paint icon and the colour bar in `zfetch` still use their own colours.
+- The light theme with the new accent has only had a quick look.
+
 ## [0.29.0] - 2027-01-02
 A new website.
 

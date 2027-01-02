@@ -23,7 +23,7 @@ export function Panic({ version }: { version: string }) {
 
   if (!on) return null;
   return (
-    <div className="fixed inset-0 z-[120] overflow-auto bg-[#1b0407] p-6 font-mono text-[13px] leading-relaxed text-[#ffb3b8] sm:p-12" onClick={() => setOn(false)} role="alertdialog" aria-label="Kernel panic">
+    <div className="fixed inset-0 z-[120] overflow-auto bg-[#07080b] p-6 font-mono text-[13px] leading-relaxed text-[#cfe3ff] sm:p-12" onClick={() => setOn(false)} role="alertdialog" aria-label="Kernel panic">
       <p className="text-xl font-bold text-white">*** KERNEL PANIC ***</p>
       <p className="mt-4">zOS {version}: you typed the magic word on a web page.</p>
       <pre className="mt-6 whitespace-pre-wrap">{`exception: breakpoint (vector 3)

@@ -46,7 +46,7 @@ export function LayerStack() {
   const built = reduced ? n : Math.min(n, Math.floor(p * n * 1.15) + 1);
 
   return (
-    <section ref={section} className="relative border-t border-line" style={{ height: reduced ? "auto" : "620vh" }}>
+    <section ref={section} id="layers" data-stops={reduced ? undefined : "0.0625,0.1875,0.3125,0.4375,0.5625,0.6875,0.8125,0.9375"} className="relative border-b border-line" style={{ height: reduced ? "auto" : "620vh" }}>
       <div className={reduced ? "py-20" : "sticky top-16 flex h-[calc(100svh-4rem)] items-center"}>
         <div className="mx-auto grid w-full max-w-[1200px] items-center gap-6 px-4 sm:px-6 lg:grid-cols-2">
           <div className="relative mx-auto h-[300px] w-full max-w-[520px] sm:h-[460px]" style={{ perspective: "1600px" }} aria-hidden="true">
@@ -58,7 +58,7 @@ export function LayerStack() {
                 return (
                   <div
                     key={l.name}
-                    className="absolute left-1/2 top-1/2 flex items-end justify-start border-2 font-mono text-[12px] transition-all duration-700 ease-out"
+                    className="absolute left-1/2 top-1/2 flex items-end justify-start border-2 font-mono text-[12px] [box-shadow:6px_6px_0_0_color-mix(in_srgb,var(--c-accent)_12%,transparent)] transition-all duration-700 ease-out"
                     style={{
                       width: 250,
                       height: 250,
@@ -66,14 +66,13 @@ export function LayerStack() {
                       marginTop: -125,
                       transform: `translateZ(${on ? lift : lift - 260}px)`,
                       opacity: on ? 1 : 0,
-                      borderColor: isActive ? "var(--c-accent)" : "var(--c-line-strong)",
-                      background: isActive ? "color-mix(in srgb, var(--c-accent) 38%, var(--c-canvas))" : "color-mix(in srgb, var(--c-surface) 92%, transparent)",
+                      borderColor: isActive ? "var(--c-pink)" : "var(--c-line-strong)",
+                      background: isActive ? "color-mix(in srgb, var(--c-pink) 30%, var(--c-canvas))" : "color-mix(in srgb, var(--c-surface) 92%, transparent)",
                       color: isActive ? "var(--c-fg)" : "var(--c-muted)",
-                      boxShadow: isActive ? "0 0 0 1px var(--c-accent)" : "none",
-                    }}
+                                          }}
                   >
                     <span className="p-2.5">
-                      {String(i + 1).padStart(2, "0")} {l.name}
+                      {l.name}
                     </span>
                   </div>
                 );
@@ -82,14 +81,14 @@ export function LayerStack() {
           </div>
 
           <div className="min-h-[260px]">
-            <p className="font-mono text-[12px] text-accent">
+            <p className="font-mono text-[12px] text-pink">
               layer {String(active + 1).padStart(2, "0")} / {String(n).padStart(2, "0")}
             </p>
             {reduced ? (
               <ul className="mt-4 space-y-6">
                 {LAYERS.map((l) => (
                   <li key={l.name}>
-                    <h3 className="text-2xl font-semibold tracking-tight">{l.name}</h3>
+                    <h3 className="font-display text-3xl font-extrabold tracking-[-0.03em]">{l.name}</h3>
                     <p className="mt-1 font-mono text-[12px] text-accent">{l.tag}</p>
                     <p className="mt-2 text-muted">{l.text}</p>
                   </li>
@@ -97,14 +96,14 @@ export function LayerStack() {
               </ul>
             ) : (
               <div key={active} className="rise">
-                <h2 className="mt-3 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] sm:text-[52px]">{LAYERS[active].name}</h2>
+                <h2 className="mt-3 font-display text-[clamp(2.2rem,5vw,4rem)] font-extrabold leading-[1.02] tracking-[-0.035em]">{LAYERS[active].name}</h2>
                 <p className="mt-3 inline-block border border-line-strong px-2.5 py-1 font-mono text-[12px] text-accent">{LAYERS[active].tag}</p>
                 <p className="mt-5 max-w-md text-[17px] leading-relaxed text-muted">{LAYERS[active].text}</p>
               </div>
             )}
             <div className="mt-8 flex gap-1.5" aria-hidden="true">
               {LAYERS.map((l, i) => (
-                <span key={l.name} className={`h-1.5 flex-1 transition-colors ${i <= active ? "bg-accent" : "bg-line"}`} />
+                <span key={l.name} className={`h-2 flex-1 transition-colors ${i < active ? "bg-accent" : i === active ? "bg-pink" : "bg-line"}`} />
               ))}
             </div>
           </div>

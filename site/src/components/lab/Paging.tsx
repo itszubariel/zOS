@@ -46,7 +46,7 @@ export function Paging({ p }: { p: number }) {
             value={text}
             onChange={(e) => setCustom(e.target.value)}
             spellCheck={false}
-            className="w-full rounded-sm border border-line-strong bg-surface px-4 py-3 font-mono text-[15px] text-fg outline-none transition-colors focus:border-accent"
+            className="w-full border border-line-strong bg-surface px-4 py-3 font-mono text-[15px] text-fg outline-none transition-colors focus:border-accent"
           />
         </label>
         <div className="flex flex-wrap gap-2">
@@ -54,7 +54,7 @@ export function Paging({ p }: { p: number }) {
             <button
               key={n}
               onClick={() => setCustom(custom === a ? null : a)}
-              className={`rounded-full border px-3 py-1 font-mono text-[12px] transition-colors ${text === a ? "border-accent text-accent" : "border-line text-muted hover:border-line-strong hover:text-fg"}`}
+              className={`border px-3 py-1 font-mono text-[12px] transition-colors ${text === a ? "border-accent text-accent" : "border-line text-muted hover:border-line-strong hover:text-fg"}`}
             >
               {i + 1} {n}
             </button>
@@ -77,19 +77,19 @@ export function Paging({ p }: { p: number }) {
                 <div className="w-[17%] text-right">11:0</div>
               </div>
               <div className="mt-1 flex gap-1 font-mono text-[12px]">
-                <div className={`flex w-[25%] flex-col rounded-sm border px-2 py-2 transition-colors ${canonical ? "border-line bg-surface" : "border-danger bg-danger/10"}`}>
+                <div className={`flex w-[25%] flex-col border px-2 py-2 transition-colors ${canonical ? "border-line bg-surface" : "border-danger bg-danger/10"}`}>
                   <span className="break-all tabular-nums">{bits.slice(0, 16).replace(/(.{4})/g, "$1 ")}</span>
                   <span className={canonical ? "text-ok" : "text-danger"}>{canonical ? "canonical" : "must equal bit 47"}</span>
                 </div>
                 {(idx ?? [0, 0, 0, 0]).map((n, i) => (
-                  <div key={i} className={`relative flex flex-1 flex-col overflow-hidden rounded-sm border px-2 py-2 transition-all duration-300 ${lit === i ? "scale-[1.07]" : "border-line bg-surface"}`} style={{ borderColor: lit === i ? tones[i] : undefined, background: lit === i ? `color-mix(in srgb, ${tones[i]} 22%, transparent)` : undefined }}>
+                  <div key={i} className={`relative flex flex-1 flex-col overflow-hidden border px-2 py-2 transition-all duration-300 ${lit === i ? "scale-[1.07]" : "border-line bg-surface"}`} style={{ borderColor: lit === i ? tones[i] : undefined, background: lit === i ? `color-mix(in srgb, ${tones[i]} 22%, transparent)` : undefined }}>
                     <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: tones[i], opacity: lit >= i ? 1 : 0.25 }} />
                     <span className="text-muted">{names[i]}[</span>
                     <span key={`${text}-${n}`} className="num-pop text-lg font-semibold tabular-nums">{n}</span>
                     <span className="text-muted">]  {hex(n)}</span>
                   </div>
                 ))}
-                <div className={`flex w-[17%] flex-col rounded-sm border px-2 py-2 transition-all duration-300 ${lit === 4 ? "scale-[1.05] border-accent bg-accent/15" : "border-line bg-surface"}`}>
+                <div className={`flex w-[17%] flex-col border px-2 py-2 transition-all duration-300 ${lit === 4 ? "scale-[1.05] border-accent bg-accent/15" : "border-line bg-surface"}`}>
                   <span className="text-muted">offset</span>
                   <span className="text-lg font-semibold tabular-nums">{off}</span>
                   <span className="text-muted">{hex(off)}</span>
@@ -102,7 +102,7 @@ export function Paging({ p }: { p: number }) {
             <ol className="flex min-w-[640px] items-stretch font-mono text-[12px]">
               {["CR3", ...names, "frame + offset"].map((n, i) => (
                 <li key={n} className="flex flex-1 items-center">
-                  <div className={`flex-1 rounded-sm border px-3 py-3 text-center transition-all duration-300 ${canonical && lit >= i - 1 ? (lit === i - 1 ? "border-accent bg-accent/15 text-fg" : "border-line-strong bg-surface text-fg") : "border-line bg-surface text-muted"}`}>
+                  <div className={`flex-1 border px-3 py-3 text-center transition-all duration-300 ${canonical && lit >= i - 1 ? (lit === i - 1 ? "border-accent bg-accent/15 text-fg" : "border-line-strong bg-surface text-fg") : "border-line bg-surface text-muted"}`}>
                     {n}
                   </div>
                   {i < 5 && (

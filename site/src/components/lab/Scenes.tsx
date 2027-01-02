@@ -107,7 +107,7 @@ const LINES = ["git clone https://github.com/itszubariel/ZOS", "cd ZOS", "./buil
 
 export function RunScene() {
   return (
-    <Pinned id="try" vh={300} eyebrow="run it" title="Boot the real one in a few minutes.">
+    <Pinned id="try" vh={300} title="Boot the real one in a few minutes.">
       {(p) => {
         const typed = seg(p, 0.04, 0.55) * LINES.reduce((a, l) => a + l.length + 4, 0);
         const starts = LINES.map((_, k) => LINES.slice(0, k).reduce((a, l) => a + l.length + 4, 0));
@@ -115,7 +115,7 @@ export function RunScene() {
         const boot = seg(p, 0.82, 1);
         return (
           <div className="grid h-full content-center gap-5 lg:grid-cols-[1.2fr_1fr]">
-            <div className="overflow-hidden rounded-md border border-line bg-surface">
+            <div className="pix border border-line bg-surface">
               <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
                 <p className="font-mono text-[12px] text-muted">shell</p>
                 <CopyButton text={"git clone https://github.com/itszubariel/ZOS\ncd ZOS\n./build.sh all"} />
@@ -145,13 +145,13 @@ export function RunScene() {
                 </code>
               </pre>
             </div>
-            <div className="rounded-md border border-line bg-surface p-6" style={{ opacity: panel, transform: `translateY(${(1 - panel) * 40}px)` }}>
-              <h3 className="font-mono text-[15px] font-semibold">Then, in the terminal</h3>
+            <div className="pix border border-line bg-surface p-6" style={{ opacity: panel, transform: `translateY(${(1 - panel) * 40}px)` }}>
+              <h3 className="font-display text-[24px] font-bold tracking-[-0.02em]">Then, in the terminal</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-muted">
-                Open it with <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">Ctrl+Alt+T</code> and type{" "}
-                <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">help</code>. Try{" "}
-                <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">pkg list</code> or{" "}
-                <code className="rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">smptest</code>.
+                Open it with <code className="border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">Ctrl+Alt+T</code> and type{" "}
+                <code className="border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">help</code>. Try{" "}
+                <code className="border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">pkg list</code> or{" "}
+                <code className="border border-line bg-raised px-1.5 py-0.5 font-mono text-[13px] text-fg">smptest</code>.
               </p>
               <p className="mt-3 text-[14px] text-muted">You need Rust, NASM, QEMU, GRUB and xorriso. The guide lists the packages for Arch and Debian.</p>
               <div className="mt-5 flex flex-wrap gap-3">
@@ -170,7 +170,13 @@ export function RunScene() {
   );
 }
 
-export function HistoryScene({ items }: { items: { version: string; tagline: string }[] }) {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const niceDate = (d?: string) => {
+  const m = d?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
+};
+
+export function HistoryScene({ items }: { items: { version: string; tagline: string; date?: string }[] }) {
   const view = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [dist, setDist] = useState(0);

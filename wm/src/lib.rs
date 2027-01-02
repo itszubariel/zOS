@@ -56,14 +56,14 @@ pub mod col {
     pub fn fg() -> u32 { pick!(rgb(234, 238, 247), rgb(26, 30, 42)) }
     pub fn dim() -> u32 { pick!(rgb(150, 158, 178), rgb(98, 106, 124)) }
     pub fn faint() -> u32 { pick!(rgb(90, 97, 116), rgb(160, 168, 184)) }
-    pub fn accent() -> u32 { pick!(rgb(140, 160, 245), rgb(84, 100, 214)) }
-    pub fn on_accent() -> u32 { pick!(rgb(16, 18, 34), rgb(255, 255, 255)) }
+    pub fn accent() -> u32 { pick!(rgb(207, 227, 255), rgb(30, 58, 95)) }
+    pub fn on_accent() -> u32 { pick!(rgb(7, 8, 11), rgb(255, 255, 255)) }
     pub fn danger() -> u32 { pick!(rgb(240, 130, 140), rgb(205, 70, 80)) }
     pub fn good() -> u32 { pick!(rgb(140, 200, 170), rgb(50, 140, 100)) }
     pub fn inv() -> u32 { pick!(rgb(14, 16, 22), rgb(250, 251, 254)) }
     pub fn wall_a() -> u32 { pick!(rgb(0, 0, 0), rgb(240, 241, 245)) }
-    pub fn wall_b() -> u32 { pick!(rgb(25, 22, 36), rgb(241, 235, 246)) }
-    pub fn wall_glow() -> u32 { pick!(rgb(70, 90, 190), rgb(255, 255, 255)) }
+    pub fn wall_b() -> u32 { pick!(rgb(16, 20, 30), rgb(238, 242, 248)) }
+    pub fn wall_glow() -> u32 { pick!(rgb(60, 88, 140), rgb(255, 255, 255)) }
 }
 
 use alloc::boxed::Box;

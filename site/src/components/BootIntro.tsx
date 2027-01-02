@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Logo } from "./Logo";
 
 const lines = [
   ["", "GRUB: loading zos.bin (Multiboot2)"],
@@ -53,21 +54,28 @@ export function BootIntro({ version }: { version: string }) {
   }, []);
 
   if (gone) return null;
-  const pct = Math.min(100, Math.round((shown / (lines.length + 1)) * 100));
+  const cells = 24;
+  const filled = Math.min(cells, Math.round((shown / (lines.length + 1)) * cells));
   return (
     <div className={`boot grid place-items-center px-6 ${leaving ? "leaving" : ""}`} role="presentation" aria-hidden="true">
       <div className="w-full max-w-md font-mono text-[13px] leading-[1.9]">
+        <div className="mb-6 flex items-center gap-3">
+          <Logo size={32} />
+          <span className="font-display text-[28px] font-extrabold tracking-[-0.04em]">zOS</span>
+        </div>
         {lines.slice(0, shown).map(([tag, text], i) => (
-          <div key={i} className="flex gap-3">
+          <div key={i} className="boot-line flex gap-3">
             <span className={`w-14 shrink-0 whitespace-nowrap ${tag ? "text-ok" : "text-muted"}`}>{tag ? "[ ok ]" : "      "}</span>
             <span className={tag ? "text-fg" : "text-muted"}>{text}</span>
           </div>
         ))}
         {shown > lines.length && <div className="mt-2 text-accent">zOS {version} - welcome.</div>}
-        <div className="mt-6 h-[2px] w-full overflow-hidden bg-line">
-          <div className="h-full bg-accent transition-[width] duration-150" style={{ width: `${pct}%` }} />
+        <div className="mt-6 flex gap-[3px]">
+          {Array.from({ length: cells }, (_, i) => (
+            <span key={i} className={`h-2 flex-1 ${i < filled ? "bg-accent" : "bg-line"}`} />
+          ))}
         </div>
-        <p className="mt-3 text-[11px] text-muted">press any key to skip</p>
+        <p className="mt-3 text-[12px] text-muted">Press any key to skip</p>
       </div>
     </div>
   );

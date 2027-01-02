@@ -1,19 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { whileActive } from "@/components/home/heroUtil";
 
 const SRC = "/screens/desk-hd.png";
 const W = 1440;
 const H = 810;
 const PASSES = [64, 32, 16, 8, 4, 2, 1];
+const BASE = { ry: -20, rx: 9, rz: 1.2 };
 
-export function Framebuffer() {
+export function Framebuffer({ children }: { children?: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const loupe = useRef<HTMLCanvasElement>(null);
-  const full = useRef<HTMLCanvasElement | null>(null);
-  const img = useRef<HTMLImageElement | null>(null);
+  const tilt = useRef<HTMLDivElement>(null);
   const [pass, setPass] = useState(0);
-  const [probe, setProbe] = useState<{ x: number; y: number; rgb: [number, number, number] } | null>(null);
 
   useEffect(() => {
     const c = canvas.current!;
@@ -21,7 +20,6 @@ export function Framebuffer() {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const image = new Image();
     image.src = SRC;
-    img.current = image;
     let timer = 0;
     let dead = false;
 
@@ -39,11 +37,6 @@ export function Framebuffer() {
 
     image.onload = () => {
       if (dead) return;
-      const f = document.createElement("canvas");
-      f.width = W;
-      f.height = H;
-      f.getContext("2d", { willReadFrequently: true })!.drawImage(image, 0, 0, W, H);
-      full.current = f;
       if (reduce) {
         draw(1);
         setPass(PASSES.length);
@@ -55,9 +48,9 @@ export function Framebuffer() {
         draw(PASSES[i]);
         i++;
         setPass(i);
-        if (i < PASSES.length) timer = window.setTimeout(step, i < 4 ? 260 : 190);
+        if (i < PASSES.length) timer = window.setTimeout(step, i < 4 ? 300 : 230);
       };
-      timer = window.setTimeout(step, 350);
+      timer = window.setTimeout(step, 1100);
     };
     return () => {
       dead = true;
@@ -65,80 +58,70 @@ export function Framebuffer() {
     };
   }, []);
 
-  const move = (e: React.PointerEvent<HTMLDivElement>) => {
-    const f = full.current;
-    if (!f || pass < PASSES.length) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = Math.min(W - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * W)));
-    const y = Math.min(H - 1, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * H)));
-    const d = f.getContext("2d")!.getImageData(x, y, 1, 1).data;
-    setProbe({ x, y, rgb: [d[0], d[1], d[2]] });
-    const l = loupe.current;
-    if (l) {
-      const lg = l.getContext("2d")!;
-      const n = 11;
-      lg.imageSmoothingEnabled = false;
-      lg.clearRect(0, 0, l.width, l.height);
-      lg.drawImage(f, x - 5, y - 5, n, n, 0, 0, l.width, l.height);
-      const cell = l.width / n;
-      lg.strokeStyle = "rgba(255,255,255,0.18)";
-      lg.lineWidth = 1;
-      for (let k = 1; k < n; k++) {
-        lg.beginPath();
-        lg.moveTo(k * cell, 0);
-        lg.lineTo(k * cell, l.height);
-        lg.moveTo(0, k * cell);
-        lg.lineTo(l.width, k * cell);
-        lg.stroke();
-      }
-      lg.strokeStyle = "#fff";
-      lg.lineWidth = 2;
-      lg.strokeRect(5 * cell, 5 * cell, cell, cell);
-    }
-    const lo = e.currentTarget.querySelector<HTMLElement>("[data-loupe]");
-    if (lo) {
-      const px = e.clientX - r.left;
-      const py = e.clientY - r.top;
-      const flip = px > r.width - 190;
-      lo.style.transform = `translate(${flip ? px - 170 : px + 22}px, ${Math.min(py + 22, r.height - 160)}px)`;
-    }
-  };
+  useEffect(() => {
+    const el = tilt.current!;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    if (reduce || !wide.matches) return;
+    let tx = 0;
+    let ty = 0;
+    let cx = 0;
+    let cy = 0;
+    let raf = 0;
+    const apply = () => {
+      el.style.transform = `rotateY(${(BASE.ry + cx * 7).toFixed(2)}deg) rotateX(${(BASE.rx - cy * 6).toFixed(2)}deg) rotateZ(${BASE.rz}deg)`;
+    };
+    apply();
+    const move = (e: PointerEvent) => {
+      tx = (e.clientX / window.innerWidth) * 2 - 1;
+      ty = (e.clientY / window.innerHeight) * 2 - 1;
+    };
+    const start = () => {
+      const frame = () => {
+        raf = requestAnimationFrame(frame);
+        const dx = tx - cx;
+        const dy = ty - cy;
+        if (Math.abs(dx) + Math.abs(dy) < 0.001) return;
+        cx += dx * 0.07;
+        cy += dy * 0.07;
+        apply();
+      };
+      raf = requestAnimationFrame(frame);
+      return () => cancelAnimationFrame(raf);
+    };
+    window.addEventListener("pointermove", move);
+    const un = whileActive(el, start);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      un();
+      el.style.transform = "";
+    };
+  }, []);
 
-  const addr = probe ? (0xfd000000 + (probe.y * W + probe.x) * 4).toString(16).toUpperCase().padStart(8, "0") : "--------";
   const done = pass >= PASSES.length;
 
   return (
-    <div>
-      <div
-        className="fb group relative overflow-hidden rounded-md border border-line-strong bg-black shadow-window"
-        onPointerMove={move}
-        onPointerLeave={() => setProbe(null)}
-        style={{ cursor: done ? "crosshair" : "progress" }}
-      >
-        <canvas ref={canvas} width={W} height={H} className="block h-auto w-full" aria-label="Screenshot of the zOS desktop, decoded in passes" role="img" />
-        {!done && <div className="fb-beam" style={{ top: `${(pass / PASSES.length) * 100}%` }} />}
-        {done && <div className="fb-scan" aria-hidden="true" />}
-        <div data-loupe className={`pointer-events-none absolute left-0 top-0 z-10 transition-opacity ${probe ? "opacity-100" : "opacity-0"}`}>
-          <div className="overflow-hidden rounded-sm border-2 border-white/80 bg-black shadow-window">
-            <canvas ref={loupe} width={132} height={132} className="block size-[132px]" />
+    <div className="relative [perspective:1800px]">
+      <div ref={tilt} className="[transform-style:preserve-3d]">
+        <div className="hz-screen [transform-style:preserve-3d]">
+          <div className="relative overflow-hidden border-2 border-line-strong bg-black [box-shadow:10px_10px_0_0_color-mix(in_srgb,var(--c-accent)_20%,transparent)]">
+            <canvas ref={canvas} width={W} height={H} className="block h-auto w-full" role="img" aria-label="The zOS desktop, decoded in passes" />
+            <div className="hz-scan pointer-events-none absolute inset-0" />
+            {!done && pass > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 h-[3px] bg-accent shadow-[0_0_24px_6px_var(--c-accent)]" style={{ top: `${(pass / PASSES.length) * 100}%` }} />
+            )}
+            {done && (
+              <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                <div className="hz-sheen absolute inset-y-0 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+              </div>
+            )}
           </div>
+          {children}
         </div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 font-mono text-[12px] text-muted">
-        <span>
-          {done ? "framebuffer decoded" : `decoding pass ${Math.min(pass + 1, PASSES.length)}/${PASSES.length}  (${PASSES[Math.min(pass, PASSES.length - 1)]}px blocks)`}
-        </span>
-        <span className="tabular-nums">
-          {probe ? (
-            <>
-              x={String(probe.x).padStart(4, "0")} y={String(probe.y).padStart(3, "0")} <span className="text-fg">rgb({probe.rgb.join(",")})</span> fb+0x{addr}
-              <span className="ml-2 inline-block size-3 translate-y-0.5 rounded-sm border border-line-strong" style={{ background: `rgb(${probe.rgb.join(",")})` }} />
-            </>
-          ) : (
-            done && "hover the screen: pixel inspector"
-          )}
-        </span>
-      </div>
+      <p className="mt-5 font-mono text-[12px] text-muted lg:mt-8 lg:text-right">
+        {done ? "framebuffer 1440x810, decoded" : `decoding pass ${Math.min(pass + 1, PASSES.length)} of ${PASSES.length}, ${PASSES[Math.min(pass, PASSES.length - 1)]}px blocks`}
+      </p>
     </div>
   );
 }

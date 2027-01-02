@@ -16,21 +16,28 @@ impl Splash {
 
     fn draw(&self, c: &Canvas) {
         let (w, h) = (c.w, c.h);
-        c.fill(0x000000);
+        let ice = 0xCFE3FF;
+        c.fill(0x07080B);
         let (cx, cy) = (w / 2, h / 2 - 30);
-        icons::draw(c, icons::Icon::About, cx - 36, cy - 50, 72, 0xFFFFFF, 0x000000);
+        icons::draw(c, icons::Icon::About, cx - 40, cy - 64, 80, ice, 0x07080B);
         let name = "zOS";
         let nw = gfx::text_width_sz(name, 30, true);
-        c.text_sz(cx - nw / 2, cy + 40, name, 0xFFFFFF, 30, true);
-        let (bw, by) = (220, cy + 104);
-        c.fill_round(cx - bw / 2, by, bw, 2, 1, 0xFFFFFF, 40);
-        let fill = bw * self.shown / 100;
-        if fill > 0 {
-            c.fill_round(cx - bw / 2, by, fill.max(2), 2, 1, 0xFFFFFF, 255);
+        c.text_sz(cx - nw / 2, cy + 34, name, 0xFFFFFF, 30, true);
+        let (segs, sw, gap, sh) = (20, 10, 4, 6);
+        let bw = segs * (sw + gap) - gap;
+        let (bx, by) = (cx - bw / 2, cy + 104);
+        let lit = segs * self.shown / 100;
+        for i in 0..segs {
+            let x = bx + i * (sw + gap);
+            if i < lit {
+                c.fill_rect(x, by, sw, sh, ice);
+            } else {
+                c.blend_rect(x, by, sw, sh, ice, 36);
+            }
         }
         if let Some(l) = self.log.last() {
             let lw = gfx::text_width(l);
-            c.text_a(cx - lw / 2, by + 18, l, 0xFFFFFF, 130);
+            c.text_a(cx - lw / 2, by + 24, l, 0xFFFFFF, 130);
         }
     }
 

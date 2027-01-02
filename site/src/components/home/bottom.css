@@ -1,0 +1,239 @@
+.hb-panel {
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  transition: border-color 0.2s;
+}
+.hb-panel:hover {
+  border-color: var(--c-line-strong);
+}
+.hb-spot {
+  position: relative;
+  overflow: hidden;
+}
+.hb-spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--c-accent) 11%, transparent), transparent 70%);
+}
+.hb-spot:hover::before {
+  opacity: 1;
+}
+.hb-spot > * {
+  position: relative;
+}
+.hb-cell:not([data-live]) * {
+  animation-play-state: paused !important;
+}
+
+.hb-mem {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 3px;
+}
+.hb-mem i {
+  aspect-ratio: 1;
+  background: var(--c-accent);
+  opacity: 0.12;
+  animation: hb-mem 4.4s steps(1, end) infinite;
+}
+@keyframes hb-mem {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  8% {
+    opacity: 0.95;
+  }
+  22% {
+    opacity: 0.4;
+  }
+  40% {
+    opacity: 0.12;
+  }
+}
+
+.hb-layer {
+  animation: hb-layer 3.2s linear infinite;
+}
+@keyframes hb-layer {
+  0%,
+  22%,
+  100% {
+    background: transparent;
+    color: var(--c-muted);
+  }
+  4%,
+  16% {
+    background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+    color: var(--c-fg);
+  }
+}
+.hb-packet {
+  animation: hb-packet 3.2s linear infinite;
+}
+@keyframes hb-packet {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--drop, 160px));
+  }
+}
+
+.hb-drift-a {
+  animation: hb-drift-a 7s ease-in-out infinite alternate;
+}
+.hb-drift-b {
+  animation: hb-drift-b 9s ease-in-out infinite alternate;
+}
+.hb-drift-c {
+  animation: hb-drift-c 6s ease-in-out infinite alternate;
+}
+@keyframes hb-drift-a {
+  to {
+    transform: translate(34px, 14px);
+  }
+}
+@keyframes hb-drift-b {
+  to {
+    transform: translate(-26px, 22px);
+  }
+}
+@keyframes hb-drift-c {
+  to {
+    transform: translate(-60px, -18px);
+  }
+}
+
+.hb-line {
+  transform-origin: left;
+  animation: hb-line 6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+@keyframes hb-line {
+  0% {
+    transform: scaleX(0);
+  }
+  18%,
+  86% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.hb-tick {
+  transform: scale(0);
+  animation: hb-tick 5s infinite;
+}
+@keyframes hb-tick {
+  0%,
+  10% {
+    transform: scale(0);
+  }
+  16%,
+  90% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(0);
+  }
+}
+
+.hb-stripes {
+  background-image: repeating-linear-gradient(90deg, var(--hb-c) 0 22px, transparent 22px 30px, var(--hb-c) 30px 58px, transparent 58px 64px);
+  animation: hb-stripes var(--hb-t, 3s) linear infinite;
+}
+@keyframes hb-stripes {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-64px);
+  }
+}
+
+.hb-flow {
+  animation: hb-flow 1.6s linear infinite;
+}
+@keyframes hb-flow {
+  from {
+    transform: translateX(-10px);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(calc(var(--run, 60px) + 6px));
+    opacity: 0;
+  }
+}
+
+.hb-cta-grid {
+  background-image: linear-gradient(var(--c-line) 1px, transparent 1px), linear-gradient(90deg, var(--c-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse at 50% 100%, #000 10%, transparent 70%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 100%, #000 10%, transparent 70%);
+}
+.hb-march {
+  background-image: repeating-linear-gradient(90deg, var(--c-accent) 0 12px, transparent 12px 24px);
+  animation: hb-march 1.4s steps(6) infinite;
+}
+@keyframes hb-march {
+  to {
+    background-position-x: 24px;
+  }
+}
+
+.hb-rise {
+  animation: hb-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes hb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.hb-in {
+  opacity: 0;
+  transform: translateX(-16px);
+  transition:
+    opacity 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.is-seen .hb-in {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-mem i,
+  .hb-layer,
+  .hb-packet,
+  .hb-drift-a,
+  .hb-drift-b,
+  .hb-drift-c,
+  .hb-line,
+  .hb-tick,
+  .hb-stripes,
+  .hb-flow,
+  .hb-march,
+  .hb-rise {
+    animation: none !important;
+  }
+  .hb-line,
+  .hb-tick {
+    transform: none;
+  }
+  .hb-in {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

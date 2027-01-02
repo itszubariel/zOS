@@ -367,6 +367,7 @@ impl Browser {
         }
     }
     fn show_current(&mut self) {
+        self.hover = None;
         self.loading = None;
         self.styles = None;
         self.focus = None;
@@ -379,6 +380,7 @@ impl Browser {
     }
 
     fn finish(&mut self, url: String, res: Result<http::Response, String>, replace: bool, earlier: Option<String>) {
+        self.hover = None;
         let mut error = false;
         let mut verified = false;
         let mut tls = "";
@@ -1731,10 +1733,9 @@ impl App for Browser {
         let sy = c.h - STATUS_H;
         c.fill_rect(0, sy, c.w, STATUS_H, col::panel());
         c.hspan(0, sy, c.w, col::fg(), 24);
-        let st = if let Some(h) = self.hover {
-            self.entries[self.idx].doc.links[h as usize].clone()
-        } else {
-            self.status.clone()
+        let st = match self.hover.and_then(|h| self.entries.get(self.idx).and_then(|e| e.doc.links.get(h as usize))) {
+            Some(l) => l.clone(),
+            None => self.status.clone(),
         };
         let secure = self.entries.get(self.idx).filter(|e| e.url.starts_with("https://") && !e.error).map(|e| e.verified);
         let mut st = st;

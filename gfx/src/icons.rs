@@ -66,11 +66,21 @@ pub fn draw(c: &Canvas, icon: Icon, x: i32, y: i32, s: i32, fg: u32, bg: u32) {
             }
         }
         Icon::About => {
-            c.fill_round(x + f(6), y + f(6), f(88), f(88), f(22), fg, 255);
-            let th = (s / 12).max(1);
-            c.thick_line(x + f(30), y + f(31), x + f(70), y + f(31), th, bg);
-            c.thick_line(x + f(70), y + f(31), x + f(30), y + f(69), th, bg);
-            c.thick_line(x + f(30), y + f(69), x + f(70), y + f(69), th, bg);
+            let g = |v: i32| s * v / 16;
+            let r = |gx: i32, gy: i32, gw: i32, gh: i32, col: u32| {
+                c.fill_rect(x + g(gx), y + g(gy), g(gx + gw) - g(gx), g(gy + gh) - g(gy), col);
+            };
+            r(2, 0, 12, 1, fg);
+            r(1, 1, 14, 1, fg);
+            r(0, 2, 16, 12, fg);
+            r(1, 14, 14, 1, fg);
+            r(2, 15, 12, 1, fg);
+            r(4, 4, 8, 2, bg);
+            r(9, 6, 2, 1, bg);
+            r(8, 7, 2, 1, bg);
+            r(7, 8, 2, 1, bg);
+            r(6, 9, 2, 1, bg);
+            r(4, 10, 8, 2, bg);
         }
         Icon::Browser => {
             outline(c, x + f(10), y + f(10), f(80), f(80), f(40), t, fg, bg);

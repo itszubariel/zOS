@@ -278,3 +278,36 @@
   letter-spacing: 0;
   color: var(--c-muted);
 }
+.doc-changelog h2 {
+  margin-top: 4.5rem;
+}
+.doc-prose .prose-zos > h2:first-child {
+  margin-top: 0;
+}
+.doc-changelog h2 + p {
+  font-size: 1.1rem;
+  color: var(--c-fg);
+}
+.doc-changelog h3 {
+  font-size: 1rem;
+  padding: 0.15rem 0.55rem;
+  display: inline-block;
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-weight: 500;
+  letter-spacing: 0;
+  margin-bottom: 0.8rem;
+}
+.doc-changelog h3 a::after {
+  content: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zx-btn,
+  .zx-btn:hover,
+  .zx-btn:active,
+  .zx-panel-hover:hover,
+  .zx-panel-hover:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,102 @@
+@keyframes hz-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hz-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes hz-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes hz-screen {
+  from {
+    opacity: 0;
+    transform: translate3d(60px, 50px, -160px) rotateY(-38deg) rotateX(16deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hz-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hz-beam {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes hz-sheen {
+  0%,
+  60% {
+    transform: translateX(-130%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+.hz-rise {
+  animation: hz-rise 0.75s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0s);
+}
+.hz-caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.05em;
+  vertical-align: text-bottom;
+  background: var(--c-accent);
+  animation: hz-caret 1.05s steps(1) infinite;
+}
+.hz-bar {
+  transform-origin: left;
+  animation: hz-bar 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 1.5s both;
+}
+.hz-screen {
+  animation: hz-screen 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) 0.5s both;
+}
+.hz-pop {
+  animation: hz-pop 0.35s steps(4) both;
+}
+.hz-sheen {
+  animation: hz-sheen 7s ease-in-out 3s infinite;
+}
+.hz-scan {
+  background: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 3px);
+}
+.hz-beam {
+  animation: hz-beam 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hz-rise,
+  .hz-bar,
+  .hz-screen,
+  .hz-pop,
+  .hz-sheen,
+  .hz-beam,
+  .hz-caret {
+    animation: none;
+  }
+}

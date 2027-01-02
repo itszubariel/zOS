@@ -12,12 +12,26 @@ export const site = {
   stats: repo,
 };
 
-export const nav = [
-  { href: "/#screens", label: "Screens" },
-  { href: "/#inside", label: "Inside" },
+export const homeNav = [
+  { href: "#boot", label: "Boot" },
+  { href: "#layers", label: "Layers" },
+  { href: "#inside", label: "Inside" },
+  { href: "#rings", label: "Rings" },
+  { href: "#paging", label: "Paging" },
+  { href: "#cores", label: "Cores" },
+  { href: "#screens", label: "Screens" },
+  { href: "#try", label: "Try" },
+  { href: "#history", label: "History" },
+  { href: "#honest", label: "Honest" },
+];
+
+export const pageNav = [
+  { href: "/", label: "Home" },
   { href: "/docs", label: "Docs" },
-  { href: "/download", label: "Download" },
   { href: "/packages", label: "Packages" },
+  { href: "/status", label: "Status" },
+  { href: "/contact", label: "Contact" },
+  { href: "https://github.com/itszubariel/ZOS", label: "GitHub", external: true },
 ];
 
 export const footerGroups = [

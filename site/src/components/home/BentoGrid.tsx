@@ -175,3 +175,39 @@ function Pipes() {
   );
 }
 
+export function BentoGrid() {
+  const k = (site.stats.rustLines / 1000).toFixed(1);
+  return (
+    <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
+      <Cell
+        className="lg:col-span-7 lg:row-span-2"
+        title="A kernel with no libc and no std"
+        text={`${site.stats.crates} crates and ${k}k lines of Rust: memory management, processes, signals, interrupts and the drivers, written for this and nothing else.`}
+      >
+        <Kernel />
+      </Cell>
+      <Cell className="lg:col-span-5" title="A network stack with TLS" text="DHCP, DNS, IPv4 and IPv6, and HTTPS over TLS 1.3 and 1.2 with verified certificates.">
+        <Network />
+      </Cell>
+      <Cell className="lg:col-span-5" title="A window manager that draws everything" text="Drag, resize, maximize, Alt+Tab, four workspaces, a panel and a launcher, all in one framebuffer.">
+        <Windows />
+      </Cell>
+      <Cell
+        className="lg:col-span-5"
+        title="Real user space"
+        text="Programs run in ring 3 with page tables of their own. fork, exec, pipes and signals work, and NX, SMEP and SMAP are switched on."
+      >
+        <Pipes />
+      </Cell>
+      <Cell className="lg:col-span-7" title="Every core starts" text="All cores come up and can run parallel jobs. The desktop itself still runs on one.">
+        <Cores />
+      </Cell>
+      <Cell className="lg:col-span-7" title="A tiny browser" text="HTML, links, images and a slice of CSS. No JavaScript, and only simple layouts.">
+        <Browser />
+      </Cell>
+      <Cell className="lg:col-span-5" title="Packages with verified hashes" text="pkg downloads, checks the SHA-256 and installs. Everything comes from one server and one signing key.">
+        <Packages />
+      </Cell>
+    </div>
+  );
+}

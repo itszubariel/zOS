@@ -808,22 +808,47 @@ impl Desktop {
             return;
         }
         self.wall_dark = dark;
-        self.wall = alloc::vec![col::wall_a(); n];
+        let (w, h) = (self.w, self.h);
+        let top = col::wall_b();
+        let bot = col::wall_a();
+        let glow = col::wall_glow();
+        let fg = col::fg();
+        let (gx, gy) = (w / 2, h * 62 / 100);
+        let rad = (h * 80 / 100).max(1);
+        let r2 = (rad as i64) * (rad as i64);
+        let mut wall = alloc::vec![0u32; n];
+        for y in 0..h {
+            let base = gfx::lerp(top, bot, (y * 255 / h.max(1)) as u32);
+            for x in 0..w {
+                let (dx, dy) = ((x - gx) as i64, (y - gy) as i64);
+                let d2 = dx * dx + dy * dy;
+                let mut px = base;
+                if d2 < r2 {
+                    let t = ((r2 - d2) * 256 / r2) as u32;
+                    px = gfx::blend(px, glow, t * t * 46 / 65536);
+                }
+                if x % 24 == 12 && y % 24 == 12 {
+                    px = gfx::blend(px, fg, 34);
+                }
+                wall[(y * w + x) as usize] = px;
+            }
+        }
+        self.wall = wall;
     }
 
     fn render(&mut self) {
         self.make_wall();
         let screen = gfx::canvas();
         screen.blit(0, 0, &self.wall, self.w, self.h);
-        let mark = "zOS";
-        let sz = (self.h / 5).clamp(64, 220) as u16;
-        let mw = gfx::text_width_sz(mark, sz, true);
-        let my0 = self.work_h() / 2 - sz as i32 * 7 / 10;
-        gfx::font::draw(&screen, (self.w - mw) / 2, my0, mark, gfx::font::Face::Bold, sz, col::fg(), 70);
+        let ts = ((self.h / 3).clamp(160, 360) / 16) * 16;
+        let ty = self.work_h() / 2 - ts * 6 / 10;
+        let tx = (self.w - ts) / 2;
+        let tile = gfx::blend(col::wall_a(), col::accent(), 24);
+        icons::draw(&screen, Icon::About, tx, ty, ts, tile, gfx::blend(col::wall_a(), col::accent(), 120));
         if !self.windows.iter().any(|w| w.desk == self.cur && !w.minimized) {
             let hint = "Alt + Space  search      F1  shortcuts";
             let hw = gfx::text_width(hint);
-            screen.text_a((self.w - hw) / 2, self.work_h() / 2 + sz as i32 * 3 / 10, hint, col::fg(), 110);
+            screen.text_a((self.w - hw) / 2, ty + ts + 28, hint, col::fg(), 110);
         }
 
         let focused = self.focused_idx();

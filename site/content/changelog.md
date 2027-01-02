@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.28.1] - 2027-01-02
+Start menu fix.
+
+### Fixed
+- The start menu now fits all 13 applications: the last row (About zOS) no longer runs into the footer buttons. On a screen too short to show every row the list scrolls with the arrow keys and the mouse wheel, and a scroll bar shows where you are.
+
 ## [0.28.0] - 2026-12-30
 User space: fork, exec, pipes, signals, NX/SMEP/SMAP, and Snake and Notes as programs.
 

@@ -994,8 +994,9 @@ body {
   pointer-events: none;
 }
 .card-fx:hover {
-  transform: translateY(-4px);
-  border-color: var(--c-accent);
+  transform: translate(-2px, -2px);
+  border-color: var(--c-line-strong);
+  box-shadow: 4px 4px 0 0 var(--c-shadow);
 }
 .card-fx:hover::after {
   transform: translateX(120%);
@@ -1010,6 +1011,10 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .card-fx:hover {
+    transform: none;
+  }
+  .shadow-pix:hover,
+  .shadow-pix:active {
     transform: none;
   }
   [data-js] .pr {

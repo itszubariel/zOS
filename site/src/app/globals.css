@@ -5,43 +5,45 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --c-canvas: #0a0b0f;
-  --c-surface: #11131a;
-  --c-raised: #181b24;
-  --c-line: #262a36;
-  --c-line-strong: #3a3f50;
-  --c-fg: #eceef4;
-  --c-muted: #9ba1b3;
-  --c-primary: #eceef4;
-  --c-on-primary: #0a0b0f;
-  --c-accent: #8f9bff;
-  --c-pink: #b69cff;
-  --c-cyan: #8fb4ff;
-  --c-amber: #ffa24a;
-  --c-ok: #5df2b0;
-  --c-warn: #f2c66d;
-  --c-danger: #ff7a85;
+  --c-canvas: #07080b;
+  --c-surface: #0d0f14;
+  --c-raised: #14171f;
+  --c-line: #1d212c;
+  --c-line-strong: #323849;
+  --c-fg: #e8ecf3;
+  --c-muted: #8b93a7;
+  --c-primary: #e8ecf3;
+  --c-on-primary: #07080b;
+  --c-accent: #cfe3ff;
+  --c-pink: #a9c7f5;
+  --c-cyan: #7fa8e0;
+  --c-amber: #e8f1ff;
+  --c-ok: #cfe3ff;
+  --c-warn: #e8f1ff;
+  --c-danger: #ffffff;
+  --c-shadow: color-mix(in srgb, var(--c-accent) 18%, transparent);
   --shadow-window: 0 24px 60px -20px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --c-canvas: #fafaf8;
+  --c-canvas: #f7f7f5;
   --c-surface: #ffffff;
-  --c-raised: #f1f1ee;
+  --c-raised: #eeeeea;
   --c-line: #dcdcd6;
   --c-line-strong: #bdbdb4;
   --c-fg: #14151a;
   --c-muted: #565b6b;
   --c-primary: #14151a;
-  --c-on-primary: #fafaf8;
-  --c-accent: #4a57d6;
-  --c-pink: #7a45d6;
-  --c-cyan: #3563c9;
-  --c-amber: #c25a00;
-  --c-ok: #0f7a52;
-  --c-warn: #8a5a00;
-  --c-danger: #c2303c;
+  --c-on-primary: #f7f7f5;
+  --c-accent: #1e3a5f;
+  --c-pink: #3b6aa8;
+  --c-cyan: #2c5282;
+  --c-amber: #16283f;
+  --c-ok: #1e3a5f;
+  --c-warn: #2c5282;
+  --c-danger: #0b1a2e;
+  --c-shadow: color-mix(in srgb, var(--c-accent) 18%, transparent);
   --shadow-window: 0 24px 60px -24px rgb(20 21 26 / 0.28), 0 0 0 1px rgb(20 21 26 / 0.06);
 }
 
@@ -64,10 +66,12 @@
   --color-danger: var(--c-danger);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --font-display: var(--font-display);
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
   --shadow-window: var(--shadow-window);
+  --shadow-pix: 4px 4px 0 0 var(--c-shadow);
   --text-label: 13px;
   --text-label--line-height: 1.4;
 }

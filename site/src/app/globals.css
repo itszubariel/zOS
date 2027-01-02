@@ -282,15 +282,13 @@ body {
 
 [data-js] .reveal {
   opacity: 0;
-  filter: blur(6px);
   transition:
     opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
-    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
-    filter 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
   will-change: opacity, transform;
 }
 [data-js] .reveal-up {
-  transform: translateY(28px);
+  transform: translateY(20px);
 }
 [data-js] .reveal-left {
   transform: translateX(-32px);
@@ -304,13 +302,11 @@ body {
 [data-js] .reveal.is-in {
   opacity: 1;
   transform: none;
-  filter: none;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-js] .reveal {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
@@ -440,9 +436,16 @@ body {
   background: var(--c-canvas);
   transition: opacity 0.6s ease, transform 0.6s ease;
 }
+.boot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 4px);
+}
 .boot.leaving {
   opacity: 0;
-  transform: scale(1.04);
+  transform: scale(1.02);
   pointer-events: none;
 }
 [data-js]:not([data-booted]) .boot {
@@ -546,9 +549,9 @@ body {
   --os-line: #262a36;
   --os-fg: #eceef4;
   --os-dim: #8b90a0;
-  --os-acc: #8f9bff;
-  --os-ok: #7ee2a8;
-  --os-bad: #ff7a85;
+  --os-acc: #cfe3ff;
+  --os-ok: #cfe3ff;
+  --os-bad: #ffffff;
 }
 .os-scope[data-os="light"] {
   --os-bg: #dfe2ea;
@@ -557,9 +560,9 @@ body {
   --os-line: #cfd3de;
   --os-fg: #1a1c24;
   --os-dim: #5d6272;
-  --os-acc: #4a57d6;
-  --os-ok: #1b7d4c;
-  --os-bad: #c2303c;
+  --os-acc: #1e3a5f;
+  --os-ok: #1e3a5f;
+  --os-bad: #0b1a2e;
 }
 
 .os-scope input:focus-visible,

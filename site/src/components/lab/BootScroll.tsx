@@ -2,18 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "@/lib/hooks";
+import "@/components/home/hero.css";
 
 const W = 1440;
 const H = 810;
 const BLOCKS = [64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1];
+const DECODE_AT = 0.46;
 
 const LOG: [string, string][] = [
-  ["", "zOS firmware stub: POST ok"],
-  ["", "GRUB 2: loading /boot/zos.bin (Multiboot2)"],
-  ["", "boot.s: switching to long mode, 4 GiB identity map"],
+  ["", "boot.s: long mode, 4 GiB identity map"],
   ["ok", "Starting kernel"],
+  ["", "heap: 44091 KiB at 0xffff800000a00000"],
+  ["", "GDT + TSS loaded"],
+  ["", "IDT: 256 gates, int 0x80 -> syscall"],
+  ["", "acpi: found MADT, 4 local APICs"],
   ["ok", "Memory manager ready (4 CPU cores)"],
   ["ok", "Display initialised"],
+  ["", "pci: 00:03.0 8086:100e  e1000"],
   ["ok", "Input devices online"],
   ["ok", "Sound card online"],
   ["ok", "Network adapter online"],
@@ -26,7 +31,7 @@ const PHASES = [
   { name: "bootloader", at: 0.1, text: "GRUB loads the kernel image and hands over control with the Multiboot2 handshake." },
   { name: "kernel", at: 0.2, text: "boot.s climbs into 64-bit long mode and calls kernel_main. The heap, GDT, IDT and interrupts come up first." },
   { name: "drivers", at: 0.32, text: "ACPI wakes the other cores, then the input, sound, network and disk drivers register themselves." },
-  { name: "framebuffer", at: 0.45, text: "The kernel owns the screen: a flat array of pixels. Everything you see is drawn into it by software." },
+  { name: "framebuffer", at: 0.46, text: "The kernel owns the screen: a flat array of pixels. Everything you see is drawn into it by software." },
   { name: "desktop", at: 0.82, text: "Desktop::run starts and never returns. Windows, a panel, a launcher and a terminal, all drawn pixel by pixel." },
 ];
 
@@ -36,6 +41,9 @@ const CALLOUTS = [
   { x: 80, y: 34, label: "Notes", note: "an editor drawn by the same window manager", dx: 1 },
   { x: 18, y: 96, label: "Panel", note: "workspaces, task list, clock", dx: -1 },
 ];
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.min(1, Math.max(0, t));
+const seg = (p: number, a: number, b: number) => Math.min(1, Math.max(0, (p - a) / (b - a)));
 
 export function BootScroll() {
   const section = useRef<HTMLElement>(null);

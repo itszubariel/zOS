@@ -67,11 +67,14 @@ export function StatusBoard({ probes }: { probes: Probe[] }) {
   }, [probes]);
 
   useEffect(() => {
-    run();
+    const first = window.setTimeout(run, 0);
     const id = window.setInterval(() => {
       if (!document.hidden) run();
     }, 60000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
   }, [run]);
 
   useEffect(() => {
@@ -101,7 +104,7 @@ export function StatusBoard({ probes }: { probes: Probe[] }) {
   const good = all.reduce((a, v) => a + v.up, 0);
   const overall = pct(good, total);
   const since = all.reduce<number>((a, v) => (v.since && (a === 0 || v.since < a) ? v.since : a), 0);
-  const start = hist?.start ?? Date.now() - 29 * DAY;
+  const start = hist?.start ?? 0;
 
   return (
     <div>

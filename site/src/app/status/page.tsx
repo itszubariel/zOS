@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import fs from "node:fs";
 import path from "node:path";
 import { StatusBoard } from "@/components/status/StatusBoard";
@@ -67,9 +68,9 @@ export default function Status() {
                 </div>
               ))}
             </dl>
-            <a href="/docs/changelog" className="mt-5 inline-block text-[15px] text-accent underline underline-offset-4">
+            <Link href="/docs/changelog" className="mt-5 inline-block text-[15px] text-accent underline underline-offset-4">
               Read the changelog
-            </a>
+            </Link>
           </section>
         </div>
       </div>

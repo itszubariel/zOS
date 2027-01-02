@@ -11,7 +11,9 @@ import { homeNav, pageNav } from "@/lib/site";
 
 export function Nav() {
   const path = usePathname();
-  const [open, setOpen] = useState(false);
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  const open = openAt === path;
+  const setOpen = (v: boolean) => setOpenAt(v ? path : null);
   const [hidden, setHidden] = useState(false);
   const [condensed, setCondensed] = useState(false);
   const last = useRef(0);
@@ -51,7 +53,7 @@ export function Nav() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") setOpenAt(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -62,10 +64,7 @@ export function Nav() {
   const [spy, setSpy] = useState("");
 
   useEffect(() => {
-    if (!isHome) {
-      setSpy("");
-      return;
-    }
+    if (!isHome) return;
     let raf = 0;
     const ids = homeNav.filter((l) => l.href.startsWith("#")).map((l) => l.href.slice(1));
     const run = () => {
@@ -90,10 +89,6 @@ export function Nav() {
     };
   }, [isHome]);
 
-  useEffect(() => {
-    setOpen(false);
-  }, [path]);
-
   return (
     <>
     <header
@@ -111,7 +106,7 @@ export function Nav() {
           {links.map((l) => {
             const local = l.href.startsWith("#");
             const ext = "external" in l && l.external;
-            const active = local ? spy === l.href.slice(1) : !ext && l.href !== "/" && (path === l.href || path.startsWith(l.href + "/"));
+            const active = local ? (isHome ? spy : "") === l.href.slice(1) : !ext && l.href !== "/" && (path === l.href || path.startsWith(l.href + "/"));
             const hideSmall = isHome && local;
             const cls = `group relative px-2 py-1.5 text-[14px] transition-colors hover:text-fg xl:px-2.5 ${active ? "text-fg" : "text-muted"} ${hideSmall ? "hidden xl:block" : ""}`;
             const mark = (

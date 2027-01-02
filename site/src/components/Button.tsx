@@ -5,17 +5,23 @@ type Variant = "primary" | "secondary" | "ghost";
 type Size = "md" | "sm";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-sm font-mono text-[13px] font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50";
+  "pix grow inline-flex items-center justify-center gap-2 font-mono text-[13px] font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50";
 
 const variants: Record<Variant, string> = {
-  primary: "btn-pix pix",
-  secondary: "border border-line-strong text-fg hover:border-accent hover:text-accent",
+  primary: "btn-pix",
+  secondary: "bg-line-strong p-px text-fg hover:bg-accent hover:text-accent",
   ghost: "text-muted hover:bg-raised hover:text-fg",
 };
 
 const sizes: Record<Size, string> = {
-  md: "h-10 px-4",
-  sm: "h-8 px-3",
+  md: "h-11 px-5",
+  sm: "h-9 px-3.5",
+};
+
+const wrapShadow: Record<Variant, string> = {
+  primary: "shadow-pix",
+  secondary: "shadow-pix",
+  ghost: "",
 };
 
 export function Button({
@@ -32,22 +38,36 @@ export function Button({
   children: ReactNode;
   className?: string;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "className">) {
-  const cls = `${base} ${variants[variant]} ${sizes[size]} ${className}`;
+  const secondary = variant === "secondary";
+  const cls = `${base} ${variants[variant]} ${secondary ? "" : sizes[size]}`;
+  const inner = secondary ? (
+    <span className={`pix flex h-full w-full items-center justify-center gap-2 bg-canvas transition-colors hover:bg-raised ${sizes[size]}`}>
+      {children}
+    </span>
+  ) : (
+    children
+  );
+  const wrap = (node: ReactNode) => (
+    <span className={`pix-focus inline-flex ${wrapShadow[variant]} ${className}`}>{node}</span>
+  );
+  const secH = secondary ? (size === "md" ? "h-11" : "h-9") : "";
   if (href) {
     const external = /^https?:/.test(href) || href === "/start";
-    return external ? (
-      <a href={href} className={cls} {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
-        {children}
-      </a>
-    ) : (
-      <Link href={href} className={cls}>
-        {children}
-      </Link>
+    return wrap(
+      external ? (
+        <a href={href} className={`${cls} ${secH}`} {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
+          {inner}
+        </a>
+      ) : (
+        <Link href={href} className={`${cls} ${secH}`}>
+          {inner}
+        </Link>
+      ),
     );
   }
-  return (
-    <button className={cls} {...rest}>
-      {children}
-    </button>
+  return wrap(
+    <button className={`${cls} ${secH}`} {...rest}>
+      {inner}
+    </button>,
   );
 }

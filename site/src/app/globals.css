@@ -5,43 +5,45 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --c-canvas: #0a0b0f;
-  --c-surface: #11131a;
-  --c-raised: #181b24;
-  --c-line: #262a36;
-  --c-line-strong: #3a3f50;
-  --c-fg: #eceef4;
-  --c-muted: #9ba1b3;
-  --c-primary: #eceef4;
-  --c-on-primary: #0a0b0f;
-  --c-accent: #8f9bff;
-  --c-pink: #b69cff;
-  --c-cyan: #8fb4ff;
-  --c-amber: #ffa24a;
-  --c-ok: #5df2b0;
-  --c-warn: #f2c66d;
-  --c-danger: #ff7a85;
+  --c-canvas: #07080b;
+  --c-surface: #0d0f14;
+  --c-raised: #14171f;
+  --c-line: #1d212c;
+  --c-line-strong: #323849;
+  --c-fg: #e8ecf3;
+  --c-muted: #8b93a7;
+  --c-primary: #e8ecf3;
+  --c-on-primary: #07080b;
+  --c-accent: #cfe3ff;
+  --c-pink: #a9c7f5;
+  --c-cyan: #7fa8e0;
+  --c-amber: #e8f1ff;
+  --c-ok: #cfe3ff;
+  --c-warn: #e8f1ff;
+  --c-danger: #ffffff;
+  --c-shadow: color-mix(in srgb, var(--c-accent) 18%, transparent);
   --shadow-window: 0 24px 60px -20px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --c-canvas: #fafaf8;
+  --c-canvas: #f7f7f5;
   --c-surface: #ffffff;
-  --c-raised: #f1f1ee;
+  --c-raised: #eeeeea;
   --c-line: #dcdcd6;
   --c-line-strong: #bdbdb4;
   --c-fg: #14151a;
   --c-muted: #565b6b;
   --c-primary: #14151a;
-  --c-on-primary: #fafaf8;
-  --c-accent: #4a57d6;
-  --c-pink: #7a45d6;
-  --c-cyan: #3563c9;
-  --c-amber: #c25a00;
-  --c-ok: #0f7a52;
-  --c-warn: #8a5a00;
-  --c-danger: #c2303c;
+  --c-on-primary: #f7f7f5;
+  --c-accent: #1e3a5f;
+  --c-pink: #3b6aa8;
+  --c-cyan: #2c5282;
+  --c-amber: #16283f;
+  --c-ok: #1e3a5f;
+  --c-warn: #2c5282;
+  --c-danger: #0b1a2e;
+  --c-shadow: color-mix(in srgb, var(--c-accent) 18%, transparent);
   --shadow-window: 0 24px 60px -24px rgb(20 21 26 / 0.28), 0 0 0 1px rgb(20 21 26 / 0.06);
 }
 
@@ -64,10 +66,12 @@
   --color-danger: var(--c-danger);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --font-display: var(--font-display);
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
   --shadow-window: var(--shadow-window);
+  --shadow-pix: 4px 4px 0 0 var(--c-shadow);
   --text-label: 13px;
   --text-label--line-height: 1.4;
 }
@@ -75,6 +79,12 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display), var(--font-geist-sans), system-ui, sans-serif;
 }
 
 body {
@@ -89,6 +99,12 @@ body {
 ::selection {
   background: var(--c-accent);
   color: var(--c-canvas);
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-geist-sans), system-ui, sans-serif;
+  font-variation-settings: "opsz" 48;
+  letter-spacing: -0.028em;
 }
 
 :focus-visible {
@@ -266,15 +282,13 @@ body {
 
 [data-js] .reveal {
   opacity: 0;
-  filter: blur(6px);
   transition:
     opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
-    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
-    filter 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
   will-change: opacity, transform;
 }
 [data-js] .reveal-up {
-  transform: translateY(28px);
+  transform: translateY(20px);
 }
 [data-js] .reveal-left {
   transform: translateX(-32px);
@@ -288,13 +302,11 @@ body {
 [data-js] .reveal.is-in {
   opacity: 1;
   transform: none;
-  filter: none;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-js] .reveal {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
@@ -424,9 +436,16 @@ body {
   background: var(--c-canvas);
   transition: opacity 0.6s ease, transform 0.6s ease;
 }
+.boot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 4px);
+}
 .boot.leaving {
   opacity: 0;
-  transform: scale(1.04);
+  transform: scale(1.02);
   pointer-events: none;
 }
 [data-js]:not([data-booted]) .boot {
@@ -530,9 +549,9 @@ body {
   --os-line: #262a36;
   --os-fg: #eceef4;
   --os-dim: #8b90a0;
-  --os-acc: #8f9bff;
-  --os-ok: #7ee2a8;
-  --os-bad: #ff7a85;
+  --os-acc: #cfe3ff;
+  --os-ok: #cfe3ff;
+  --os-bad: #ffffff;
 }
 .os-scope[data-os="light"] {
   --os-bg: #dfe2ea;
@@ -541,9 +560,9 @@ body {
   --os-line: #cfd3de;
   --os-fg: #1a1c24;
   --os-dim: #5d6272;
-  --os-acc: #4a57d6;
-  --os-ok: #1b7d4c;
-  --os-bad: #c2303c;
+  --os-acc: #1e3a5f;
+  --os-ok: #1e3a5f;
+  --os-bad: #0b1a2e;
 }
 
 .os-scope input:focus-visible,
@@ -615,27 +634,98 @@ body {
 }
 
 .pix {
-  clip-path: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px));
+  --px: 3px;
+  clip-path: polygon(0 calc(var(--px) * 2), var(--px) calc(var(--px) * 2), var(--px) var(--px), calc(var(--px) * 2) var(--px), calc(var(--px) * 2) 0, calc(100% - var(--px) * 2) 0, calc(100% - var(--px) * 2) var(--px), calc(100% - var(--px)) var(--px), calc(100% - var(--px)) calc(var(--px) * 2), 100% calc(var(--px) * 2), 100% calc(100% - var(--px) * 2), calc(100% - var(--px)) calc(100% - var(--px) * 2), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px) * 2) calc(100% - var(--px)), calc(100% - var(--px) * 2) 100%, calc(var(--px) * 2) 100%, calc(var(--px) * 2) calc(100% - var(--px)), var(--px) calc(100% - var(--px)), var(--px) calc(100% - var(--px) * 2), 0 calc(100% - var(--px) * 2));
+}
+.pix-lg {
+  --px: 4px;
+  clip-path: polygon(0 calc(var(--px) * 3), var(--px) calc(var(--px) * 3), var(--px) calc(var(--px) * 2), calc(var(--px) * 2) calc(var(--px) * 2), calc(var(--px) * 2) var(--px), calc(var(--px) * 3) var(--px), calc(var(--px) * 3) 0, calc(100% - var(--px) * 3) 0, calc(100% - var(--px) * 3) var(--px), calc(100% - var(--px) * 2) var(--px), calc(100% - var(--px) * 2) calc(var(--px) * 2), calc(100% - var(--px)) calc(var(--px) * 2), calc(100% - var(--px)) calc(var(--px) * 3), 100% calc(var(--px) * 3), 100% calc(100% - var(--px) * 3), calc(100% - var(--px)) calc(100% - var(--px) * 3), calc(100% - var(--px)) calc(100% - var(--px) * 2), calc(100% - var(--px) * 2) calc(100% - var(--px) * 2), calc(100% - var(--px) * 2) calc(100% - var(--px)), calc(100% - var(--px) * 3) calc(100% - var(--px)), calc(100% - var(--px) * 3) 100%, calc(var(--px) * 3) 100%, calc(var(--px) * 3) calc(100% - var(--px)), calc(var(--px) * 2) calc(100% - var(--px)), calc(var(--px) * 2) calc(100% - var(--px) * 2), var(--px) calc(100% - var(--px) * 2), var(--px) calc(100% - var(--px) * 3), 0 calc(100% - var(--px) * 3));
+}
+.pix-frame {
+  position: relative;
+  padding: 1px;
+  background: var(--c-line);
+  transition: background 0.15s;
+}
+.pix-frame > .pix-inner {
+  background: var(--c-surface);
+  height: 100%;
+}
+.pix-frame:hover {
+  background: var(--c-line-strong);
+}
+.shadow-pix {
+  filter: drop-shadow(4px 4px 0 var(--c-shadow));
+  transition: filter 0.12s, transform 0.12s;
+}
+.shadow-pix:hover {
+  filter: drop-shadow(6px 6px 0 var(--c-shadow));
+  transform: translate(-2px, -2px);
+}
+.shadow-pix-static {
+  filter: drop-shadow(4px 4px 0 var(--c-shadow));
+}
+.shadow-pix:active {
+  filter: drop-shadow(0 0 0 var(--c-shadow));
+  transform: translate(2px, 2px);
+}
+.pix-focus:has(:focus-visible) {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+.pix-focus :focus-visible {
+  outline: none;
 }
 .btn-pix {
   background: var(--c-accent);
-  color: #0a0b0f;
-  transition: background 0.15s, color 0.15s, transform 0.15s;
-}
-[data-theme="light"] .btn-pix {
-  color: #fff;
+  color: var(--c-canvas);
+  transition: background 0.15s, color 0.15s;
 }
 .btn-pix:hover {
   background: var(--c-fg);
   color: var(--c-canvas);
-  transform: translateY(-2px);
 }
-.btn-pix:active {
-  transform: translateY(1px);
+.link-scramble {
+  position: relative;
+  text-decoration: none;
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 100% / 0 1px;
+  transition: background-size 0.25s steps(5), color 0.15s;
+}
+.link-scramble:hover {
+  background-size: 100% 1px;
+}
+.spotlight {
+  position: relative;
+  --mx: 50%;
+  --my: 50%;
+}
+.spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+  background: radial-gradient(360px circle at var(--mx) var(--my), color-mix(in srgb, var(--c-accent) 10%, transparent), transparent 65%);
+}
+.spotlight:hover::before {
+  opacity: 1;
+}
+.spotlight > * {
+  position: relative;
+}
+.nav-hide {
+  transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.nav-hide[data-hidden="true"] {
+  transform: translateY(-100%);
+}
+.hexline {
+  font-variant-numeric: tabular-nums;
 }
 .glow-card {
   position: relative;
-  border-radius: 8px;
+  border-radius: 4px;
   border: 1px solid var(--c-line);
   background: var(--c-surface);
   transition: border-color 0.2s, transform 0.2s;
@@ -904,8 +994,9 @@ body {
   pointer-events: none;
 }
 .card-fx:hover {
-  transform: translateY(-4px);
-  border-color: var(--c-accent);
+  transform: translate(-2px, -2px);
+  border-color: var(--c-line-strong);
+  box-shadow: 4px 4px 0 0 var(--c-shadow);
 }
 .card-fx:hover::after {
   transform: translateX(120%);
@@ -920,6 +1011,10 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .card-fx:hover {
+    transform: none;
+  }
+  .shadow-pix:hover,
+  .shadow-pix:active {
     transform: none;
   }
   [data-js] .pr {

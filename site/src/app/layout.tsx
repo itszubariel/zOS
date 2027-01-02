@@ -1,12 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Nav } from "@/components/Nav";
 import { ShutdownFooter } from "@/components/lab/ShutdownFooter";
 import { ScrollProgress } from "@/components/ScrollProgress";
+import { PixelTrail } from "@/components/ui/PixelTrail";
+import { SmoothScroll } from "@/components/ui/SmoothScroll";
 import { site } from "@/lib/site";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+const display = Bricolage_Grotesque({
+  variable: "--font-display",
+  subsets: ["latin"],
+  axes: ["opsz", "wdth"],
+  display: "swap",
+});
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -25,7 +33,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0b0f",
+  themeColor: "#07080b",
   colorScheme: "dark light",
 };
 
@@ -33,20 +41,22 @@ const themeScript = `try{var q=new URLSearchParams(location.search).get("theme")
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="en" data-theme="dark" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} ${display.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <noscript>
-          <style>{".reveal{opacity:1!important;transform:none!important;filter:none!important}.boot{display:none!important}"}</style>
+          <style>{".reveal{opacity:1!important;transform:none!important}.boot{display:none!important}"}</style>
         </noscript>
       </head>
       <body suppressHydrationWarning className="flex min-h-screen flex-col">
         <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-sm focus:bg-primary focus:px-3 focus:py-2 focus:text-on-primary"
+          href="#main" data-native
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:pix focus:bg-primary focus:px-3 focus:py-2 focus:text-on-primary"
         >
           Skip to content
         </a>
+        <SmoothScroll />
+        <PixelTrail />
         <ScrollProgress />
         <Nav />
         <main id="main" className="flex-1">

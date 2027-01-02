@@ -25,14 +25,14 @@ const four = schedule(4);
 function Lanes({ title, plan, t, many }: { title: string; plan: ReturnType<typeof schedule>; t: number; many: boolean }) {
   const done = t >= plan.end;
   return (
-    <div className="rounded-md border border-line bg-surface p-4 md:p-5">
+    <div className="pix border border-line bg-surface p-4 md:p-5">
       <div className="mb-3 flex items-baseline justify-between font-mono text-[12px]">
         <span className="font-semibold text-fg">{title}</span>
         <span className="text-muted">{done ? <span className="done-pop text-ok">done at {plan.end.toFixed(1)} s</span> : `${Math.min(t, plan.end).toFixed(1)} s`}</span>
       </div>
       <div className="space-y-2">
         {plan.lanes.map((lane, li) => (
-          <div key={li} className="relative h-6 overflow-hidden rounded-sm bg-raised md:h-7">
+          <div key={li} className="relative h-6 overflow-hidden bg-raised md:h-7">
             {lane.map((s) => {
               const w = Math.min(s.dur, Math.max(0, t - s.start));
               if (w <= 0) return null;
@@ -40,7 +40,7 @@ function Lanes({ title, plan, t, many }: { title: string; plan: ReturnType<typeo
               return (
                 <div
                   key={s.job}
-                  className={`${running ? "lane-run" : ""} absolute inset-y-0.5 flex items-center overflow-hidden rounded-[2px] px-1 font-mono text-[10px] text-[#0a0b0f]`}
+                  className={`${running ? "lane-run" : ""} absolute inset-y-0.5 flex items-center overflow-hidden px-1 font-mono text-[10px] text-[#0a0b0f]`}
                   style={{ left: `${(s.start / one.end) * 100}%`, width: `${(w / one.end) * 100}%`, background: TONES[many ? li % 4 : s.job % 4] }}
                 >
                   {w > 0.9 ? s.job + 1 : ""}

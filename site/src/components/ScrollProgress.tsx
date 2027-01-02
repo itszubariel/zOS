@@ -25,8 +25,12 @@ export function ScrollProgress() {
     };
   }, []);
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-[2px]" aria-hidden="true">
-      <div ref={bar} className="h-full origin-left scale-x-0 bg-accent" />
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-[3px]" aria-hidden="true">
+      <div
+        ref={bar}
+        className="h-full origin-left scale-x-0 bg-accent"
+        style={{ backgroundImage: "repeating-linear-gradient(90deg, transparent 0 9px, var(--c-canvas) 9px 10px)" }}
+      />
     </div>
   );
 }

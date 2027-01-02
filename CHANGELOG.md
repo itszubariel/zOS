@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.29.0] - 2027-01-02
+A new website.
+
+### Added
+- The website was redesigned around a pixel look: a hero with a live pixel field that the cursor paints on, a scroll-driven boot sequence (firmware, bootloader, kernel, drivers, framebuffer, desktop) and layer stack that stop at every step, a bento of what is inside, the real screenshots as a stacked 3D view, a horizontal release timeline and a pixel-built zOS wordmark in the footer. Mouse-wheel scrolling is smoothed, and a trail of fading pixels follows the cursor.
+- New docs pages with a contents list, a changelog with a version jump list, a download page built around the latest ISO (checksum and QEMU commands with copy buttons), a searchable package browser and a kernel-panic style 404.
+- The status page keeps an uptime history: a scheduled job checks every endpoint every five minutes and the page shows the last 30 days as one bar per day. It needs a Redis database (`REDIS_URL`) and a shared secret (`STATUS_SECRET`); until those are set the page says the history is not set up.
+
+### Changed
+- The site uses one colour, ice blue, on a near-black (or near-white) base; the old purple, rose, teal and green are gone.
+- The navigation follows the page: on the landing page it lists every section, on other pages it lists the pages. Links to a section no longer add `#` to the address.
+- The nav logo and the tab icon are the same pixel Z.
+- The landing page no longer has the simulated desktop; the desktop itself is shown in the boot sequence and the screenshots.
+
+### Known issues
+- The desktop's own accent colour is still the old purple, so the screenshots on the site do not match the new palette yet.
+- The scroll stops apply to a mouse or trackpad only; on touch screens a quick swipe can still skip steps.
+- The uptime history starts empty and fills in as the scheduled check runs.
+
 ## [0.28.1] - 2027-01-02
 Start menu fix.
 

@@ -1,13 +1,7 @@
 import type { Metadata } from "next";
-import { Badge } from "@/components/Badge";
-import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
-import { CopyButton } from "@/components/CopyButton";
-import { Section } from "@/components/Section";
+import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
-import { TypeLine } from "@/components/TypeLine";
-import { Container } from "@/components/Container";
-import { Reveal } from "@/components/Reveal";
+import { CopyBtn, CopyLine } from "@/components/download/CopyLine";
 import { formatSize, isos } from "@/lib/downloads";
 import { site } from "@/lib/site";
 
@@ -16,74 +10,131 @@ export const metadata: Metadata = {
   description: "Get a zOS ISO, verify its checksum and boot it in QEMU.",
 };
 
-const run = "qemu-system-x86_64 -cdrom zos.iso -m 256 -nic user,model=e1000";
-
 export default function Download() {
   const latest = isos[0];
+  const older = isos.slice(1);
+  const run = latest ? `qemu-system-x86_64 -cdrom ${latest.file} -m 256 -smp 4 -nic user,model=e1000` : "";
+  const check = latest ? `echo "${latest.sha256}  ${latest.file}" | sha256sum -c` : "";
+
   return (
     <>
-      <PageHero eyebrow="dl.zosrs.com" title="Download zOS" lead={`The current version is ${site.version}. zOS runs in QEMU on x86_64.`} />
-      <Container className="py-12 md:py-16">
+      <PageHero
+        addr="0x1000"
+        eyebrow="/download"
+        title="Download zOS"
+        lead="A bootable ISO for x86_64. Run it in QEMU, check the checksum first, and keep it away from real disks."
+      />
+      <div className="mx-auto w-full max-w-[1240px] px-5 py-12 sm:px-8 md:py-20">
         {latest ? (
-          <div className="space-y-4">
-            {isos.map((r, i) => (
-              <Card key={r.version} className="grid gap-5 md:grid-cols-[1fr_auto] md:items-center">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-mono text-lg font-semibold">zOS {r.version}</h2>
-                    {i === 0 && <Badge tone="ok">latest</Badge>}
-                  </div>
-                  <p className="mt-1 text-sm text-muted">
-                    {r.date} · {formatSize(r.size)}
-                  </p>
-                  <p className="mt-3 break-all font-mono text-[12px] text-muted">sha256 {r.sha256}</p>
+          <section aria-labelledby="latest" className="zx-panel relative overflow-hidden">
+            <div className="grid lg:grid-cols-12">
+              <div className="border-b border-line p-6 sm:p-10 lg:col-span-6 lg:border-b-0 lg:border-r">
+                <p className="font-mono text-[13px] text-ok">Latest release</p>
+                <h2 id="latest" className="font-display mt-3 text-[clamp(3.5rem,9vw,7rem)] font-extrabold leading-[0.9] tracking-[-0.045em]">
+                  v{latest.version}
+                </h2>
+                <dl className="mt-8 grid max-w-sm grid-cols-2 gap-y-3 text-[15px]">
+                  <dt className="text-muted">Released</dt>
+                  <dd className="font-mono">{latest.date}</dd>
+                  <dt className="text-muted">Size</dt>
+                  <dd className="font-mono">{formatSize(latest.size)}</dd>
+                  <dt className="text-muted">File</dt>
+                  <dd className="break-all font-mono">{latest.file}</dd>
+                  <dt className="text-muted">Platform</dt>
+                  <dd className="font-mono">x86_64</dd>
+                </dl>
+                <div className="mt-9 flex flex-wrap gap-3">
+                  <a href={latest.url} className="zx-btn pix" download>
+                    Download the ISO
+                  </a>
+                  <Link href="/docs/changelog" className="zx-btn-ghost">
+                    Release notes
+                  </Link>
                 </div>
-                <Button href={r.url}>Download ISO</Button>
-              </Card>
-            ))}
-          </div>
+              </div>
+              <div className="space-y-5 p-6 sm:p-10 lg:col-span-6">
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <h3 className="font-display text-xl font-bold tracking-[-0.02em]">SHA-256</h3>
+                    <CopyBtn text={latest.sha256} />
+                  </div>
+                  <p className="zx-code break-all p-3 font-mono">{latest.sha256}</p>
+                </div>
+                <div>
+                  <h3 className="font-display mb-2 text-xl font-bold tracking-[-0.02em]">Check it</h3>
+                  <CopyLine text={check} wrap />
+                  <p className="mt-2 text-[14px] text-muted">Prints the file name and OK when the download matches.</p>
+                </div>
+                <div>
+                  <h3 className="font-display mb-2 text-xl font-bold tracking-[-0.02em]">Run it in QEMU</h3>
+                  <CopyLine text={run} wrap />
+                  <p className="mt-2 text-[14px] text-muted">
+                    256 MiB of memory, 4 cores, an e1000 network card. Add <code className="font-mono text-fg">-enable-kvm -cpu host</code> for speed.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
         ) : (
-          <Reveal><Card className="border-warn/40">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="warn">not published yet</Badge>
-            </div>
-            <h2 className="mt-3 text-xl font-semibold">Prebuilt ISOs are coming.</h2>
-            <p className="mt-2 max-w-2xl text-muted">
-              Until they are published here, building it yourself takes a few commands and gives you exactly the code in the
-              repository. This page will list each version with its size and SHA-256 checksum.
-            </p>
-            <div className="mt-5">
-              <Button href="/docs/guide">Build it yourself</Button>
-            </div>
-          </Card></Reveal>
+          <section className="zx-panel p-6 sm:p-10">
+            <h2 className="font-display text-3xl font-extrabold tracking-[-0.03em]">Prebuilt ISOs are not published yet.</h2>
+            <p className="mt-3 max-w-[56ch] text-muted">Building it yourself gives you exactly the code in the repository.</p>
+            <Link href="/docs/guide" className="zx-btn pix mt-6">
+              Build it yourself
+            </Link>
+          </section>
         )}
-      </Container>
 
-      <Section eyebrow="boot it" title="Run it in QEMU." className="border-t border-line pt-16 md:pt-20">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="overflow-hidden rounded-md border border-line bg-surface">
-            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-              <p className="font-mono text-[12px] text-muted">shell</p>
-              <CopyButton text={run} />
-            </div>
-            <TypeLine lines={[run]} />
+        <div className="mt-16 grid gap-12 lg:grid-cols-12">
+          <section className="lg:col-span-7" aria-labelledby="earlier">
+            <h2 id="earlier" className="font-display text-3xl font-extrabold tracking-[-0.035em]">
+              Earlier releases
+            </h2>
+            {older.length > 0 ? (
+              <ul className="mt-6 border border-line">
+                {older.map((r) => (
+                  <li key={r.version} className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line px-4 py-3 last:border-b-0 hover:bg-surface">
+                    <span className="font-display w-20 text-lg font-bold tracking-[-0.02em]">v{r.version}</span>
+                    <span className="font-mono text-[13px] text-muted">{r.date}</span>
+                    <span className="font-mono text-[13px] text-muted">{formatSize(r.size)}</span>
+                    <span className="ml-auto flex items-center gap-2">
+                      <CopyBtn text={r.sha256} label="Copy sha256" />
+                      <a href={r.url} className="zx-copy inline-flex items-center hover:text-accent">
+                        Download
+                      </a>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 text-muted">This is the first published release.</p>
+            )}
+          </section>
+
+          <div className="space-y-5 lg:col-span-5">
+            <section className="zx-panel p-6">
+              <h2 className="font-display text-2xl font-bold tracking-[-0.03em]">Build it from source</h2>
+              <p className="mt-2 text-[15px] leading-relaxed text-muted">
+                The guide covers the toolchain and the make targets that produce the same ISO from the repository.
+              </p>
+              <Link href="/docs/guide" className="zx-btn-ghost mt-5">
+                Read the guide
+              </Link>
+            </section>
+            <section className="border border-amber/60 bg-surface p-6" aria-labelledby="careful">
+              <h2 id="careful" className="font-display text-2xl font-bold tracking-[-0.03em]">Keep it in QEMU</h2>
+              <p className="mt-2 text-[15px] leading-relaxed text-muted">
+                zOS has only ever been run in QEMU. It reads and writes disks, so do not boot it on hardware with data you care about.
+                Source and issues live on{" "}
+                <a className="text-accent underline underline-offset-4" href={site.repo}>
+                  GitHub
+                </a>
+                .
+              </p>
+            </section>
           </div>
-          <Card interactive>
-            <h3 className="font-mono text-[15px] font-semibold">Check the download</h3>
-            <p className="mt-2 text-[15px] leading-relaxed text-muted">
-              Compare the checksum with the one listed here before you boot an image you did not build.
-            </p>
-            <pre className="mt-4 overflow-x-auto rounded-sm border border-line bg-canvas p-4 font-mono text-[13px]">
-              <code>sha256sum zos.iso</code>
-            </pre>
-          </Card>
         </div>
-        <p className="mt-8 max-w-2xl text-sm text-muted">
-          zOS has only been run in QEMU. It reads and writes a disk image, so keep it away from real disks. Add
-          <code className="mx-1 rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg">-enable-kvm -cpu host</code>
-          for speed, and <code className="mx-1 rounded-sm border border-line bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg">-smp 4</code> to try the extra cores.
-        </p>
-      </Section>
+      </div>
     </>
   );
 }

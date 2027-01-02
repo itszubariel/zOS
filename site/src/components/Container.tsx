@@ -10,7 +10,7 @@ export function Container({
   narrow?: boolean;
 }) {
   return (
-    <div className={`mx-auto w-full px-5 sm:px-8 ${narrow ? "max-w-3xl" : "max-w-6xl"} ${className}`}>
+    <div className={`mx-auto w-full px-5 sm:px-6 ${narrow ? "max-w-3xl" : "max-w-[1240px]"} ${className}`}>
       {children}
     </div>
   );

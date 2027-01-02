@@ -1,3 +1,3 @@
-export function Prose({ html }: { html: string }) {
-  return <div className="prose-zos" dangerouslySetInnerHTML={{ __html: html }} />;
+export function Prose({ html, className = "" }: { html: string; className?: string }) {
+  return <div className={`prose-zos ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }

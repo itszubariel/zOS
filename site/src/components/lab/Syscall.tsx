@@ -44,25 +44,27 @@ export function Syscall({ p }: { p: number }) {
           <text x="150" y="22" textAnchor="middle" className="fill-muted font-mono text-[9px]">ring 3 - user programs</text>
           <text x="150" y="147" textAnchor="middle" className="fill-fg font-mono text-[10px]">ring 0</text>
           <text x="150" y="160" textAnchor="middle" className="fill-muted font-mono text-[8px]">kernel</text>
-          <polyline points={trail.map((q) => q.map((n) => n.toFixed(1)).join(",")).join(" ")} fill="none" stroke="var(--c-accent)" strokeWidth="2" strokeLinejoin="round" opacity="0.6" />
-          <circle cx={x} cy={y} r={7 + Math.sin(p * 60) * 1.2} fill={inner ? "var(--c-accent)" : "var(--c-fg)"} />
-          <circle cx={x} cy={y} r="15" fill="none" stroke={inner ? "var(--c-accent)" : "var(--c-fg)"} opacity="0.4" />
+          {trail.map((q, k) => (
+            <rect key={k} x={q[0] - 3} y={q[1] - 3} width="6" height="6" fill="var(--c-accent)" opacity={0.55 - k * 0.04} shapeRendering="crispEdges" />
+          ))}
+          <rect x={x - 7} y={y - 7} width="14" height="14" fill={inner ? "var(--c-accent)" : "var(--c-fg)"} shapeRendering="crispEdges" />
+          <rect x={x - 13} y={y - 13} width="26" height="26" fill="none" stroke={inner ? "var(--c-accent)" : "var(--c-fg)"} opacity="0.4" shapeRendering="crispEdges" />
         </svg>
       </div>
       <div>
-        <div className="rounded-md border border-line bg-surface p-5 md:p-6">
+        <div className="pix border border-line bg-surface p-5 md:p-6">
           <div key={step} className="rise">
             <p className="font-mono text-[12px] text-accent">
               step {step + 1}/4 - ring {cur.ring}
             </p>
-            <h3 className="mt-2 text-lg font-semibold tracking-tight md:text-xl">{cur.title}</h3>
-            <pre className="mt-3 rounded-sm bg-raised px-3 py-2 font-mono text-[13px] leading-relaxed text-fg">{cur.code}</pre>
+            <h3 className="mt-2 font-display text-[22px] font-bold tracking-[-0.02em] md:text-[26px]">{cur.title}</h3>
+            <pre className="mt-3 bg-raised px-3 py-2 font-mono text-[13px] leading-relaxed text-fg">{cur.code}</pre>
             <p className="mt-3 text-[14px] leading-relaxed text-muted md:text-[15px]">{cur.text}</p>
           </div>
         </div>
         <div className="mt-4 flex gap-1.5" aria-hidden="true">
           {steps.map((_, k) => (
-            <span key={k} className={`h-1.5 flex-1 rounded-full transition-colors ${k <= step ? "bg-accent" : "bg-line"}`} />
+            <span key={k} className={`h-1.5 flex-1 transition-colors ${k <= step ? "bg-accent" : "bg-line"}`} />
           ))}
         </div>
       </div>

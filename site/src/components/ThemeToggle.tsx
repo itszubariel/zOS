@@ -9,19 +9,16 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-      className="grid size-9 place-items-center rounded-sm text-muted transition-colors hover:bg-raised hover:text-fg"
+      className="group grid size-10 place-items-center text-muted transition-colors hover:text-fg"
       aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
     >
-      {theme === "dark" ? (
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-        </svg>
-      ) : (
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-        </svg>
-      )}
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" className="transition-transform duration-200 group-active:scale-90">
+        {theme === "dark" ? (
+          <path d="M9 1h2v3H9zM9 16h2v3H9zM1 9h3v2H1zM16 9h3v2h-3zM3 3h2v2H3zM15 3h2v2h-2zM3 15h2v2H3zM15 15h2v2h-2zM7 6h6v1h1v6h-1v1H7v-1H6V7h1z" />
+        ) : (
+          <path d="M8 2h5v2h-2v1H9v2H8v6h1v2h2v1h2v2H8v-1H6v-1H5v-2H4V6h1V4h1V3h2z" />
+        )}
+      </svg>
     </button>
   );
 }

@@ -522,6 +522,9 @@ impl Desktop {
             return;
         }
         if self.launcher.open {
+            if ev.wheel != 0 {
+                self.launcher.wheel(ev.wheel, self.h);
+            }
             if down_l {
                 let on_btn = matches!(self.panel_hit(mx, my), Some(PItem::Launcher));
                 if on_btn {
@@ -686,7 +689,7 @@ impl Desktop {
             }
         }
         if self.launcher.open {
-            if let Some(a) = self.launcher.key(e) {
+            if let Some(a) = self.launcher.key(e, self.h) {
                 self.launcher_act(a);
             }
             return;
